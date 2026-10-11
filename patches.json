@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.10.6",
+  "date": "2026-10-12",
+  "title": "Cleaner menu",
+  "changes": [
+   "Removed the Games button from the top-left of the menu; All games is in the pause menu."
+  ]
+ },
+ {
   "version": "0.10.5",
   "date": "2026-10-12",
   "title": "Sign-in fixes",
