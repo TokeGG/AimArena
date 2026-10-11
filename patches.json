@@ -2,9 +2,9 @@
  {
   "version": "0.10.5",
   "date": "2026-10-12",
-  "title": "Staff panel on your account",
+  "title": "Sign-in fixes",
   "changes": [
-   "Staff who are signed in on their account get an Admin button in the menu that opens already unlocked."
+   "Signing in with your shared account is smoother across both games."
   ]
  },
  {
