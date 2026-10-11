@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.11.0",
+  "date": "2026-10-12",
+  "title": "New menu layout",
+  "changes": [
+   "The main menu now uses the same layout as MMO Arena: settings on the left, your model in the middle with the play buttons below, and the menu buttons on the right.",
+   "Panels share MMO Arena's look."
+  ]
+ },
+ {
   "version": "0.10.8",
   "date": "2026-10-12",
   "title": "Menu fix",

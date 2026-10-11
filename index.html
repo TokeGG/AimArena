@@ -427,6 +427,38 @@
   .pecrow input[type=text], .pecrow input:not([type]) { flex:1; min-width:0; }
   .pecrow input[type=color] { width:44px; height:34px; padding:0; border:0; background:none; }
   #sb .pft, .rcard .pft, #roster .pfi { white-space:nowrap; }
+
+  /* ---------- MMO Arena layout (v0.11): two panels either side of the model, logo on top, play buttons below ---------- */
+  :root { --panel2:linear-gradient(180deg,rgba(34,30,26,.94),rgba(16,14,12,.94)); --gold-d2:#6b5a35; --serif:Georgia,'Palatino Linotype','Book Antiqua',serif; }
+  #menu { align-items:stretch; }
+  #side { width:100%; padding:14px 22px 18px; background:none; display:flex; flex-direction:column; pointer-events:none; overflow-y:auto; }
+  #side > * { pointer-events:auto; }
+  #side #logo { text-align:center; font-size:46px; letter-spacing:.3em; margin:0 0 8px; pointer-events:none; text-shadow:0 3px 0 #5a4210, 0 6px 22px rgba(0,0,0,.7); }
+  #mainview { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .mmgrid { flex:1; min-height:0; display:grid; grid-template-columns:minmax(300px,380px) 1fr minmax(260px,320px); gap:18px; align-items:start; }
+  .mmpanel { background:var(--panel2); border:2px solid var(--gold-d2); border-radius:12px; padding:14px 16px; box-shadow:0 10px 40px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,220,150,.08); backdrop-filter:blur(3px); max-height:100%; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--gold-d2) transparent; }
+  .mmmid { align-self:end; display:flex; flex-direction:column; justify-content:flex-end; pointer-events:none; height:100%; }
+  .mmmid #foot { position:static; pointer-events:auto; margin:0 auto; width:min(520px,100%); padding:0; background:none; }
+  .mmpanel .sec { background:none; border:0; box-shadow:none; padding:0; margin:0 0 8px; }
+  .mmpanel .sec h3, .mmsec { display:flex; align-items:baseline; margin:12px 0 6px; font:700 10px var(--serif); letter-spacing:2px; text-transform:uppercase; color:#8b8372; }
+  .mmpanel .sec h3::after { display:none; }
+  .mmpanel button { border-color:var(--gold-d2); background:#1d1b20; color:#e9dcc0; border-radius:8px; }
+  .mmpanel button:hover { border-color:var(--gold); background:#2a2620; }
+  .mmpanel button.on { color:#2b1d03; background:linear-gradient(180deg,#f6d374,#d3a232); border-color:#fff0b8; box-shadow:0 0 14px rgba(226,184,74,.3); }
+  .mmpanel #acct { background:rgba(0,0,0,.28); border:1px solid #3a352c; border-radius:10px; }
+  .mmpanel .tiles { grid-template-columns:1fr; gap:6px; margin:8px 0 0; }
+  .mmpanel .tile { border-radius:8px; border:1px solid #3a352c; background:#15141a; transition:border-color .1s, transform .08s; }
+  .mmpanel .tile:hover { border-color:var(--gold); transform:translateX(2px); }
+  .mmright .hub { grid-template-columns:1fr; gap:6px; }
+  .mmright .hub button { flex-direction:row; justify-content:flex-start; gap:10px; padding:10px 12px; font-size:13px; border-radius:8px; letter-spacing:.02em; }
+  .mmright .hub button i { font-size:18px; width:24px; text-align:center; }
+  .mmmid .row { gap:14px; }
+  .mmmid .playbtn { font-family:var(--serif); letter-spacing:.14em; }
+  #side .subview, #side #lookview { margin:auto; background:var(--panel2); border:2px solid var(--gold-d2); border-radius:12px; padding:18px 22px; box-shadow:0 10px 40px rgba(0,0,0,.7); width:min(640px,96vw); max-height:calc(100% - 60px); overflow-y:auto; }
+  #side #lookview { margin:0 auto 0 0; width:min(440px,96vw); }
+  #side.looking #logo { display:none; }
+  @media (max-width:1000px) { .mmgrid { grid-template-columns:1fr 1fr; } .mmmid { grid-column:1 / 3; grid-row:2; height:auto; } }
+  @media (max-width:700px) { #side { padding:10px; } .mmgrid { grid-template-columns:1fr; } .mmmid { grid-column:1; } #side #logo { font-size:30px; } }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
@@ -465,7 +497,9 @@
         <div id="mainview">
     <div id="verwarn" class="hidden"></div>
 
-    <div id="acct"></div>
+    <div class="mmgrid">
+<div class="mmpanel mmleft">
+<div id="acct"></div>
     <div id="persist" class="hidden">Accounts are only saved temporarily until the server database is connected.</div>
 
     <section class="sec compact">
@@ -491,7 +525,18 @@
       <button class="tile" id="optbtn"><span class="tt"><small>Options</small><b>Graphics, sound, controls</b></span><em>&rsaquo;</em></button>
     </div>
 
-    <div class="hub">
+    </div>
+<div class="mmmid">
+<div id="foot">
+      <div class="row">
+        <button id="quick" class="playbtn">QUICK PLAY<small>jump straight in</small></button>
+        <button id="ranked" class="playbtn alt">RANKED<small id="rankedsub">sign in to play</small></button>
+      </div>
+    </div>
+    </div>
+<div class="mmpanel mmright">
+<h3 class="mmsec">Menu</h3>
+<div class="hub">
       <button id="watchbtn"><i>&#128065;</i>Watch live</button>
       <button id="lbbtn"><i>&#127942;</i>Leaderboard</button>
       <button id="profbtn"><i>&#128100;</i>Profile</button>
@@ -501,13 +546,9 @@
       <button id="rangebtn"><i>&#127919;</i>Practice</button>
       <button id="adminbtn"><i>&#128737;</i>Admin</button>
     </div>
-    <div id="foot">
-      <div class="row">
-        <button id="quick" class="playbtn">QUICK PLAY<small>jump straight in</small></button>
-        <button id="ranked" class="playbtn alt">RANKED<small id="rankedsub">sign in to play</small></button>
-      </div>
-    </div>
     <div id="ver"></div>
+</div>
+</div>
     </div>
     <div id="mapview" class="subview hidden">
       <h1 class="title" style="font-size:34px">PICK A MAP</h1>

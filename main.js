@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.10.8';
+const CLIENT_VERSION = '0.11.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -780,7 +780,7 @@ function resize() {
   if (gunCam) { gunCam.aspect = camera.aspect; gunCam.updateProjectionMatrix(); }
   viewOffsetOn = false;
 }
-let viewOffsetOn = false;
+let viewOffsetOn = false, viewOffsetX = 0;
 window.addEventListener('resize', resize);
 applyQuality();
 
@@ -2129,8 +2129,10 @@ function render(dt, now) {
     // menu: camera looks at the podium; the view is shifted so the model sits right of the menu panel
     const t = now / 1000;
     const W = window.innerWidth, H = window.innerHeight;
-    const panel = Math.min(560, W);
-    if (!viewOffsetOn) { camera.setViewOffset(W, H, W > 700 ? -panel / 2 : 0, 0, W, H); viewOffsetOn = true; }
+    // the model stands in the middle between the panels; when the character editor is open (panel on the left) it moves right
+    const looking = $('side').classList.contains('looking') && $('lookview') && !$('lookview').classList.contains('hidden');
+    const offX = looking && W > 700 ? -Math.min(440, W) / 2 : 0;
+    if (!viewOffsetOn || offX !== viewOffsetX) { camera.setViewOffset(W, H, offX, 0, W, H); viewOffsetOn = true; viewOffsetX = offX; }
     camera.position.set(SHOWROOM.x + Math.sin(t * 0.15) * 0.8, SHOWROOM.y + 1.7, SHOWROOM.z + 7.2);
     camera.lookAt(SHOWROOM.x, SHOWROOM.y + 1.1, SHOWROOM.z);
     gun.visible = false;
