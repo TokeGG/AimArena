@@ -46,6 +46,7 @@ const sharedOn = process.env.SHARED_ACCOUNTS === '1' && store.kind === 'upstash'
 if (process.env.SHARED_ACCOUNTS === '1' && !sharedOn) console.warn('SHARED_ACCOUNTS=1 needs the Upstash database; shared accounts stay off.');
 const auth = sharedOn ? createSharedAuth(store, baseAuth, { prefix: process.env.ACCOUNT_PREFIX || 'wowarena:' }) : baseAuth;
 const social = createSocial({ store, auth });
+const PATCHES = (() => { try { return JSON.parse(fs.readFileSync(new URL('./patches.json', import.meta.url), 'utf8')); } catch { return []; } })();
 const friendLimit = makeLimiter(40, 60_000); // friend calls per account per minute
 const authLimit = makeLimiter(12, 60_000); // per IP per minute
 const signupLimit = makeLimiter(6, 3_600_000); // new accounts per IP per hour (stops account-spam)
@@ -200,6 +201,7 @@ async function handleApi(req, res, route) {
     if (route === '/api/status') {
       return sendJson(res, 200, { version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount() });
     }
+    if (route === '/api/patches' && req.method === 'GET') return sendJson(res, 200, { ok: true, patches: PATCHES });
     if (route === '/api/announce' && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, announcement: announcement && Date.now() - announcement.id < ANNOUNCE_SHOW_MS ? announcement : null });
     }

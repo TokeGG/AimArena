@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.10.2';
+const CLIENT_VERSION = '0.10.3';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1325,6 +1325,18 @@ $('dailyclose').onclick = () => { $('daily').classList.add('hidden'); clearInter
 
 // Admin is its own page (/admin), served by the server itself.
 
+// ------------------------------------------------------------------ patch notes
+$('patchbtn').onclick = async () => {
+  $('pn').classList.remove('hidden');
+  const box = $('pnlist');
+  box.innerHTML = '<div class="empty">Loading...</div>';
+  try {
+    const j = await (await fetch('/api/patches', { cache: 'no-store' })).json();
+    box.innerHTML = (j.patches || []).map((p) => `<div class="pn"><h3>v${esc(p.version)} &middot; ${esc(p.title)}${p.both ? '<span class="both">Both games</span>' : ''}<small>${esc(p.date)}</small></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join('') || '<div class="empty">No notes yet.</div>';
+  } catch { box.innerHTML = '<div class="empty">Could not load the patch notes.</div>'; }
+};
+$('pnclose').onclick = () => $('pn').classList.add('hidden');
+
 // ------------------------------------------------------------------ announcements (from an admin of either game)
 let announceSeen = Number(store.get('announceSeen', 0)) || 0, announceHide = 0;
 function showAnnouncement(a) {
@@ -1821,6 +1833,7 @@ $('pracstart').onclick = () => { $('prac').classList.add('hidden'); startGame('c
 $('searchcancel').onclick = () => { try { ws.send(JSON.stringify({ t: 'cancel' })); } catch { /* ignore */ } location.reload(); };
 $('resume').onclick = () => { lockPointer(); $('pause').classList.add('hidden'); };
 $('leave').onclick = () => location.reload();
+$('gamesbtn2').onclick = () => { if (confirm('Leave this match and go back to the game selection?')) location.href = 'https://mmoarena.onrender.com/launcher.html'; };
 function openReport() {
   const list = latest ? latest.p.filter((p) => !p.b && p.id !== myId) : [];
   if (!list.length) { toast('There is nobody else to report in this match.'); return; }

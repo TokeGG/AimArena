@@ -1,0 +1,49 @@
+[
+ {
+  "version": "0.10.3",
+  "date": "2026-10-12",
+  "title": "Patch notes and back to all games",
+  "both": true,
+  "changes": [
+   "New Patch notes page in the main menu.",
+   "The pause menu has an All games button that takes you back to the game selection."
+  ]
+ },
+ {
+  "version": "0.10.2",
+  "date": "2026-10-12",
+  "title": "Announcements",
+  "changes": [
+   "Announcements from the game's staff show as a banner in the menu and during matches."
+  ]
+ },
+ {
+  "version": "0.10.1",
+  "date": "2026-10-12",
+  "title": "Suspensions across games",
+  "both": true,
+  "changes": [
+   "A ban or mute on an account now applies in both Aim Arena and MMO Arena."
+  ]
+ },
+ {
+  "version": "0.10.0",
+  "date": "2026-10-11",
+  "title": "Friends across games",
+  "both": true,
+  "changes": [
+   "New Friends button: add friends by name and accept requests.",
+   "One friends list for Aim Arena and MMO Arena. You can see which game each friend is in and what they are doing."
+  ]
+ },
+ {
+  "version": "0.9.3",
+  "date": "2026-10-11",
+  "title": "One account for both games",
+  "both": true,
+  "changes": [
+   "Sign in with the same name and password as MMO Arena. Existing Aim Arena accounts keep working and are moved over the next time you sign in.",
+   "A Games button in the menu takes you back to the game selection."
+  ]
+ }
+]
