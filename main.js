@@ -6,10 +6,11 @@ import {
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
 import { applyHudLayout, editHudLayout } from '/hudlayout.js';
+import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.12.1';
+const CLIENT_VERSION = '0.13.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1872,7 +1873,7 @@ $('gamesmenubtn').onclick = () => goToGames(false);
 // Esc in the main menu: close an open page first, otherwise offer the game selection
 addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || playing || listening) return;
-  if (document.querySelector('.modal:not(.hidden)')) return;
+  if (document.querySelector('.modal:not(.hidden), #devp, #hl-bar')) return;
   if ($('side').classList.contains('looking')) { closeSub(); return; }
   goToGames(true, 'Go back to the game selection?');
 });
@@ -2419,3 +2420,8 @@ window.__aim = {
 // HUD customization: drag, resize and hide the parts of the in-game HUD
 applyHudLayout();
 $('hudlbtn').onclick = () => editHudLayout();
+
+// dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
+loadTuning(SPELLS);
+$('devbtn').onclick = () => openDevPanel({ SPELLS, token: () => token });
+setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && account.owner)); }, 2000);

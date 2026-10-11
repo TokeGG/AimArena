@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.13.0",
+  "date": "2026-10-12",
+  "title": "Live skill balance",
+  "changes": [
+   "Skill cooldowns and point costs can now be rebalanced without waiting for an update; changes apply to the next match."
+  ]
+ },
+ {
   "version": "0.12.1",
   "date": "2026-10-12",
   "title": "Cleaner patch notes",

@@ -29,7 +29,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -63,6 +63,24 @@ const saveOwners = () => store.set('cfg:owners', JSON.stringify([...ownerSet])).
 /** The profile as sent to its own player: stats plus what they may wear and whether they are the owner. */
 const profileFor = (u) => ({ ...publicProfile(u), owner: isOwner(u.username) });
 const wearFor = (u) => resolveProf(u.prof, u, u.grants || [], isOwner(u.username));
+// Skill balance set from the dev panel: cooldown and point cost per skill, kept in the store and applied to the shared SPELLS table
+const BASE_SPELLS = Object.fromEntries(Object.entries(SPELLS).map(([id, sp]) => [id, { cd: sp.cd, cost: sp.cost }]));
+let spellTune = {};
+function applyTune(raw) {
+  const out = {};
+  for (const id of Object.keys(SPELLS)) {
+    const o = raw && typeof raw === 'object' ? raw[id] : null;
+    SPELLS[id].cd = BASE_SPELLS[id].cd; SPELLS[id].cost = BASE_SPELLS[id].cost;
+    if (!o) continue;
+    const cd = Number(o.cd), cost = Number(o.cost);
+    const e = {};
+    if (Number.isFinite(cd) && cd >= 1 && cd <= 120 && cd !== BASE_SPELLS[id].cd) { SPELLS[id].cd = Math.round(cd * 10) / 10; e.cd = SPELLS[id].cd; }
+    if (Number.isInteger(cost) && cost >= 1 && cost <= 5 && cost !== BASE_SPELLS[id].cost) { SPELLS[id].cost = cost; e.cost = cost; }
+    if (Object.keys(e).length) out[id] = e;
+  }
+  spellTune = out;
+}
+const tuneReady = (async () => { try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); } catch { /* defaults */ } })();
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
 const sameKey = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
@@ -111,6 +129,13 @@ async function handleAdmin(req, res, route) {
     if (!adminLimit(clientIp(req))) return sendJson(res, 429, { ok: false, error: 'Too many wrong keys. Wait a minute and try again.' });
     return sendJson(res, 401, { ok: false, error: 'Wrong key' });
   }
+  }
+  if (route === '/api/admin/tuning' && req.method === 'POST') { // dev panel: skill cooldowns and costs
+    const tb = await readJson(req);
+    applyTune(tb.tune);
+    await store.set('cfg:spelltune', JSON.stringify(spellTune));
+    mod.add({ kind: 'tuning', who: 'dev panel', detail: `skill tuning saved (${Object.keys(spellTune).length} changed)` });
+    return sendJson(res, 200, { ok: true, tune: spellTune });
   }
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
@@ -208,6 +233,7 @@ async function handleApi(req, res, route) {
     if (route === '/api/status') {
       return sendJson(res, 200, { version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount() });
     }
+    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS }); }
     if (route === '/api/patches' && req.method === 'GET') { // public: MMO Arena's menu shows these next to its own
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', ...SEC_HEADERS });
       return res.end(JSON.stringify({ ok: true, patches: PATCHES }));
