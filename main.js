@@ -5,10 +5,11 @@ import {
   MOVE_SPEED, VERSION, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
+import { applyHudLayout, editHudLayout } from '/hudlayout.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.11.2';
+const CLIENT_VERSION = '0.12.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2414,3 +2415,7 @@ window.__aim = {
     fetch('http://127.0.0.1:47619/p?d=' + encodeURIComponent('Aim Arena') + '&s=' + encodeURIComponent(s), { mode: 'no-cors' }).catch(() => {});
   }, 3000);
 }
+
+// HUD customization: drag, resize and hide the parts of the in-game HUD
+applyHudLayout();
+$('hudlbtn').onclick = () => editHudLayout();

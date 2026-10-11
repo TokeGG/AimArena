@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.12.0",
+  "date": "2026-10-12",
+  "title": "HUD layout editor",
+  "changes": [
+   "Options has a new HUD layout editor: drag the score, health, ammo, skills, kill feed and other parts of the HUD where you want them, resize or hide each one, and reset to default."
+  ]
+ },
+ {
   "version": "0.11.2",
   "date": "2026-10-12",
   "title": "Patch notes for each game",
