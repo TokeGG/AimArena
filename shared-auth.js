@@ -59,6 +59,7 @@ export function createSharedAuth(store, legacy, { prefix = 'wowarena:' } = {}) {
   return {
     ...legacy,
     shared: true,
+    prefix,
 
     async signup(username, password) {
       if (typeof username !== 'string' || !SHARED_NAME_RE.test(username)) return { ok: false, error: 'Username must be 3-14 letters, digits or _' };

@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.9.3';
+const CLIENT_VERSION = '0.10.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -449,7 +449,7 @@ function renderAcct() {
   const box = $('acct');
   if (account) {
     box.innerHTML = `<div class="who"><b>${pfHtml(wear(account), account.username)}</b><span class="rankpill">${esc(account.rank)}</span><small>Lv ${levelFor(account.xp || 0)} &middot; ${account.rating} rating &middot; ${account.kills || 0} kills &middot; ${account.mwins || 0} wins</small></div><button id="logoutbtn">Log out</button>`;
-    $('logoutbtn').onclick = async () => { try { await apiPost('/api/logout'); } catch { /* ignore */ } token = ''; store.set('token', ''); account = null; renderAcct(); };
+    $('logoutbtn').onclick = async () => { try { await apiPost('/api/logout'); } catch { /* ignore */ } token = ''; store.set('token', ''); account = null; renderAcct(); $('frbtn').classList.add('hidden'); };
   } else {
     box.innerHTML = '<div class="who">Playing as guest<small>Sign in to keep your rank and play ranked</small></div><button id="loginbtn">Sign in</button>';
     $('loginbtn').onclick = () => openAuth('login');
@@ -499,7 +499,7 @@ async function submitAuth() {
     token = j.token; store.set('token', token); account = j.profile;
     $('authpass').value = '';
     $('auth').classList.add('hidden');
-    renderAcct(); renderMenu();
+    renderAcct(); renderMenu(); checkFriends();
   } catch { $('autherr').textContent = 'Cannot reach the server'; } finally { $('authgo').disabled = false; }
 }
 $('authgo').onclick = submitAuth;
@@ -1323,6 +1323,69 @@ $('dailybtn').onclick = () => { renderDaily(); $('daily').classList.remove('hidd
 $('dailyclose').onclick = () => { $('daily').classList.add('hidden'); clearInterval(dailyTimer); };
 
 // Admin is its own page (/admin), served by the server itself.
+
+// ------------------------------------------------------------------ friends (shared with MMO Arena)
+let frTimer = 0, frBeat = 0;
+const GAME_NAMES = { aim: 'Aim Arena', mmo: 'MMO Arena' };
+function friendLine(f) {
+  if (f.status === 'offline') return 'Offline';
+  const what = f.status === 'match' ? 'In a match' : f.status === 'queue' ? 'Searching' : 'In the menu';
+  return `${GAME_NAMES[f.game] || 'Online'} \u00b7 ${what}${f.detail ? ` \u00b7 ${f.detail}` : ''}`;
+}
+function drawFriends(j) {
+  if (!j.enabled) { $('frlist').innerHTML = '<div class="empty">Friends are not switched on for this server yet.</div>'; $('frreq').innerHTML = ''; return; }
+  $('frreq').innerHTML = j.requests && j.requests.length
+    ? `<h3>Requests</h3>${j.requests.map((n) => `<div class="fr"><b>${esc(n)}</b><button data-op="accept" data-n="${esc(n)}">Accept</button><button data-op="decline" data-n="${esc(n)}">Decline</button></div>`).join('')}`
+    : '';
+  $('frlist').innerHTML = j.friends && j.friends.length
+    ? j.friends.map((f) => `<div class="fr ${f.status === 'offline' ? 'off' : ''}"><span class="dot ${f.status}"></span><b>${esc(f.name)}<small>${esc(friendLine(f))}</small></b><button data-op="remove" data-n="${esc(f.name)}" title="Remove friend">&times;</button></div>`).join('')
+    : '<div class="empty">No friends yet. Add someone by name.</div>';
+}
+async function loadFriends(op, name) {
+  if (!token) { $('frlist').innerHTML = '<div class="empty">Sign in to use friends.</div>'; return; }
+  try {
+    const j = op
+      ? await apiPost('/api/friends/op', { op, name })
+      : await (await fetch('/api/friends', { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })).json();
+    if (op) $('frmsg').textContent = j.ok ? (j.note || 'Done.') : (j.error || 'That did not work.');
+    else if (!j.ok && j.error) { $('frmsg').textContent = j.error; return; }
+    drawFriends(j);
+  } catch { $('frmsg').textContent = 'Could not reach the server.'; }
+}
+$('frbtn').onclick = () => {
+  $('fr').classList.remove('hidden');
+  $('frmsg').textContent = '';
+  loadFriends();
+  frTimer = setInterval(() => loadFriends(), 20000);
+};
+$('frclose').onclick = () => { $('fr').classList.add('hidden'); clearInterval(frTimer); };
+$('fraddgo').onclick = async () => {
+  const n = $('fradd').value.trim();
+  if (!n) return;
+  $('frmsg').textContent = 'Contacting the friends service...';
+  await loadFriends('add', n);
+  $('fradd').value = '';
+};
+$('fradd').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('fraddgo').click(); });
+$('fr').addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('button[data-op]');
+  if (!b) return;
+  $('frmsg').textContent = 'Contacting the friends service...';
+  loadFriends(b.dataset.op, b.dataset.n);
+});
+/** Show the Friends button when signed in and the server has shared friends on; keep "in the menu" fresh while here. */
+async function checkFriends() {
+  if (!token || !account) { $('frbtn').classList.add('hidden'); return; }
+  try {
+    const j = await (await fetch('/api/friends', { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })).json();
+    $('frbtn').classList.toggle('hidden', !(j && j.enabled));
+  } catch { /* leave it as it was */ }
+}
+setInterval(() => {
+  if (token && account && !playing && !searching && !$('frbtn').classList.contains('hidden')) apiPost('/api/presence', {}).catch(() => {});
+}, 30000);
+setTimeout(checkFriends, 1500);
+
 $('adminbtn').onclick = () => { location.href = '/admin'; };
 
 

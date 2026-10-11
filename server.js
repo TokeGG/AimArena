@@ -7,6 +7,7 @@ import { Lobby } from './lobby.js';
 import { attachWebSocket } from './ws-lite.js';
 import { createStore } from './store.js';
 import { createSharedAuth } from './shared-auth.js';
+import { createSocial } from './social.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
@@ -44,6 +45,8 @@ const baseAuth = createAuth(store);
 const sharedOn = process.env.SHARED_ACCOUNTS === '1' && store.kind === 'upstash';
 if (process.env.SHARED_ACCOUNTS === '1' && !sharedOn) console.warn('SHARED_ACCOUNTS=1 needs the Upstash database; shared accounts stay off.');
 const auth = sharedOn ? createSharedAuth(store, baseAuth, { prefix: process.env.ACCOUNT_PREFIX || 'wowarena:' }) : baseAuth;
+const social = createSocial({ store, auth });
+const friendLimit = makeLimiter(40, 60_000); // friend calls per account per minute
 const authLimit = makeLimiter(12, 60_000); // per IP per minute
 const signupLimit = makeLimiter(6, 3_600_000); // new accounts per IP per hour (stops account-spam)
 const loginUserLimit = makeLimiter(10, 300_000); // login tries per account per 5 min (stops distributed password guessing)
@@ -171,6 +174,27 @@ async function handleApi(req, res, route) {
       return u ? sendJson(res, 200, { ok: true, profile: profileFor(u) }) : sendJson(res, 401, { ok: false, error: 'Not signed in' });
     }
     if (route.startsWith('/api/admin/')) return await handleAdmin(req, res, route);
+    if (route === '/api/friends' || route === '/api/friends/op' || route === '/api/presence') {
+      const u = await auth.userFromToken(bearer(req));
+      if (!u) return sendJson(res, 401, { ok: false, error: 'Not signed in' });
+      if (!social.enabled) return sendJson(res, 200, { ok: true, enabled: false, friends: [], requests: [] });
+      if (!friendLimit(u.username.toLowerCase())) return sendJson(res, 429, { ok: false, error: 'Slow down a little.' });
+      if (route === '/api/presence') {
+        if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST only' });
+        await readJson(req);
+        if (!sockets.size || ![...sockets].some((w) => w.player && w.player.uid === u.username)) await social.setPresence(u.username, 'menu', '');
+        return sendJson(res, 200, { ok: true });
+      }
+      let note, reason;
+      if (route === '/api/friends/op') {
+        if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST only' });
+        const body = await readJson(req);
+        const r = await social.op(u.username, body.op, body.name);
+        if (r.ok) note = r.note; else reason = r.reason;
+      } else if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'GET only' });
+      const list = await social.list(u.username);
+      return sendJson(res, 200, { ok: !reason, enabled: true, ...list, ...(note ? { note } : {}), ...(reason ? { error: reason } : {}) });
+    }
     if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST only' });
     if (!authLimit(clientIp(req))) return sendJson(res, 429, { ok: false, error: 'Too many attempts, wait a minute' });
     if (route === '/api/profile') {
@@ -362,6 +386,7 @@ async function handleJoin(ws, m) {
   if (user && mod.isBanned('user', user.username)) { send(ws, { t: 'error', msg: 'This account is suspended.' }); return; }
   if (ws.readyState !== 1 || ws.player || ws.ticket) return;
 
+  ws.uid = user ? user.username : null;
   let name = user ? user.username : guestName(m.name);
   if (!user) { // a guest may not pose as a registered player
     let taken = null;
@@ -382,6 +407,7 @@ async function handleJoin(ws, m) {
       if (p) { p.xp = user ? user.xp || 0 : 0; p.rivals = user && user.rivals ? JSON.parse(JSON.stringify(user.rivals)) : {}; p.rvDelta = {}; }
       if (!p) return false;
       ws.player = p; ws.room = room; ws.ticket = null;
+      if (user && social.enabled) social.setPresence(user.username, 'match', describeRoom(room));
       send(ws, {
         t: 'welcome', id: p.id, team: p.team, mode, map, ranked, loadout: p.loadout, model: p.model, look: p.look, name,
         rating: user ? rating : null, rank: user ? rankFor(rating) : null, range: !!room.range, custom: room.custom || null, level, xp: user ? user.xp || 0 : 0,
@@ -405,6 +431,7 @@ async function handleJoin(ws, m) {
   }
   if (!lobby.enter(ticket)) {
     ws.ticket = ticket;
+    if (user && social.enabled) social.setPresence(user.username, 'queue', 'Searching for a match');
     send(ws, { t: 'queue', waited: 0, searching: lobby.queueInfo(ticket).searching });
   }
 }
@@ -482,8 +509,27 @@ attachWebSocket(server, (ws, req) => {
     if (ws.specRoom) { ws.specRoom.specs.delete(ws); ws.specRoom = null; }
     if (ws.player) ws.room.removeHuman(ws.player);
     ws.player = null;
+    // leaving a game puts them back in the menu (their next menu heartbeat keeps it fresh)
+    if (ws.uid && social.enabled) social.setPresence(ws.uid, 'menu', '');
   });
 }, verifyUpgrade);
+
+
+// Every 30 s: tell the shared presence records what each signed-in player in a game is doing.
+function describeRoom(room) {
+  const size = room.mode === 'ffa' ? 'Free-for-all' : `${room.mode}v${room.mode}`;
+  return room.range ? 'Practice range' : `${room.ranked ? 'Ranked' : 'Casual'} ${size}`;
+}
+if (social.enabled) {
+  const beat = setInterval(() => {
+    for (const w of sockets) {
+      if (!w.uid) continue;
+      if (w.player && w.room) social.setPresence(w.uid, 'match', describeRoom(w.room));
+      else if (w.ticket) social.setPresence(w.uid, 'queue', 'Searching for a match');
+    }
+  }, 30_000);
+  beat.unref?.();
+}
 
 /** A player reports another human. Three different reporters inside ten minutes raise a flag for review. */
 function handleReport(ws, m) {
