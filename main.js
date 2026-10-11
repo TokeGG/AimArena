@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.11.0';
+const CLIENT_VERSION = '0.11.1';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1846,8 +1846,8 @@ $('pracstart').onclick = () => { $('prac').classList.add('hidden'); startGame('c
 $('searchcancel').onclick = () => { try { ws.send(JSON.stringify({ t: 'cancel' })); } catch { /* ignore */ } location.reload(); };
 $('resume').onclick = () => { lockPointer(); $('pause').classList.add('hidden'); };
 $('leave').onclick = () => location.reload();
-$('gamesbtn2').onclick = async () => {
-  if (!confirm('Leave this match and go back to the game selection?')) return;
+async function goToGames(ask, text = 'Leave this match and go back to the game selection?') {
+  if (ask && !confirm(text)) return;
   let q = '';
   try {
     const exe = sessionStorage.getItem('arena-exe') === '1';
@@ -1855,7 +1855,16 @@ $('gamesbtn2').onclick = async () => {
     if (!q && exe) q = '?exe=1';
   } catch { /* go without signing in */ }
   location.href = 'https://mmoarena.onrender.com/launcher.html' + q;
-};
+}
+$('gamesbtn2').onclick = () => goToGames(true);
+$('gamesmenubtn').onclick = () => goToGames(false);
+// Esc in the main menu: close an open page first, otherwise offer the game selection
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || playing || listening) return;
+  if (document.querySelector('.modal:not(.hidden)')) return;
+  if ($('side').classList.contains('looking')) { closeSub(); return; }
+  goToGames(true, 'Go back to the game selection?');
+});
 function openReport() {
   const list = latest ? latest.p.filter((p) => !p.b && p.id !== myId) : [];
   if (!list.length) { toast('There is nobody else to report in this match.'); return; }

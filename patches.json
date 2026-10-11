@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.11.1",
+  "date": "2026-10-12",
+  "title": "Back to all games",
+  "both": true,
+  "changes": [
+   "The main menu has an All games button, and Esc offers the game selection.",
+   "Your name now sits plainly at the top of the left panel."
+  ]
+ },
+ {
   "version": "0.11.0",
   "date": "2026-10-12",
   "title": "New menu layout",
