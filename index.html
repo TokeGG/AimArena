@@ -82,6 +82,8 @@
 
   /* ---------- HUD ---------- */
   #hud { position:fixed; inset:0; pointer-events:none; z-index:10; }
+  #gameslink { position:absolute; top:14px; left:16px; z-index:5; padding:7px 12px; border:1px solid rgba(226,184,74,.4); border-radius:8px; background:rgba(20,14,8,.7); color:#e2b84a; font:600 13px system-ui,sans-serif; text-decoration:none; }
+  #gameslink:hover { border-color:#e2b84a; background:rgba(40,28,12,.85); }
   #topbar { position:absolute; top:12px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:14px; }
   .sc { min-width:56px; text-align:center; font-size:30px; font-weight:800; padding:2px 12px; border-radius:8px; background:var(--panel); border:2px solid transparent; font-family:Georgia,serif; }
   .sc.blue { color:#7fb0ff; } .sc.red { color:#ff8a70; }
@@ -443,6 +445,7 @@
 </div>
 
 <div id="menu">
+  <a id="gameslink" href="https://mmoarena.onrender.com/launcher.html">&#9664; Games</a>
   <div id="side">
     <h1 id="logo" class="title">AIM <span>ARENA</span></h1>
         <div id="mainview">
