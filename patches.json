@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.13.2",
+  "date": "2026-10-12",
+  "title": "Shared account setup",
+  "changes": [
+   "Shared account setting also accepts true or yes."
+  ]
+ },
+ {
   "version": "0.13.1",
   "date": "2026-10-12",
   "title": "Password changes carry over",

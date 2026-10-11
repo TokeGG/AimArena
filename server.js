@@ -43,8 +43,9 @@ function resolveFile(urlPath) {
 const store = createStore();
 const baseAuth = createAuth(store);
 // SHARED_ACCOUNTS=1: sign in with the same accounts as MMO Arena (needs the shared Upstash database).
-const sharedOn = process.env.SHARED_ACCOUNTS === '1' && store.kind === 'upstash';
-if (process.env.SHARED_ACCOUNTS === '1' && !sharedOn) console.warn('SHARED_ACCOUNTS=1 needs the Upstash database; shared accounts stay off.');
+const sharedFlag = /^(1|true|yes|on)$/i.test(String(process.env.SHARED_ACCOUNTS || '').trim());
+const sharedOn = sharedFlag && store.kind === 'upstash';
+if (sharedFlag && !sharedOn) console.warn('SHARED_ACCOUNTS=1 needs the Upstash database; shared accounts stay off.');
 const auth = sharedOn ? createSharedAuth(store, baseAuth, { prefix: process.env.ACCOUNT_PREFIX || 'wowarena:' }) : baseAuth;
 const social = createSocial({ store, auth });
 const PATCHES = (() => { try { return JSON.parse(fs.readFileSync(new URL('./patches.json', import.meta.url), 'utf8')); } catch { return []; } })();
