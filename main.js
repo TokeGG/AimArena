@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.11.1';
+const CLIENT_VERSION = '0.11.2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1339,15 +1339,25 @@ $('dailyclose').onclick = () => { $('daily').classList.add('hidden'); clearInter
 // Admin is its own page (/admin), served by the server itself.
 
 // ------------------------------------------------------------------ patch notes
-$('patchbtn').onclick = async () => {
-  $('pn').classList.remove('hidden');
+let pnWhich = 'aim';
+const pnCache = {};
+async function showPatches() {
   const box = $('pnlist');
-  box.innerHTML = '<div class="empty">Loading...</div>';
+  const tabs = `<div class="row" style="margin-bottom:8px"><button id="pntabaim" class="${pnWhich === 'aim' ? 'on' : ''}">Aim Arena</button><button id="pntabmmo" class="${pnWhich === 'mmo' ? 'on' : ''}">MMO Arena</button></div>`;
+  box.innerHTML = tabs + '<div class="empty">Loading...</div>';
+  $('pntabaim').onclick = () => { pnWhich = 'aim'; showPatches(); };
+  $('pntabmmo').onclick = () => { pnWhich = 'mmo'; showPatches(); };
   try {
-    const j = await (await fetch('/api/patches', { cache: 'no-store' })).json();
-    box.innerHTML = (j.patches || []).map((p) => `<div class="pn"><h3>v${esc(p.version)} &middot; ${esc(p.title)}${p.both ? '<span class="both">Both games</span>' : ''}<small>${esc(p.date)}</small></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join('') || '<div class="empty">No notes yet.</div>';
-  } catch { box.innerHTML = '<div class="empty">Could not load the patch notes.</div>'; }
-};
+    if (!pnCache[pnWhich]) {
+      const url = pnWhich === 'aim' ? '/api/patches' : 'https://mmoarena.onrender.com/api/patches';
+      pnCache[pnWhich] = (await (await fetch(url, { cache: 'no-store' })).json()).patches || [];
+    }
+    const j = { patches: pnCache[pnWhich] };
+    box.insertAdjacentHTML('beforeend', (j.patches || []).map((p) => `<div class="pn"><h3>v${esc(p.version)} &middot; ${esc(p.title)}${p.both ? '<span class="both">Both games</span>' : ''}<small>${esc(p.date)}</small></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join(''));
+    box.querySelector('.empty')?.remove();
+  } catch { const e = box.querySelector('.empty'); if (e) e.textContent = pnWhich === 'aim' ? 'Could not load the patch notes.' : 'MMO Arena did not answer. It may be asleep; try again in a minute.'; }
+}
+$('patchbtn').onclick = () => { $('pn').classList.remove('hidden'); pnWhich = 'aim'; showPatches(); };
 $('pnclose').onclick = () => $('pn').classList.add('hidden');
 
 // ------------------------------------------------------------------ announcements (from an admin of either game)

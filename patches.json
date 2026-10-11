@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.11.2",
+  "date": "2026-10-12",
+  "title": "Patch notes for each game",
+  "both": true,
+  "changes": [
+   "Patch notes open on this game's list; pick the other game to read its notes."
+  ]
+ },
+ {
   "version": "0.11.1",
   "date": "2026-10-12",
   "title": "Back to all games",
