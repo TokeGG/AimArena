@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.10.3';
+const CLIENT_VERSION = '0.10.4';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2353,3 +2353,21 @@ window.__aim = {
   forceKillCam(id) { startKillCam(id); },
   forceFire(v) { locked = v; shootBuf = v ? 0.14 : 0; },
 };
+
+// Discord status in the Windows app (only inside it: the launcher adds ?exe=1): menu, queue, match or watching
+{
+  let exe = false;
+  try { if (new URLSearchParams(location.search).get('exe') === '1') sessionStorage.setItem('arena-exe', '1'); exe = sessionStorage.getItem('arena-exe') === '1'; } catch {}
+  let lastRep = '';
+  if (exe) setInterval(() => {
+    const map = MAPS[worldMapId]?.name || '';
+    const mode = inFfa ? 'Free for all' : ranked ? 'Ranked' : 'Match';
+    const s = !playing ? (searching ? 'In the ranked queue' : 'In the menu')
+      : spec ? 'Watching a match' + (map ? ' \u00b7 ' + map : '')
+      : inRange ? 'Practice range' + (map ? ' \u00b7 ' + map : '')
+      : mode + (map ? ' \u00b7 ' + map : '');
+    if (s === lastRep) return;
+    lastRep = s;
+    fetch('http://127.0.0.1:47619/p?d=' + encodeURIComponent('Aim Arena') + '&s=' + encodeURIComponent(s), { mode: 'no-cors' }).catch(() => {});
+  }, 3000);
+}

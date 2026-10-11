@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.10.4",
+  "date": "2026-10-12",
+  "title": "Page icon and Discord status",
+  "changes": [
+   "Aim Arena now has its own icon in the browser tab.",
+   "In the Windows app, Discord shows whether you are in the menu, the ranked queue, a match or watching, and the map."
+  ]
+ },
+ {
   "version": "0.10.3",
   "date": "2026-10-12",
   "title": "Patch notes and back to all games",
