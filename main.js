@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.10.0';
+const CLIENT_VERSION = '0.10.2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1203,6 +1203,7 @@ function wsHandler(e) {
     const m = JSON.parse(e.data);
     if (m.t === 'sp') { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'sq', n: m.n })); return; } // server round-trip probe
     if (m.t === 'notice') { toast(m.msg); return; }
+    if (m.t === 'announce') { showAnnouncement(m); return; }
     if (m.t === 'riv') { // lifetime head-to-head against another real player
       if (account) { account.rivals = account.rivals || {}; account.rivals[m.key] = { n: m.n, k: m.k, d: m.d }; }
       if (m.k + m.d >= 2) toast(`\u2694 ${m.n}  \u00b7  you ${m.k} \u2013 ${m.d} them${m.k + 2 <= m.d ? '  \u00b7  NEMESIS' : m.d + 2 <= m.k ? '  \u00b7  YOUR RIVAL FEARS YOU' : ''}`, 3600);
@@ -1323,6 +1324,24 @@ $('dailybtn').onclick = () => { renderDaily(); $('daily').classList.remove('hidd
 $('dailyclose').onclick = () => { $('daily').classList.add('hidden'); clearInterval(dailyTimer); };
 
 // Admin is its own page (/admin), served by the server itself.
+
+// ------------------------------------------------------------------ announcements (from an admin of either game)
+let announceSeen = Number(store.get('announceSeen', 0)) || 0, announceHide = 0;
+function showAnnouncement(a) {
+  if (!a || !a.text || a.id === announceSeen) return;
+  announceSeen = a.id; store.set('announceSeen', a.id);
+  const bar = $('announcebar');
+  bar.innerHTML = `<b>Announcement from ${esc(a.by || 'admin')}</b>${esc(a.text)}<button aria-label="Close">&times;</button>`;
+  bar.classList.remove('hidden');
+  bar.querySelector('button').onclick = () => bar.classList.add('hidden');
+  clearTimeout(announceHide);
+  announceHide = setTimeout(() => bar.classList.add('hidden'), 20000);
+}
+async function pollAnnouncement() {
+  try { const j = await (await fetch('/api/announce', { cache: 'no-store' })).json(); if (j && j.announcement) showAnnouncement(j.announcement); } catch { /* try again later */ }
+}
+setInterval(pollAnnouncement, 30000);
+setTimeout(pollAnnouncement, 2000);
 
 // ------------------------------------------------------------------ friends (shared with MMO Arena)
 let frTimer = 0, frBeat = 0;

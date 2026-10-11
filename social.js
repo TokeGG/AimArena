@@ -70,6 +70,43 @@ export function createSocial({ store, auth, env = process.env, fetchImpl = globa
       } finally { clearTimeout(timer); }
     },
 
+    /** Ban, unban, mute or unmute a shared account from this game's admin; MMO Arena applies it and closes their sessions there. */
+    async moderate(name, op, minutes, reason, by) {
+      if (!enabled) return { ok: false, reason: 'Shared moderation is not switched on.' };
+      if (!['ban', 'unban', 'mute', 'unmute'].includes(op) || typeof name !== 'string' || !/^[A-Za-z0-9_]{3,16}$/.test(name)) return { ok: false, reason: 'Not a shared account name.' };
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 60_000);
+      try {
+        const res = await fetchImpl(`${mmoUrl}/svc/moderate`, {
+          method: 'POST', signal: ctl.signal,
+          headers: { 'content-type': 'application/json', 'x-service-key': serviceKey },
+          body: JSON.stringify({ name, op, minutes: Math.max(0, Math.round(Number(minutes) || 0)), reason: String(reason || '').slice(0, 200), by: String(by || 'admin') }),
+        });
+        const j = await res.json().catch(() => null);
+        return j && j.ok === true ? { ok: true } : { ok: false, reason: String((j && j.reason) || 'MMO Arena did not accept it.') };
+      } catch (e) {
+        return { ok: false, reason: e && e.name === 'AbortError' ? 'MMO Arena did not answer in time.' : 'Could not reach MMO Arena.' };
+      } finally { clearTimeout(timer); }
+    },
+
+    /** Announce to MMO Arena's players (its server shows it as a banner). */
+    async announce(text, by) {
+      if (!enabled) return { ok: false, reason: 'MMO Arena is not connected: set SERVICE_KEY and MMO_URL.' };
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 60_000);
+      try {
+        const res = await fetchImpl(`${mmoUrl}/svc/announce`, {
+          method: 'POST', signal: ctl.signal,
+          headers: { 'content-type': 'application/json', 'x-service-key': serviceKey },
+          body: JSON.stringify({ text: String(text).slice(0, 200), by: String(by || 'admin') }),
+        });
+        const j = await res.json().catch(() => null);
+        return j && j.ok === true ? { ok: true } : { ok: false, reason: String((j && j.reason) || 'MMO Arena did not accept it.') };
+      } catch (e) {
+        return { ok: false, reason: e && e.name === 'AbortError' ? 'MMO Arena did not answer. It may be asleep; try again in a minute.' : 'Could not reach MMO Arena.' };
+      } finally { clearTimeout(timer); }
+    },
+
     /** Say where a player is. Expires by itself after 75 s, so it is repeated while they are connected. */
     async setPresence(username, status, detail) {
       if (!auth.shared || !STATUSES.has(status)) return;

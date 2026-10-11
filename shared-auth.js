@@ -18,6 +18,8 @@ export const SHARED_NAME_RE = /^[A-Za-z0-9_]{3,14}$/;
 /** The founder name is reserved in MMO Arena (it needs the owner code there), so Aim Arena can never create it. */
 const RESERVED = new Set(['toke']);
 const START_RATING = 1000;
+/** The owner is one person in both games: MMO Arena's founder account. */
+export const SHARED_OWNERS = new Set(['toke']);
 
 const sanctionActive = (s, now = Date.now()) => !!s && (s.until === 0 || s.until > now);
 
@@ -91,6 +93,12 @@ export function createSharedAuth(store, legacy, { prefix = 'wowarena:' } = {}) {
         try { await createShared(name, password); } catch { /* try again at the next sign in */ }
       }
       return res;
+    },
+
+    /** Why a shared account is banned (the same ban applies in both games), or null. */
+    async banOf(username) {
+      const acct = await loadAcct(username);
+      return acct ? bannedText(acct) : null;
     },
 
     /** The shared account behind a name (friends, bans, cosmetics), or null for an old Aim-only account. */

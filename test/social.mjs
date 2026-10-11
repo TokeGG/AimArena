@@ -70,4 +70,44 @@ const env = { SERVICE_KEY: KEY, MMO_URL: 'https://mmo.example/' };
   reply = null;
   assert.equal((await social.op('Ann', 'add', 'Bea')).ok, false);
 }
+// moderation: bans on the shared account are visible here; bans and mutes go to MMO Arena
+{
+  const store = memStore();
+  const auth = createSharedAuth(store, createAuth(store));
+  await auth.signup('Dan', 'password1');
+  assert.equal(await auth.banOf('Dan'), null);
+  const k = 'wowarena:acct:dan';
+  const a = JSON.parse(store.m.get(k));
+  a.banned = { until: Date.now() + 60000, reason: 'toxic', by: 'Toke', at: 1 };
+  store.m.set(k, JSON.stringify(a));
+  assert.match(await auth.banOf('Dan'), /banned.*toxic/);
+  a.banned = { until: Date.now() - 1000, reason: 'old', by: 'Toke', at: 1 };
+  store.m.set(k, JSON.stringify(a));
+  assert.equal(await auth.banOf('Dan'), null, 'an ended ban does not count');
+  assert.equal(await auth.banOf('Aim_Only'), null);
+
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push({ url, body: JSON.parse(init.body), key: init.headers['x-service-key'] }); return { json: async () => ({ ok: true }) }; };
+  const social = createSocial({ store, auth, env, fetchImpl });
+  assert.deepEqual(await social.moderate('Dan', 'ban', 90, 'cheating', 'Aim Arena admin'), { ok: true });
+  assert.equal(calls[0].url, 'https://mmo.example/svc/moderate');
+  assert.deepEqual(calls[0].body, { name: 'Dan', op: 'ban', minutes: 90, reason: 'cheating', by: 'Aim Arena admin' });
+  assert.equal(calls[0].key, KEY);
+  assert.equal((await social.moderate('Dan', 'delete', 0, '', 'x')).ok, false);
+  assert.equal((await social.moderate('bad-name', 'ban', 0, '', 'x')).ok, false, 'hyphenated Aim-only names are not shared accounts');
+  assert.equal(calls.length, 1);
+}
+// announcements go to MMO Arena's service route
+{
+  const store = memStore();
+  const auth = createSharedAuth(store, createAuth(store));
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return { json: async () => ({ ok: true }) }; };
+  const social = createSocial({ store, auth, env, fetchImpl });
+  assert.deepEqual(await social.announce('Server restart at 9', 'Admin'), { ok: true });
+  assert.equal(calls[0].url, 'https://mmo.example/svc/announce');
+  assert.deepEqual(calls[0].body, { text: 'Server restart at 9', by: 'Admin' });
+  const off = createSocial({ store, auth, env: {} });
+  assert.equal((await off.announce('x', 'Admin')).ok, false);
+}
 console.log('social ok');
