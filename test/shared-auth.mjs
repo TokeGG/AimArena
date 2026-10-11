@@ -95,4 +95,20 @@ const make = () => { const store = memStore(); const legacy = createAuth(store);
   store.m.set('wowarena:sso:abcdefghijklmnop1234', 'sso_guy');
   assert.ok((await auth.ssoRedeem('abcdefghijklmnop1234')).ok);
 }
+// a new password (MMO Arena bumps the epoch) ends sessions here, and the new password signs in
+{
+  const { store, auth } = make();
+  await auth.signup('Pw_Guy', 'hunter22');
+  const l = await auth.login('Pw_Guy', 'hunter22');
+  assert.ok(await auth.userFromToken(l.token));
+  const acct = JSON.parse(store.m.get('wowarena:acct:pw_guy'));
+  const salt = 'c2FsdHNhbHRzYWx0c2FsdA==';
+  acct.salt = salt; acct.hash = (await scrypt('newpass99', Buffer.from(salt, 'base64'), 32)).toString('base64'); acct.epoch = 1;
+  store.m.set('wowarena:acct:pw_guy', JSON.stringify(acct));
+  assert.equal(await auth.userFromToken(l.token), null, 'old session ends');
+  assert.equal((await auth.login('Pw_Guy', 'hunter22')).ok, false);
+  const n = await auth.login('Pw_Guy', 'newpass99');
+  assert.ok(n.ok);
+  assert.ok(await auth.userFromToken(n.token), 'new session carries the new epoch');
+}
 console.log('shared-auth ok');

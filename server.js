@@ -231,7 +231,7 @@ async function handleApi(req, res, route) {
     }
     if (route === '/api/admin/ping') return sendJson(res, 200, { enabled: ADMIN_KEY.trim().length >= 12, version: VERSION });
     if (route === '/api/status') {
-      return sendJson(res, 200, { version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount() });
+      return sendJson(res, 200, { version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount(), sharedAccounts: sharedOn, serviceKey: String(process.env.SERVICE_KEY || '').trim().length >= 20 });
     }
     if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS }); }
     if (route === '/api/patches' && req.method === 'GET') { // public: MMO Arena's menu shows these next to its own

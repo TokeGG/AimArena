@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.13.1",
+  "date": "2026-10-12",
+  "title": "Password changes carry over",
+  "changes": [
+   "Changing your password in MMO Arena now signs you out here, and the new password works here right away."
+  ]
+ },
+ {
   "version": "0.13.0",
   "date": "2026-10-12",
   "title": "Live skill balance",

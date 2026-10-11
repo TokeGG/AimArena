@@ -58,6 +58,13 @@ export function createSharedAuth(store, legacy, { prefix = 'wowarena:' } = {}) {
     return `This account is banned${until}${a.banned.reason ? `: ${a.banned.reason}` : '.'}`;
   };
 
+  // A session made here remembers the account's password epoch (MMO Arena bumps it when the password changes), so a new password signs this game out too.
+  async function openSession(acct) {
+    const res = await legacy.adopt(acct.name);
+    if (res.ok) await store.set(`se:${res.token}`, String(acct.epoch || 0), 60 * 60 * 24 * 30).catch(() => {});
+    return res;
+  }
+
   return {
     ...legacy,
     shared: true,
@@ -83,7 +90,7 @@ export function createSharedAuth(store, legacy, { prefix = 'wowarena:' } = {}) {
         if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return fail;
         const banned = bannedText(acct);
         if (banned) return { ok: false, error: banned };
-        return legacy.adopt(acct.name);
+        return openSession(acct);
       }
       // an old Aim Arena account: sign in the old way, then move it into a shared account when its name fits
       const res = await legacy.login(username, password);
@@ -112,7 +119,18 @@ export function createSharedAuth(store, legacy, { prefix = 'wowarena:' } = {}) {
       if (!acct) return { ok: false, error: 'No such account' };
       const banned = bannedText(acct);
       if (banned) return { ok: false, error: banned };
-      return legacy.adopt(acct.name);
+      return openSession(acct);
+    },
+
+    async userFromToken(token) {
+      const u = await legacy.userFromToken(token);
+      if (!u) return null;
+      const acct = await loadAcct(u.username);
+      if (acct) {
+        const was = Number(await store.get(`se:${token}`)) || 0;
+        if ((acct.epoch || 0) !== was) { await store.del(`s:${token}`).catch(() => {}); return null; } // the password changed since this session began
+      }
+      return u;
     },
 
     /** Why a shared account is banned (the same ban applies in both games), or null. */
