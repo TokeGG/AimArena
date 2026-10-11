@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.10.4';
+const CLIENT_VERSION = '0.10.5';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2371,3 +2371,7 @@ window.__aim = {
     fetch('http://127.0.0.1:47619/p?d=' + encodeURIComponent('Aim Arena') + '&s=' + encodeURIComponent(s), { mode: 'no-cors' }).catch(() => {});
   }, 3000);
 }
+
+// owners (the same account as in MMO Arena) get the admin panel from the menu, already unlocked
+$('adminbtn').onclick = () => window.open('/admin', '_blank');
+setInterval(() => { $('adminbtn').classList.toggle('hidden', !(account && account.owner)); }, 2000);

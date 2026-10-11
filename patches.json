@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.10.5",
+  "date": "2026-10-12",
+  "title": "Staff panel on your account",
+  "changes": [
+   "Staff who are signed in on their account get an Admin button in the menu that opens already unlocked."
+  ]
+ },
+ {
   "version": "0.10.4",
   "date": "2026-10-12",
   "title": "Page icon and Discord status",
