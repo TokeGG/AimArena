@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.12.1",
+  "date": "2026-10-12",
+  "title": "Cleaner patch notes",
+  "changes": [
+   "Patch notes show only this game's changes; the MMO Arena tab shows that game's."
+  ]
+ },
+ {
   "version": "0.12.0",
   "date": "2026-10-12",
   "title": "HUD layout editor",
@@ -11,7 +19,6 @@
   "version": "0.11.2",
   "date": "2026-10-12",
   "title": "Patch notes for each game",
-  "both": true,
   "changes": [
    "Patch notes open on this game's list; pick the other game to read its notes."
   ]
@@ -20,7 +27,6 @@
   "version": "0.11.1",
   "date": "2026-10-12",
   "title": "Back to all games",
-  "both": true,
   "changes": [
    "The main menu has an All games button, and Esc offers the game selection.",
    "Your name now sits plainly at the top of the left panel."
@@ -47,10 +53,9 @@
   "version": "0.10.7",
   "date": "2026-10-12",
   "title": "One sign-in for both games",
-  "both": true,
   "changes": [
    "Sign in once: opening the other game from the game selection keeps you signed in.",
-   "The game selection page shows your rank and stats for both games."
+   "The game selection page shows your rank and stats for each game."
   ]
  },
  {
@@ -66,7 +71,7 @@
   "date": "2026-10-12",
   "title": "Sign-in fixes",
   "changes": [
-   "Signing in with your shared account is smoother across both games."
+   "Signing in with your shared account is smoother across each game."
   ]
  },
  {
@@ -82,7 +87,6 @@
   "version": "0.10.3",
   "date": "2026-10-12",
   "title": "Patch notes and back to all games",
-  "both": true,
   "changes": [
    "New Patch notes page in the main menu.",
    "The pause menu has an All games button that takes you back to the game selection."
@@ -100,7 +104,6 @@
   "version": "0.10.1",
   "date": "2026-10-12",
   "title": "Suspensions across games",
-  "both": true,
   "changes": [
    "A ban or mute on an account now applies in both Aim Arena and MMO Arena."
   ]
@@ -109,7 +112,6 @@
   "version": "0.10.0",
   "date": "2026-10-11",
   "title": "Friends across games",
-  "both": true,
   "changes": [
    "New Friends button: add friends by name and accept requests.",
    "One friends list for Aim Arena and MMO Arena. You can see which game each friend is in and what they are doing."
@@ -119,7 +121,6 @@
   "version": "0.9.3",
   "date": "2026-10-11",
   "title": "One account for both games",
-  "both": true,
   "changes": [
    "Sign in with the same name and password as MMO Arena. Existing Aim Arena accounts keep working and are moved over the next time you sign in.",
    "A Games button in the menu takes you back to the game selection."

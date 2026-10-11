@@ -9,7 +9,7 @@ import { applyHudLayout, editHudLayout } from '/hudlayout.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.12.0';
+const CLIENT_VERSION = '0.12.1';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1354,7 +1354,7 @@ async function showPatches() {
       pnCache[pnWhich] = (await (await fetch(url, { cache: 'no-store' })).json()).patches || [];
     }
     const j = { patches: pnCache[pnWhich] };
-    box.insertAdjacentHTML('beforeend', (j.patches || []).map((p) => `<div class="pn"><h3>v${esc(p.version)} &middot; ${esc(p.title)}${p.both ? '<span class="both">Both games</span>' : ''}<small>${esc(p.date)}</small></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join(''));
+    box.insertAdjacentHTML('beforeend', (j.patches || []).map((p) => `<div class="pn"><h3>v${esc(p.version)} &middot; ${esc(p.title)}<small>${esc(p.date)}</small></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join(''));
     box.querySelector('.empty')?.remove();
   } catch { const e = box.querySelector('.empty'); if (e) e.textContent = pnWhich === 'aim' ? 'Could not load the patch notes.' : 'MMO Arena did not answer. It may be asleep; try again in a minute.'; }
 }
