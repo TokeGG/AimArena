@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.10.8",
+  "date": "2026-10-12",
+  "title": "Menu fix",
+  "changes": [
+   "Fixed a duplicate button in the menu."
+  ]
+ },
+ {
   "version": "0.10.7",
   "date": "2026-10-12",
   "title": "One sign-in for both games",
