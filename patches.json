@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.10.7",
+  "date": "2026-10-12",
+  "title": "One sign-in for both games",
+  "both": true,
+  "changes": [
+   "Sign in once: opening the other game from the game selection keeps you signed in.",
+   "The game selection page shows your rank and stats for both games."
+  ]
+ },
+ {
   "version": "0.10.6",
   "date": "2026-10-12",
   "title": "Cleaner menu",

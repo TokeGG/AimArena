@@ -80,4 +80,19 @@ const make = () => { const store = memStore(); const legacy = createAuth(store);
   assert.ok((await auth.login('old-guy', 'oldpass1')).ok);
   assert.equal(store.m.has('wowarena:acct:old-guy'), false);
 }
+// one sign-in for both games: a ticket (made by either game) opens a session in the other, once
+{
+  const { store, auth } = make();
+  await auth.signup('Sso_Guy', 'hunter22');
+  const t = await auth.ssoStart('Sso_Guy');
+  assert.ok(store.m.has('wowarena:sso:' + t), 'ticket sits where MMO Arena reads it');
+  const r = await auth.ssoRedeem(t);
+  assert.ok(r.ok);
+  assert.equal((await auth.userFromToken(r.token)).username, 'Sso_Guy');
+  assert.equal((await auth.ssoRedeem(t)).ok, false, 'works once');
+  assert.equal((await auth.ssoRedeem('short')).ok, false);
+  // a ticket made by MMO Arena (name stored lowercase)
+  store.m.set('wowarena:sso:abcdefghijklmnop1234', 'sso_guy');
+  assert.ok((await auth.ssoRedeem('abcdefghijklmnop1234')).ok);
+}
 console.log('shared-auth ok');

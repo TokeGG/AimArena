@@ -95,6 +95,26 @@ export function createSharedAuth(store, legacy, { prefix = 'wowarena:' } = {}) {
       return res;
     },
 
+    /** A one-minute ticket that opens MMO Arena already signed in as this player. */
+    async ssoStart(username) {
+      const id = crypto.randomBytes(24).toString('base64url');
+      await store.set(`${prefix}sso:${id}`, String(username).toLowerCase(), 60);
+      return id;
+    },
+
+    /** Trade a ticket (made here or by MMO Arena) for a session here. Works once. */
+    async ssoRedeem(ticket) {
+      if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(ticket)) return { ok: false, error: 'Bad ticket' };
+      const name = await store.get(`${prefix}sso:${ticket}`);
+      if (!name) return { ok: false, error: 'That sign-in link expired' };
+      await store.del(`${prefix}sso:${ticket}`);
+      const acct = await loadAcct(name);
+      if (!acct) return { ok: false, error: 'No such account' };
+      const banned = bannedText(acct);
+      if (banned) return { ok: false, error: banned };
+      return legacy.adopt(acct.name);
+    },
+
     /** Why a shared account is banned (the same ban applies in both games), or null. */
     async banOf(username) {
       const acct = await loadAcct(username);

@@ -8,7 +8,7 @@ import { buildRifle } from '/weapon.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.10.6';
+const CLIENT_VERSION = '0.10.7';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -468,6 +468,19 @@ async function loadAccount() {
     const st = await (await fetch('/api/status', { cache: 'no-store' })).json();
     $('persist').classList.toggle('hidden', !!st.persistent);
   } catch { /* ignore */ }
+  // opened from the other game with a sign-in ticket: trade it for a session here (unless already signed in)
+  try {
+    const q = new URLSearchParams(location.search);
+    const tk = q.get('sso');
+    if (tk) {
+      if (!token) {
+        const r = await apiPost('/api/sso/redeem', { ticket: tk });
+        if (r.ok && r.token) { token = r.token; store.set('token', token); }
+      }
+      q.delete('sso');
+      history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+    }
+  } catch { /* stay as is */ }
   if (token) {
     try {
       const j = await (await fetch('/api/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })).json();
@@ -1833,7 +1846,16 @@ $('pracstart').onclick = () => { $('prac').classList.add('hidden'); startGame('c
 $('searchcancel').onclick = () => { try { ws.send(JSON.stringify({ t: 'cancel' })); } catch { /* ignore */ } location.reload(); };
 $('resume').onclick = () => { lockPointer(); $('pause').classList.add('hidden'); };
 $('leave').onclick = () => location.reload();
-$('gamesbtn2').onclick = () => { if (confirm('Leave this match and go back to the game selection?')) location.href = 'https://mmoarena.onrender.com/launcher.html'; };
+$('gamesbtn2').onclick = async () => {
+  if (!confirm('Leave this match and go back to the game selection?')) return;
+  let q = '';
+  try {
+    const exe = sessionStorage.getItem('arena-exe') === '1';
+    if (token) { const r = await apiPost('/api/sso/start'); if (r.ok) q = '?sso=' + encodeURIComponent(r.ticket) + (exe ? '&exe=1' : ''); }
+    if (!q && exe) q = '?exe=1';
+  } catch { /* go without signing in */ }
+  location.href = 'https://mmoarena.onrender.com/launcher.html' + q;
+};
 function openReport() {
   const list = latest ? latest.p.filter((p) => !p.b && p.id !== myId) : [];
   if (!list.length) { toast('There is nobody else to report in this match.'); return; }

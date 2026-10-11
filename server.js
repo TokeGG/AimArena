@@ -212,6 +212,17 @@ async function handleApi(req, res, route) {
     if (route === '/api/announce' && req.method === 'GET') {
       return sendJson(res, 200, { ok: true, announcement: announcement && Date.now() - announcement.id < ANNOUNCE_SHOW_MS ? announcement : null });
     }
+    if (route === '/api/sso/start' && req.method === 'POST') { // a ticket so MMO Arena can open signed in as this player
+      const u = await auth.userFromToken(bearer(req));
+      if (!u || !sharedOn) return sendJson(res, 401, { ok: false });
+      return sendJson(res, 200, { ok: true, ticket: await auth.ssoStart(u.username) });
+    }
+    if (route === '/api/sso/redeem' && req.method === 'POST') {
+      if (!sharedOn) return sendJson(res, 400, { ok: false });
+      const body = await readJson(req);
+      const r = await auth.ssoRedeem(body.ticket);
+      return r.ok ? sendJson(res, 200, { ok: true, token: r.token, user: r.user }) : sendJson(res, 400, { ok: false, error: r.error });
+    }
     if (route === '/api/me' && req.method === 'GET') {
       const u = await auth.userFromToken(bearer(req));
       return u ? sendJson(res, 200, { ok: true, profile: profileFor(u) }) : sendJson(res, 401, { ok: false, error: 'Not signed in' });
@@ -226,6 +237,16 @@ async function handleApi(req, res, route) {
       if (typeof body.text !== 'string' || !body.text.trim()) return sendJson(res, 400, { ok: false, reason: 'Bad request.' });
       announceHere(body.text.trim(), `${String(body.by || 'admin').replace(/[^A-Za-z0-9_ ]/g, '').slice(0, 32) || 'admin'} (MMO Arena)`);
       return sendJson(res, 200, { ok: true });
+    }
+    if (route === '/api/svc/profile') { // from MMO Arena's server: this player's Aim Arena stats, for the game selection page
+      const want = String(process.env.SERVICE_KEY || '').trim();
+      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, reason: 'POST only' });
+      if (want.length < 20) return sendJson(res, 503, { ok: false, reason: 'Aim Arena has no SERVICE_KEY set.' });
+      if (!sameKey(String(req.headers['x-service-key'] || '').trim(), want)) return sendJson(res, 403, { ok: false, reason: 'Bad service key.' });
+      const body = await readJson(req);
+      const pu = typeof body.name === 'string' ? await auth.getUser(body.name) : null;
+      if (!pu) return sendJson(res, 200, { ok: true, profile: null });
+      return sendJson(res, 200, { ok: true, profile: { rating: pu.rating, rank: pu.rank, wins: pu.wins, losses: pu.losses, kills: pu.kills || 0, deaths: pu.deaths || 0, xp: pu.xp || 0, matches: pu.matches } });
     }
     if (route === '/api/friends' || route === '/api/friends/op' || route === '/api/presence') {
       const u = await auth.userFromToken(bearer(req));
