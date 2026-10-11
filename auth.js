@@ -156,7 +156,7 @@ export function createAuth(store) {
       // Do the same work for unknown users so timing doesn't reveal existence.
       const salt = rec?.salt || '00'.repeat(16);
       const got = await hashPw(password, salt);
-      if (!rec) return fail;
+      if (!rec || typeof rec.hash !== 'string') return fail; // shared-account records carry no Aim password
       const want = Buffer.from(rec.hash, 'hex');
       if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return fail;
       ensureIndexed(rec.username).catch(() => {}); // accounts made before the leaderboard existed
@@ -169,6 +169,22 @@ export function createAuth(store) {
       if (!name) return null;
       ensureIndexed(name).catch(() => {});
       return this.getUser(name);
+    },
+
+    /**
+     * Sign an already-verified shared account in: make sure it has its Aim Arena game record (stats, profile) and open a
+     * session. The record carries no password; the shared account holds that.
+     */
+    async adopt(username) {
+      return serialise(userKey(username), async () => {
+        let rec = await loadRecord(username);
+        if (!rec) {
+          rec = { username, rating: START_RATING, wins: 0, losses: 0, matches: 0, created: Date.now() };
+          await store.set(userKey(username), JSON.stringify(rec));
+        }
+        await ensureIndexed(username).catch(() => {});
+        return { ok: true, token: await newSession(rec), user: sanitize(rec) };
+      });
     },
 
     async logout(token) {

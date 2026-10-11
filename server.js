@@ -6,6 +6,7 @@ import { Room, BOT_LEVEL_IDS } from './game.js';
 import { Lobby } from './lobby.js';
 import { attachWebSocket } from './ws-lite.js';
 import { createStore } from './store.js';
+import { createSharedAuth } from './shared-auth.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
@@ -38,7 +39,11 @@ function resolveFile(urlPath) {
 
 // ------------------------------------------------------------------ accounts
 const store = createStore();
-const auth = createAuth(store);
+const baseAuth = createAuth(store);
+// SHARED_ACCOUNTS=1: sign in with the same accounts as MMO Arena (needs the shared Upstash database).
+const sharedOn = process.env.SHARED_ACCOUNTS === '1' && store.kind === 'upstash';
+if (process.env.SHARED_ACCOUNTS === '1' && !sharedOn) console.warn('SHARED_ACCOUNTS=1 needs the Upstash database; shared accounts stay off.');
+const auth = sharedOn ? createSharedAuth(store, baseAuth, { prefix: process.env.ACCOUNT_PREFIX || 'wowarena:' }) : baseAuth;
 const authLimit = makeLimiter(12, 60_000); // per IP per minute
 const signupLimit = makeLimiter(6, 3_600_000); // new accounts per IP per hour (stops account-spam)
 const loginUserLimit = makeLimiter(10, 300_000); // login tries per account per 5 min (stops distributed password guessing)

@@ -43,6 +43,7 @@ function createUpstashStore(url, token) {
     async set(key, value, ttlSec = 0) {
       await cmd(ttlSec > 0 ? ['SET', key, String(value), 'EX', Math.ceil(ttlSec)] : ['SET', key, String(value)]);
     },
+    async setNx(key, value) { return (await cmd(['SET', key, String(value), 'NX'])) === 'OK'; },
     async del(key) { await cmd(['DEL', key]); },
     async flush() { /* nothing buffered */ },
   };
@@ -107,6 +108,13 @@ function createFileStore(dir) {
     async set(key, value, ttlSec = 0) {
       map.set(key, { v: String(value), exp: ttlSec > 0 ? Date.now() + ttlSec * 1000 : 0 });
       schedule();
+    },
+    async setNx(key, value) {
+      const e = map.get(key);
+      if (e && !(e.exp && e.exp <= Date.now())) return false;
+      map.set(key, { v: String(value), exp: 0 });
+      schedule();
+      return true;
     },
     async del(key) { if (map.delete(key)) schedule(); },
     // Force any pending debounced write to disk now (used on shutdown and in tests).
