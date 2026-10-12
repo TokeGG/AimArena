@@ -1,5 +1,8 @@
 // Staff panel (owner only), laid out like MMO Arena's: Dev | Admin tabs, a step row of pages, a searchable list on the left and the
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
+import { registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS } from '/sim.js';
+import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
+import { loadAssets, state as assetState } from '/assets.js';
 let baseIcons = null;
 
 export async function loadTuning(SPELLS, MAPS, ICON) {
@@ -7,6 +10,7 @@ export async function loadTuning(SPELLS, MAPS, ICON) {
     if (ICON && !baseIcons) baseIcons = { ...ICON };
     const j = await (await fetch('/api/tuning', { cache: 'no-store' })).json();
     if (!j || !j.ok) return null;
+    for (const def of Object.values(j.custom || {})) registerCustomMap(def);
     if (MAPS) for (const [id, walls] of Object.entries(j.maps || {})) if (MAPS[id]) { MAPS[id].walls.length = 0; MAPS[id].walls.push(...walls); }
     for (const [id, o] of Object.entries(j.tune || {})) {
       if (!SPELLS[id]) continue;
@@ -34,6 +38,7 @@ const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#
 export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
   if (document.getElementById('devp')) return;
   const live = await loadTuning(SPELLS, MAPS, ICON);
+  await loadAssets();
   const base = (live && live.base) || {};
   const api = async (path, body) => {
     const r = await fetch(path, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: body ? JSON.stringify(body) : undefined });
@@ -60,7 +65,19 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
   for (const [id, sp] of Object.entries(SPELLS)) draft[id] = { cd: sp.cd, cost: sp.cost, name: sp.name, desc: sp.desc, icon: (ICON && ICON[id]) || '' };
   const liveVals = JSON.parse(JSON.stringify(draft));
   const baseOf = (id) => ({ cd: (base[id] || {}).cd ?? SPELLS[id].cd, cost: (base[id] || {}).cost ?? SPELLS[id].cost, name: (base[id] || {}).name ?? SPELLS[id].name, desc: (base[id] || {}).desc ?? SPELLS[id].desc, icon: (baseIcons && baseIcons[id]) || '' });
-  const pending = () => { let n = 0; for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) n++; return n; };
+  // models, sounds and animation numbers (what is saved vs what is being edited)
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const saved = { active: clone(assetState.active), anim: clone(assetState.anim) };
+  const draftA = { active: clone(assetState.active), anim: clone(assetState.anim) };
+  let itemsList = clone(assetState.items);
+  const ctx = {
+    draft: draftA, saved, stages: [], modelSlot: 'body', soundSel: 'shot', animSel: 'stride', limits: { modelBytes: 600 * 1024, soundBytes: 300 * 1024 },
+    items: () => itemsList, setItems: (l) => { itemsList = l; assetState.items = l; }, api: null, say: null, paint: null, refreshCount: null,
+    play: async (id, vol) => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') await actx.resume(); await previewSound(id, vol, actx); } catch { /* no audio */ } },
+  };
+  let actx = null;
+  const assetDiff = () => { let n = 0; if (JSON.stringify(draftA.active.body) !== JSON.stringify(saved.active.body)) n++; if (JSON.stringify(draftA.active.gun) !== JSON.stringify(saved.active.gun)) n++; for (const ev of new Set([...Object.keys(draftA.active.sounds), ...Object.keys(saved.active.sounds)])) if (JSON.stringify(draftA.active.sounds[ev]) !== JSON.stringify(saved.active.sounds[ev])) n++; for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (draftA.anim[k] !== saved.anim[k]) n++; return n; };
+  const pending = () => { let n = assetDiff(); for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) n++; return n; };
 
   const bar = $el('div', 'dbar');
   const keep = $el('button', 'dgold', 'Keep for everyone'), back = $el('button', '', 'Put all back'), changes = $el('button', '', 'Changes (0)');
@@ -73,7 +90,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
   searchRow.append(search, resetPage); editView.appendChild(searchRow);
   const split = $el('div', 'dsplit'); const nav = $el('div', 'dnav'), detail = $el('div', 'ddetail'); split.append(nav, detail); editView.appendChild(split);
 
-  const PAGES = [['What they do', [['skills', 'Skills']]], ['Look', [['icons', 'Icon edit']]], ['World', [['maps', 'Maps']]]];
+  const PAGES = [['What they do', [['skills', 'Skills']]], ['Look', [['icons', 'Icon edit'], ['models', 'Models'], ['anims', 'Animations'], ['sounds', 'Sounds']]], ['World', [['maps', 'Maps']]]];
   let page = 'skills', selected = 'dash', mapSel = Object.keys(MAPS)[0];
   const collapsed = new Set();
   const say = (t) => { note.textContent = t; };
@@ -187,8 +204,10 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
   const mapNav = () => {
     nav.innerHTML = '';
     const q = search.value.trim().toLowerCase();
-    for (const [title, ffa] of [['Team maps', false], ['Free-for-all maps', true]]) {
-      const ids = Object.keys(MAPS).filter((id) => !!MAPS[id].ffa === ffa && (!q || MAPS[id].name.toLowerCase().includes(q)));
+    const addMap = $el('button', 'dgold', '+ New map'); addMap.style.margin = '2px 0 6px'; addMap.onclick = () => newMapForm(); nav.appendChild(addMap);
+    const listed = (id) => TEAM_MAP_IDS.includes(id) || FFA_MAP_IDS.includes(id);
+    for (const [title, ffa, custom] of [['My maps', null, true], ['Team maps', false, false], ['Free-for-all maps', true, false]]) {
+      const ids = Object.keys(MAPS).filter((id) => (custom ? MAPS[id].custom && listed(id) : !MAPS[id].custom && !!MAPS[id].ffa === ffa) && (!q || MAPS[id].name.toLowerCase().includes(q)));
       if (!ids.length) continue;
       nav.appendChild($el('div', 'dgroup', `▼ ${title}`));
       for (const id of ids) {
@@ -199,6 +218,23 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
         nav.appendChild(b);
       }
     }
+  };
+  const newMapForm = () => {
+    detail.innerHTML = '';
+    const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', 'New map')); detail.appendChild(head);
+    detail.appendChild($el('div', 'dsummary', 'A new map starts as a copy of a built-in one (its sky, floor and spawn points). Then draw your own walls. Everyone can pick it once it is saved.'));
+    const name = $el('input'); name.type = 'text'; name.maxLength = 28; name.placeholder = 'Map name'; name.style.width = '260px';
+    const from = document.createElement('select'); for (const id of Object.keys(MAPS)) if (!MAPS[id].custom && !MAPS[id].range) { const o = document.createElement('option'); o.value = id; o.textContent = `${MAPS[id].name} (${MAPS[id].ffa ? 'free-for-all' : 'teams'}, ${MAPS[id].size * 2} m)`; from.appendChild(o); }
+    const blank = document.createElement('input'); blank.type = 'checkbox'; blank.checked = true;
+    const go = $el('button', 'dgold', 'Create map');
+    detail.append(field('Name', name, ''), field('Start from', from, ''), field('Walls', (() => { const l = $el('label', 'dtwin'); l.append(blank, ' start with no walls (untick to copy the original walls)'); return l; })(), ''), (() => { const r = $el('div', 'dacts'); r.appendChild(go); return r; })());
+    go.onclick = async () => {
+      say('Creating…');
+      const walls = blank.checked ? [] : MAPS[from.value].walls.map((w) => ({ ...w }));
+      const r = await api('/api/admin/custommap', { from: from.value, name: name.value || 'Custom map', walls });
+      if (!r.ok) return say(r.error || 'Could not create the map.');
+      registerCustomMap(r.map); mapSel = r.map.id; rows = toRows(MAPS[mapSel].walls); say('Created. Draw some walls and press Save map.'); paint();
+    };
   };
   const mapDetail = () => {
     detail.innerHTML = '';
@@ -297,22 +333,29 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
       side.appendChild($el('div', 'dim', `${rows.length} pieces · ${[...new Set(rows.map((r) => r.kind))].join(', ') || 'none'}`));
     };
     const refresh = (soft) => { undo.disabled = hi <= 0; redo.disabled = hi >= hist.length - 1; draw(); paintSide(); if (!soft) { /* list counts */ } };
-    const save = $el('button', 'dgold', 'Save map'), reset = $el('button', '', 'Reset map to original');
+    const save = $el('button', 'dgold', 'Save map'), reset = $el('button', '', m.custom ? 'Delete map' : 'Reset map to original');
+    let nameIn = null;
+    if (m.custom) { nameIn = $el('input'); nameIn.type = 'text'; nameIn.maxLength = 28; nameIn.value = m.name; nameIn.style.width = '200px'; head.insertBefore(nameIn, head.firstChild.nextSibling); head.firstChild.style.display = 'none'; }
+    const copyBtn = $el('button', '', 'Copy to my maps'); copyBtn.title = 'Start a custom map from this one (the built-in map stays as it is)';
+    copyBtn.onclick = async () => { say('Copying…'); const r = await api('/api/admin/custommap', { from: m.custom ? m.from : mapSel, name: `${m.name} copy`.slice(0, 28), walls: toWalls() }); if (!r.ok) return say(r.error || 'Could not copy.'); registerCustomMap(r.map); mapSel = r.map.id; rows = toRows(MAPS[mapSel].walls); say('Copied to My maps.'); paint(); };
     save.onclick = async () => {
       if (problems().some((p) => p.includes('Too many'))) return say('Fix the problems first.');
-      say('Saving…'); const r = await api('/api/admin/maps', { id: mapSel, walls: toWalls() });
+      say('Saving…');
+      if (m.custom) { const rc = await api('/api/admin/custommap', { id: mapSel, from: m.from, name: nameIn ? nameIn.value : m.name, walls: toWalls() }); if (!rc.ok) return say(rc.error || 'Could not save.'); registerCustomMap(rc.map); rows = toRows(MAPS[mapSel].walls); say('Saved. Everyone can play it.'); return paint(); }
+      const r = await api('/api/admin/maps', { id: mapSel, walls: toWalls() });
       if (!r.ok) return say(r.error || 'Could not save.');
       MAPS[mapSel].walls.length = 0; MAPS[mapSel].walls.push(...r.walls); live.maps = { ...(live.maps || {}), [mapSel]: r.walls };
       rows = toRows(MAPS[mapSel].walls); say('Saved. The next match on this map uses these walls.'); paint();
     };
     reset.onclick = async () => {
+      if (m.custom) { if (!confirm(`Delete “${m.name}” for everyone?`)) return; const rd = await api('/api/admin/custommap/delete', { id: mapSel }); if (!rd.ok) return say(rd.error || 'Could not delete.'); hideCustomMap(mapSel); mapSel = Object.keys(MAPS).find((id) => !MAPS[id].custom); rows = toRows(MAPS[mapSel].walls); say('Deleted.'); return paint(); }
       if (!confirm('Put this map back to the original walls?')) return;
       const r = await api('/api/admin/maps', { id: mapSel, walls: null });
       if (!r.ok) return say(r.error || 'Could not reset.');
       MAPS[mapSel].walls.length = 0; MAPS[mapSel].walls.push(...r.walls); if (live.maps) delete live.maps[mapSel];
       rows = toRows(MAPS[mapSel].walls); say('Back to the original.'); paint();
     };
-    bar.append(save, reset); 
+    bar.append(save, copyBtn, reset); 
     exp.onclick = () => { const blob = new Blob([JSON.stringify({ aimArenaMap: 1, id: mapSel, name: m.name, walls: toWalls() }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${mapSel}-map.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
     imp.onclick = () => fileIn.click();
     fileIn.onchange = async () => { try { const j = JSON.parse(await fileIn.files[0].text()); if (!j || !Array.isArray(j.walls)) throw 0; rows = toRows(j.walls.map((w) => ({ kind: w.kind || 'cover', minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3 }))); sel = -1; commit('Imported. Press Save map to keep it.'); } catch { say('That file is not a map from this editor.'); } fileIn.value = ''; };
@@ -330,8 +373,12 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
 
   const paint = () => {
     paintSteps(); refreshCount();
-    resetPage.style.display = page === 'maps' ? 'none' : '';
-    if (page === 'maps') { mapNav(); mapDetail(); } else { skillNav(); if (page === 'icons') iconDetail(); else skillDetail(); }
+    for (const s of ctx.stages.splice(0)) s.dispose();
+    const assetPage = page === 'models' || page === 'anims' || page === 'sounds';
+    resetPage.style.display = page === 'maps' || assetPage ? 'none' : '';
+    searchRow.style.display = assetPage ? 'none' : '';
+    if (assetPage) { ctx.api = api; ctx.say = say; ctx.paint = paint; ctx.refreshCount = refreshCount; ({ models: modelsPage, anims: animPage, sounds: soundsPage })[page]({ nav, detail, ctx }); }
+    else if (page === 'maps') { mapNav(); mapDetail(); } else { skillNav(); if (page === 'icons') iconDetail(); else skillDetail(); }
   };
   search.oninput = () => { if (page === 'maps') mapNav(); else skillNav(); };
 
@@ -340,6 +387,12 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
     for (const [id, d] of Object.entries(draft)) tune[id] = { cd: d.cd, cost: d.cost, name: d.name, desc: d.desc, icon: d.icon };
     say('Saving…'); const r = await api('/api/admin/tuning', { tune });
     if (!r.ok) return say(r.error || 'Could not save.');
+    if (assetDiff()) {
+      const ra = await api('/api/admin/assets/active', { active: draftA.active, anim: draftA.anim });
+      if (!ra.ok) return say(ra.error || 'Could not save the models and sounds.');
+      saved.active = clone(ra.active); saved.anim = clone(ra.anim); draftA.active = clone(ra.active); draftA.anim = clone(ra.anim);
+      await loadAssets();
+    }
     for (const id of Object.keys(draft)) { const t = r.tune[id] || {}, b = baseOf(id); SPELLS[id].cd = t.cd || b.cd; SPELLS[id].cost = t.cost || b.cost; SPELLS[id].name = t.name || b.name; SPELLS[id].desc = t.desc || b.desc; if (ICON) ICON[id] = t.icon || (baseIcons && baseIcons[id]) || ICON[id]; }
     for (const id of Object.keys(draft)) liveVals[id] = { ...draft[id] };
     say('Kept. New matches use these numbers.'); paint();
@@ -348,6 +401,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
     if (!confirm('Put every skill back to its original numbers, names and icons?')) return;
     const r = await api('/api/admin/tuning', { tune: {} });
     if (!r.ok) return say(r.error || 'Could not reset.');
+    const ra = await api('/api/admin/assets/active', { active: { body: null, gun: null, sounds: {} }, anim: {} });
+    if (ra.ok) { saved.active = clone(ra.active); saved.anim = clone(ra.anim); draftA.active = clone(ra.active); draftA.anim = clone(ra.anim); await loadAssets(); }
     for (const id of Object.keys(draft)) { const b = baseOf(id); Object.assign(draft[id], b); SPELLS[id].cd = b.cd; SPELLS[id].cost = b.cost; SPELLS[id].name = b.name; SPELLS[id].desc = b.desc; if (ICON && baseIcons) ICON[id] = baseIcons[id]; liveVals[id] = { ...draft[id] }; }
     say('Everything is back to the original.'); paint();
   };
@@ -414,6 +469,15 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
     } else if (atab === 'permissions') {
       abody.appendChild($el('h4', '', 'Owner'));
       abody.appendChild($el('div', 'dsummary', (data.owners && data.owners.length) ? `Owner: ${data.owners.join(', ')}. The owner account is shared with MMO Arena.` : 'No owner set.'));
+      abody.appendChild($el('h4', '', 'Devs'));
+      abody.appendChild($el('div', 'dsummary', 'A dev can use this panel: skills, maps, models, animations and sounds, plus bans. Only the owner makes devs. Same idea as MMO Arena.'));
+      const dl = $el('div', 'dchips'); const devs = data.devs || [];
+      if (!devs.length) dl.appendChild($el('span', 'dim', 'No devs yet.'));
+      for (const n of devs) { const c = $el('span', 'dchip', n + '  '); const x = $el('button', 'dsmall', '✕'); x.title = 'Take dev away'; x.onclick = async () => { const r = await api('/api/admin/dev', { username: n, on: false }); asum.textContent = r.ok ? `${n} is no longer a dev.` : (r.error || 'Failed.'); loadAdmin(); }; c.appendChild(x); dl.appendChild(c); }
+      abody.appendChild(dl);
+      const df = $el('div', 'dacts'); const dn = $el('input'); dn.type = 'text'; dn.placeholder = 'account name'; const dgo = $el('button', 'dgold', 'Make dev');
+      dgo.onclick = async () => { const r = await api('/api/admin/dev', { username: dn.value.trim(), on: true }); asum.textContent = r.ok ? `${dn.value.trim()} is now a dev.` : (r.error || 'Failed.'); if (r.ok) loadAdmin(); };
+      df.append(dn, dgo); abody.appendChild(df);
       abody.appendChild($el('h4', '', 'Award a title'));
       const f = $el('div', 'dacts'); const nm = $el('input'); nm.type = 'text'; nm.placeholder = 'account name'; const tt = $el('input'); tt.type = 'text'; tt.maxLength = 20; tt.placeholder = 'title (e.g. Founder)'; const ic = $el('input'); ic.type = 'text'; ic.maxLength = 8; ic.placeholder = 'icon'; ic.style.width = '80px'; const co = $el('input'); co.type = 'color'; co.value = '#ffd54a';
       const go = $el('button', 'dgold', 'Award'); go.onclick = async () => { const r = await api('/api/admin/grant', { username: nm.value.trim(), text: tt.value, icon: ic.value, color: co.value }); asum.textContent = r.ok ? 'Awarded.' : (r.error || 'Failed.'); };

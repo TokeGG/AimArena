@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.18.0",
+  "date": "2026-10-12",
+  "title": "The Warrior",
+  "changes": [
+   "The Warrior from MMO Arena is now the main character: plate armour, a horned helm and a cape in your team colour.",
+   "Soldiers now hold the rifle in their hands and swing their arms and legs as they move.",
+   "Custom maps, sounds, character and gun models can now be added to the game."
+  ]
+ },
+ {
   "version": "0.17.0",
   "date": "2026-10-12",
   "title": "Spectator options",

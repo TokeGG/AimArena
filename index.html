@@ -520,6 +520,10 @@
   #devp .dwas, #devp .dhint, #devp .dim, #devp .dnavitem small, #devp .dcard2 span, #devp .dcard2 small, #devp .dflabel, #devp .dsideRow, #devp .dtwin, #devp .dasum { color:#a99cc4; }
   #devp td, #devp .dfield { border-color:#2c2638; } #devp .dnote { color:#e0b341; }
   #devp .dmapcv { background:#0f0d16; border:1px solid #3d3352; }
+  #devp .dfright select { max-width:100%; } #devp button { white-space:nowrap; } #devp .dsideRow { flex-wrap:wrap; }
+  #devp .dslider { display:flex; gap:8px; align-items:center; width:100%; } #devp .dslider input[type=range] { flex:1; padding:0; accent-color:#7a4bb0; } #devp .dslider input[type=number] { width:78px; }
+  #devp .dfile { display:flex; align-items:center; gap:6px; padding:3px 6px; font-size:12px; } #devp .dfile .dnavname { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #devp .dfile small { color:#a99cc4; }
+  #devp .dupload { display:inline-block; cursor:pointer; padding:7px 12px; border-radius:6px; border:1px dashed #7a4bb0; color:#e2c7ff; font-size:12px; margin:8px 0; } #devp .dupload:hover { background:#1f1a2a; }
   @media (max-width:700px) { #devp .dcard { height:100vh; border-radius:0; border:0; } }
 
   /* ---------- MMO Arena look for the in-game HUD, pages and buttons (v0.14) ---------- */
@@ -601,7 +605,7 @@
   .mmadv summary { cursor:pointer; color:#a79d88; font-size:12px; margin-bottom:8px; } .mmadv .mmselrow { margin-bottom:6px; }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
 </script>
 </head>
 <body>

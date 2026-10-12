@@ -1,0 +1,71 @@
+// Validation for what devs upload and save in the dev panel: 3D models (.glb), sounds, animation numbers, the models and
+// sounds in use, and custom maps. Pure functions so the tests can run them without a server.
+export const LIMITS = { modelBytes: 600 * 1024, soundBytes: 300 * 1024, items: 40 };
+export const SOUND_EVENTS = ['shot', 'hit', 'headshot', 'kill', 'death', 'dash', 'heal', 'shield'];
+export const ANIM_KEYS = { stride: [0, 1.4], armSwing: [0, 1], bob: [0, 0.12], gunRaise: [0.4, 1.6], offHand: [0.4, 1.6], lean: [-0.2, 0.4], crouch: [0.5, 1], speed: [0.4, 2.5] };
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+
+/** A binary glTF file ("glTF" header, version 2, length matching). Returns an error text or '' when fine. */
+export function checkModel(buf) {
+  if (!buf || buf.length < 20) return 'That file is too small to be a model.';
+  if (buf.length > LIMITS.modelBytes) return `Models can be ${Math.round(LIMITS.modelBytes / 1024)} KB at most (this one is ${Math.round(buf.length / 1024)} KB). Simplify it or shrink its textures.`;
+  if (buf.toString('latin1', 0, 4) !== 'glTF') return 'Use a .glb file (binary glTF).';
+  if (buf.readUInt32LE(4) !== 2) return 'Only glTF version 2 is supported.';
+  if (buf.readUInt32LE(8) !== buf.length) return 'The file is cut off or damaged.';
+  return '';
+}
+/** WAV, MP3 or OGG by their first bytes. Returns { type } or { error }. */
+export function checkSound(buf) {
+  if (!buf || buf.length < 64) return { error: 'That file is too small to be a sound.' };
+  if (buf.length > LIMITS.soundBytes) return { error: `Sounds can be ${Math.round(LIMITS.soundBytes / 1024)} KB at most (this one is ${Math.round(buf.length / 1024)} KB). Trim or compress it.` };
+  const h = buf.toString('latin1', 0, 4);
+  if (h === 'RIFF' && buf.toString('latin1', 8, 12) === 'WAVE') return { type: 'audio/wav' };
+  if (h === 'OggS') return { type: 'audio/ogg' };
+  if (h.startsWith('ID3') || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) return { type: 'audio/mpeg' };
+  return { error: 'Use a .wav, .mp3 or .ogg file.' };
+}
+export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
+
+export function cleanAnim(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, [lo, hi]] of Object.entries(ANIM_KEYS)) if (raw[k] !== undefined && raw[k] !== null) out[k] = num(raw[k], lo, hi, undefined);
+  for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
+/** What is in use: { body, gun, sounds }. Models and sounds must exist in `ids` (Map id -> kind). */
+export function cleanActive(raw, ids) {
+  const out = { body: null, gun: null, sounds: {} };
+  if (!raw || typeof raw !== 'object') return out;
+  for (const slot of ['body', 'gun']) {
+    const m = raw[slot];
+    if (m && typeof m === 'object' && ids.get(String(m.id)) === 'model') {
+      out[slot] = { id: String(m.id), scale: num(m.scale, 0.05, 10, 1), x: num(m.x, -3, 3, 0), y: num(m.y, -3, 3, 0), z: num(m.z, -3, 3, 0), yaw: num(m.yaw, -360, 360, 0), pitch: num(m.pitch, -360, 360, 0), roll: num(m.roll, -360, 360, 0) };
+    }
+  }
+  if (raw.sounds && typeof raw.sounds === 'object') {
+    for (const ev of SOUND_EVENTS) {
+      const s = raw.sounds[ev];
+      if (s && typeof s === 'object' && ids.get(String(s.id)) === 'sound') out.sounds[ev] = { id: String(s.id), vol: num(s.vol, 0, 2, 1) };
+    }
+  }
+  return out;
+}
+
+/** A custom map from the editor: its look comes from the built-in map `from`; walls are checked against that map's size. */
+export function cleanCustomMap(raw, MAPS) {
+  if (!raw || typeof raw !== 'object') return { error: 'Nothing to save.' };
+  const base = MAPS[raw.from];
+  if (!base || base.custom || base.range) return { error: 'Pick a built-in map to start from.' };
+  if (!Array.isArray(raw.walls) || raw.walls.length > 120) return { error: 'Too many pieces (120 at most).' };
+  const lim = base.size + 4, walls = [];
+  for (const w of raw.walls) {
+    if (!w || typeof w !== 'object') return { error: 'A piece is not valid.' };
+    const [minX, maxX, minZ, maxZ, h] = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
+    if (![minX, maxX, minZ, maxZ, h].every(Number.isFinite) || minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return { error: 'A piece has a size or position that does not fit the arena.' };
+    const kind = ['cover', 'low', 'shield', 'temple'].includes(w.kind) ? w.kind : h < 2 ? 'low' : 'cover';
+    walls.push({ minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2), kind });
+  }
+  return { from: raw.from, name: cleanName(raw.name, 'Custom map').slice(0, 28), walls };
+}

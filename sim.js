@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.17.0'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.18.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -62,12 +62,13 @@ export const DEFAULT_LOADOUT = ['dash', 'heal', 'shield'];
 // Every character plays exactly the same (100 HP, same speed). The "model" is only the body style you wear;
 // the rest of your look (helmet, shoulders, back piece, material, colours) lives in `look` below.
 export const MODELS = {
+  warrior: { name: 'Warrior', hp: 150, speed: 7, healMult: 1, blurb: 'Plate, mail and a horned great helm' },
   striker: { name: 'Striker', hp: 150, speed: 7, healMult: 1, blurb: 'Plated combat armour' },
   vanguard: { name: 'Vanguard', hp: 150, speed: 7, healMult: 1, blurb: 'Heavy bulwark frame' },
   phantom: { name: 'Phantom', hp: 150, speed: 7, healMult: 1, blurb: 'Sleek stealth suit' },
   warden: { name: 'Warden', hp: 150, speed: 7, healMult: 1, blurb: 'Long-coat sentinel' },
 };
-export const DEFAULT_MODEL = 'striker';
+export const DEFAULT_MODEL = 'warrior';
 
 // Status tuning (shared so the client HUD and server agree)
 export const SLOW_FACTOR = 0.55;
@@ -75,8 +76,8 @@ export const SLOW_FACTOR = 0.55;
 // ---------------------------------------------------------------- map
 // Map layouts live in maps.js. The sim works on ONE "current" map at a time (WALLS / HAZARDS):
 // the server calls useMap(room.mapId) before it steps a room, the browser calls it once on join.
-import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS } from './maps.js';
-export { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS };
+import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS } from './maps.js';
+export { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS };
 export const SHIELD_WALL_H = 3.5;
 export let WALLS = MAPS[DEFAULT_MAP].walls;
 export let HAZARDS = MAPS[DEFAULT_MAP].hazards;
@@ -263,7 +264,7 @@ export const LOOK_PALETTES = {
   glow: ['#35e0ff', '#7dff6a', '#ff8a1f', '#ff3b5c', '#c27bff', '#ffe14a', '#ffffff', '#4a8bff'],
 };
 const HEX = /^#[0-9a-f]{6}$/i;
-export const DEFAULT_LOOK = { model: 'striker', helm: 0, shoulder: 1, back: 1, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
+export const DEFAULT_LOOK = { model: 'warrior', helm: 0, shoulder: 1, back: 1, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
 const intIn = (v, n, d) => (Number.isInteger(v) && v >= 0 && v < n ? v : d);
 /** Any input -> a complete, valid look. */
 export function sanitizeLook(raw) {

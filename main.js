@@ -5,12 +5,14 @@ import {
   MOVE_SPEED, VERSION, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
+import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
+import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
 import { applyHudLayout, editHudLayout } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.17.0';
+const CLIENT_VERSION = '0.18.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -36,6 +38,7 @@ const cfg = {
   bots: store.get('bots', 'normal'),      // bot difficulty: easy / normal / hard / insane
 };
 if (!['easy', 'normal', 'hard', 'insane'].includes(cfg.bots)) cfg.bots = 'normal';
+if (!store.get('warriorMig', false)) { store.set('warriorMig', true); cfg.look.model = 'warrior'; store.set('look', cfg.look); } // the Warrior is the main body now; players can still pick another
 if (!Array.isArray(cfg.loadout) || cfg.loadout.length > SLOT_COUNT || !cfg.loadout.every((s) => SPELLS[s]) || loadoutCost(cfg.loadout) > LOADOUT_BUDGET) cfg.loadout = [...DEFAULT_LOADOUT];
 if (cfg.quality !== 'low') cfg.quality = 'high';
 if (!TEAM_MAP_IDS.includes(cfg.map)) cfg.map = DEFAULT_MAP;
@@ -65,6 +68,7 @@ function audio() {
       const comp = actx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 6;
       master.connect(lp); lp.connect(comp); comp.connect(actx.destination);
     } catch { /* ignore */ }
+    if (actx) ensureSounds(actx);
   }
   return actx;
 }
@@ -121,6 +125,9 @@ const SFX = {
   overcharge() { beep(240, 0.3, 'sine', 0.06, 500); later(200, () => beep(1000, 0.1, 'sine', 0.05)); },
   whoosh(f = 300, vol = 0.05) { noise(0.22, vol, f, 'bandpass', 0.6); },
 };
+// a dev can swap any of these for an uploaded sound (dev panel > Sounds); the built-in one plays otherwise
+const csfx = (ev) => customSfx(ev, actx, master);
+for (const [k, ev] of [['shot', 'shot'], ['hitBody', 'hit'], ['hitHead', 'headshot'], ['kill', 'kill'], ['hurtOver', 'death']]) { const orig = SFX[k]; SFX[k] = (...a) => { if (!csfx(ev)) orig(...a); }; }
 const hitSound = (tg, head) => {
   if (tg === 'oc') SFX.hitOver(head);
   else if (tg === 'bd') SFX.hitBind();
@@ -813,14 +820,16 @@ const GUN_X = 0.15, GUN_Y = -0.14, GUN_Z = -0.38, GUN_SCALE = 0.4; // viewmodel 
 gun.position.set(GUN_X, GUN_Y, GUN_Z);
 gun.rotation.y = 0;
 gunScene.add(gun);
+let animCfg = { ...DEFAULT_ANIM }; // the dev panel's animation editor can replace these (see assets.js)
+let seenAssetVer = 0;
 let gunKey = '', gunRifle = null;
 /** (Re)build the first-person AK in the skin you wear. */
 function setViewGun(look) {
-  const key = `${look.gun}|${look.glow}`;
+  const key = `${look.gun}|${look.glow}|${assetVer}`;
   if (key === gunKey) return;
   gunKey = key;
   if (gunRifle) gun.remove(gunRifle);
-  const rifle = buildRifle(look.gun, look.glow, { flash: true });
+  const rifle = customGun(true) || buildRifle(look.gun, look.glow, { flash: true });
   rifle.scale.setScalar(GUN_SCALE);
   gun.add(rifle);
   gunRifle = rifle;
@@ -859,7 +868,7 @@ function markTexture() {
 function makeEntity(pd) {
   const color = colorOf(pd.tm);
   const group = new THREE.Group();
-  const model = buildModel(decodeLook(pd.md, pd.lk), color);
+  const model = customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
   group.add(model);
   // Polymorph: a little sheep stands in for the soldier
   const sheep = new THREE.Group();
@@ -873,10 +882,18 @@ function makeEntity(pd) {
   sheep.visible = false;
   group.add(sheep);
   const lk = decodeLook(pd.md, pd.lk);
-  const g = buildRifle(lk.gun, lk.glow, { shadow: true });
-  g.scale.setScalar(0.72);
-  g.position.set(0.3, 1.02, -0.3);
-  group.add(g);
+  const g = customGun(false) || buildRifle(lk.gun, lk.glow, { shadow: true });
+  if (model.userData.warrior) { // the knight holds the rifle in its right hand (the arm raises it, see poseWarrior)
+    const hand = model.userData.rig.armR;
+    g.scale.setScalar(0.82);
+    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)));
+    g.position.set(0, -0.52, 0.03);
+    hand.add(g);
+  } else {
+    g.scale.setScalar(0.72);
+    g.position.set(0.3, 1.02, -0.3);
+    group.add(g);
+  }
   const shield = new THREE.Mesh(shieldGeo, new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.22, depthWrite: false }));
   shield.position.y = 0.9;
   shield.visible = false;
@@ -1455,7 +1472,7 @@ setInterval(() => {
 }, 30000);
 setTimeout(checkFriends, 1500);
 
-$('adminbtn').onclick = () => { if (account && account.owner) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin' }); else location.href = '/admin'; };
+$('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin' }); else location.href = '/admin'; };
 
 
 // ---- profile editor
@@ -1696,9 +1713,9 @@ function handleEvent(ev, d) {
       ring(ev.ex, ev.ey - 0.9, ev.ez, 0xffb347, 2.2, 0.4);
       SFX.whoosh(250, 0.07); beep(110, 0.2, 'sine', 0.08, -50);
     }
-    else if (ev.s === 'heal') { ring(ev.x, ev.y, ev.z, 0x4ade80, 1.2, 0.7, true); beep(520, 0.25, 'sine', 0.06, 400); }
-    else if (ev.s === 'shield') { ring(ev.x, ev.y, ev.z, 0x7fe9ff, 1.4, 0.5); beep(700, 0.2, 'triangle', 0.05, -300); }
-    else if (ev.s === 'dash') { ring(ev.x, ev.y, ev.z, 0xffffff, 1.6, 0.3); beep(250, 0.15, 'sawtooth', 0.04, 400); }
+    else if (ev.s === 'heal') { ring(ev.x, ev.y, ev.z, 0x4ade80, 1.2, 0.7, true); if (!csfx('heal')) beep(520, 0.25, 'sine', 0.06, 400); }
+    else if (ev.s === 'shield') { ring(ev.x, ev.y, ev.z, 0x7fe9ff, 1.4, 0.5); if (!csfx('shield')) beep(700, 0.2, 'triangle', 0.05, -300); }
+    else if (ev.s === 'dash') { ring(ev.x, ev.y, ev.z, 0xffffff, 1.6, 0.3); if (!csfx('dash')) beep(250, 0.15, 'sawtooth', 0.04, 400); }
     else if (ev.s === 'nova') { ring(ev.x, ev.y, ev.z, 0x6ab8ff, ev.r + 0.5, 0.5); beep(180, 0.3, 'triangle', 0.07, 500); }
     else if (ev.s === 'firepool') { ring(ev.tx, 0, ev.tz, 0xff7a1a, ev.r + 0.5, 0.6); beep(120, 0.35, 'sawtooth', 0.07, 200); }
     else if (ev.s === 'bind') { ring(ev.x, ev.y, ev.z, 0xb36bff, 1.4, 0.5, true); beep(420, 0.1, 'triangle', 0.05, 200); }
@@ -1780,7 +1797,7 @@ let devTab = 'dev';
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'F2') return;
   e.preventDefault();
-  if (!(account && account.owner)) return;
+  if (!(account && (account.owner || account.dev))) return;
   const open = document.getElementById('devp');
   if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab }); } return; }
   if (e.shiftKey) devTab = devTab === 'dev' ? 'admin' : 'dev';
@@ -2197,6 +2214,11 @@ function frame(now) {
 }
 
 function render(dt, now) {
+  if (assetVer !== seenAssetVer) { // a dev's model, sound or animation arrived: rebuild what uses it
+    seenAssetVer = assetVer; animCfg = { ...DEFAULT_ANIM, ...assetState.anim };
+    setViewGun(effLook());
+    if (!playing) setPreview(effLook());
+  }
   if (!playing || !latest) {
     // menu: camera looks at the podium; the view is shifted so the model sits right of the menu panel
     const t = now / 1000;
@@ -2211,6 +2233,7 @@ function render(dt, now) {
     if (preview) {
       preview.group.visible = true;
       preview.group.rotation.y = Math.PI + t * 0.7;
+      if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
       preview.group.position.y = SHOWROOM.y;
       preview.group.position.z = SHOWROOM.z;
     }
@@ -2235,12 +2258,14 @@ function render(dt, now) {
     if (pd.hid) { const h = ents.get(pd.id); if (h) h.group.visible = false; continue; } // server hides enemies you cannot see
     let ent = ents.get(pd.id);
     const pLook = decodeLook(pd.md, pd.lk);
-    const lkKey = `${lookKey(pLook)}|${pLook.gun}`;
+    const lkKey = `${lookKey(pLook)}|${pLook.gun}|${assetVer}`;
     if (ent && ent.lkKey !== lkKey) { scene.remove(ent.group); ents.delete(pd.id); ent = null; }
     if (!ent) { ent = makeEntity(pd); ent.lkKey = lkKey; ents.set(pd.id, ent); }
     if (pd.id === myId && !kc) { ent.group.visible = false; continue; }
     const s = sampleRemote(pd.id, sampleT) || pd;
+    { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
+    if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
     if (pd.dcy) { ent.sprite.visible = false; ent.group.rotation.y = s.yaw; ent.group.scale.set(1, 1, 1); ent.shield.visible = false; for (const k in ent.auras) ent.auras[k].visible = false; ent.root.visible = false; continue; }
@@ -2255,7 +2280,7 @@ function render(dt, now) {
     ent.auras.slow.visible = !!(pd.sf & 2) && !(pd.sf & 12);
     ent.root.visible = !!(pd.sf & 1);
     const crouching = !!(pd.sf & 16);
-    ent.cy += ((crouching ? 0.78 : 1) - ent.cy) * Math.min(1, dt * 14);
+    ent.cy += ((crouching ? (animCfg.crouch || 0.78) : 1) - ent.cy) * Math.min(1, dt * 14);
     ent.group.scale.set(1, ent.cy, 1);
     ent.sprite.scale.set(2.2 * hs.bScale, (0.62 * hs.bScale) / ent.cy, 1);
     ent.sprite.visible = hs.bOn;
@@ -2485,9 +2510,10 @@ applyHudLayout();
 $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
-loadTuning(SPELLS, MAPS, ICON);
+loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
+loadAssets();
 $('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev' });
-setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && account.owner)); }, 2000);
+setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && (account.owner || account.dev))); }, 2000);
 
 // full screen button and F11, like MMO Arena
 function toggleFullscreen() {

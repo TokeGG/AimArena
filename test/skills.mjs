@@ -171,7 +171,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   assert.equal(p.maxHp, 150);
   // look sanitising: garbage in, valid look out
   const bad = sanitizeLook({ model: 'nope', helm: 99, shoulder: -1, back: 'x', mat: 1.5, c1: 'red', c2: '#GGGGGG', glow: '#ABCDEF' });
-  assert.deepEqual(bad, { model: 'striker', helm: 0, shoulder: 1, back: 1, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
+  assert.deepEqual(bad, { model: 'warrior', helm: 0, shoulder: 1, back: 1, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
   for (let i = 0; i < 200; i++) {
     const l = randomLook();
     assert.deepEqual(decodeLook(l.model, encodeLook(l)), l);

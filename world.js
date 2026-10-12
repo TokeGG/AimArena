@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { MAPS, DEFAULT_MAP } from './sim.js';
 import { makeSurfaceSet, TILE } from './textures.js';
-import { buildCharacter, lookKey, setCharacterDetail } from './character.js';
+import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './character.js';
+import { buildWarrior } from './warrior.js';
 export { lookKey, setCharacterDetail };
 
 export const TEAM_COLOR = [0x3b82ff, 0xff5436];
@@ -554,5 +555,6 @@ export function buildShowroom(parent) {
 // ------------------------------------------------------------------ player models
 // Characters are built in character.js (detailed, customizable, same hitbox for everyone).
 export function buildModel(look, teamColor) {
+  if (look.model === 'warrior') return buildWarrior(teamColor, { outlines: characterDetail() > 0.7 });
   return buildCharacter(look, teamColor);
 }

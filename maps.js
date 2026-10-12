@@ -404,3 +404,26 @@ export const MAP_IDS = Object.keys(MAPS);
 export const DEFAULT_MAP = 'olympus';
 export const TEAM_MAP_IDS = MAP_IDS.filter((id) => !MAPS[id].ffa);
 export const FFA_MAP_IDS = MAP_IDS.filter((id) => MAPS[id].ffa && !MAPS[id].range);
+
+// ---------------------------------------------------------------- custom maps (made in the dev panel, registered at runtime)
+// A custom map is a copy of a built-in map's look and spawns with its own walls. Both server and browser call this with the
+// saved definition, so the sim and the renderer see the same map. Deleted maps leave the pick lists but stay known, so a match
+// still running on one finishes.
+export const MAX_CUSTOM_MAPS = 24;
+export function registerCustomMap(def) {
+  if (!def || typeof def.id !== 'string' || !/^c_[a-z0-9]{4,10}$/.test(def.id)) return false;
+  const base = MAPS[def.from];
+  if (!base || base.custom || base.range) return false;
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  const map = { ...copy({ ...base, theme: undefined, walls: undefined }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from: def.from, walls: copy(def.walls) };
+  delete map.range;
+  const known = !!MAPS[def.id];
+  MAPS[def.id] = map;
+  if (!known) MAP_IDS.push(def.id);
+  const list = map.ffa ? FFA_MAP_IDS : TEAM_MAP_IDS;
+  if (!list.includes(def.id)) list.push(def.id);
+  return true;
+}
+export function hideCustomMap(id) {
+  for (const list of [TEAM_MAP_IDS, FFA_MAP_IDS]) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); }
+}

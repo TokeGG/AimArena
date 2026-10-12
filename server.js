@@ -11,7 +11,8 @@ import { createSocial } from './social.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
-import { resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
+import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS } from './devdata.js';
+import { resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -29,7 +30,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -60,9 +61,14 @@ const mod = createModeration(store);
 const ownerSet = new Set(String(process.env.OWNER_USERS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
 const ownerReady = (async () => { try { const j = await store.get('cfg:owners'); if (j) for (const n of JSON.parse(j)) ownerSet.add(String(n).toLowerCase()); } catch { /* ignore */ } })();
 const isOwner = (name) => ownerSet.has(String(name || '').toLowerCase()) || (sharedOn && SHARED_OWNERS.has(String(name || '').toLowerCase()));
+// Devs: accounts the owner trusts with the dev panel (skills, maps, models, sounds, animation). The owner can do everything they can.
+const devSet = new Set();
+const devReady = (async () => { try { const j = await store.get('cfg:devs'); if (j) for (const n of JSON.parse(j)) devSet.add(String(n).toLowerCase()); } catch { /* ignore */ } })();
+const isDev = (name) => devSet.has(String(name || '').toLowerCase());
+const saveDevs = () => store.set('cfg:devs', JSON.stringify([...devSet])).catch(() => {});
 const saveOwners = () => store.set('cfg:owners', JSON.stringify([...ownerSet])).catch(() => {});
 /** The profile as sent to its own player: stats plus what they may wear and whether they are the owner. */
-const profileFor = (u) => ({ ...publicProfile(u), owner: isOwner(u.username) });
+const profileFor = (u) => ({ ...publicProfile(u), owner: isOwner(u.username), dev: isOwner(u.username) || isDev(u.username) });
 const wearFor = (u) => resolveProf(u.prof, u, u.grants || [], isOwner(u.username));
 // Skill balance set from the dev panel: cooldown and point cost per skill, kept in the store and applied to the shared SPELLS table
 const BASE_SPELLS = Object.fromEntries(Object.entries(SPELLS).map(([id, sp]) => [id, { cd: sp.cd, cost: sp.cost, name: sp.name, desc: sp.desc }]));
@@ -106,6 +112,7 @@ function cleanWalls(id, raw) {
 function applyMapEdits(raw) {
   const out = {};
   for (const id of Object.keys(MAPS)) {
+    if (MAPS[id].custom) continue;
     const edited = raw && typeof raw === 'object' ? cleanWalls(id, raw[id]) : null;
     const list = edited || BASE_WALLS[id].map((w) => ({ ...w }));
     MAPS[id].walls.length = 0; MAPS[id].walls.push(...list);
@@ -113,7 +120,19 @@ function applyMapEdits(raw) {
   }
   mapEdits = out;
 }
-const tuneReady = (async () => { try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
+// what devs uploaded and chose: models and sounds (files live under asset:<id>), animation numbers, custom maps
+let assetItems = []; // { id, kind: 'model'|'sound', name, type, bytes, by, t }
+let assetActive = { body: null, gun: null, sounds: {} };
+let animCfg = {};
+let customMaps = {}; // id -> { id, name, from, walls }
+const saveAssets = () => store.set('cfg:assets', JSON.stringify({ items: assetItems, active: assetActive, anim: animCfg }));
+const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(customMaps));
+const idKinds = () => new Map(assetItems.map((a) => [a.id, a.kind]));
+const tuneReady = (async () => { try {
+  await devReady;
+  const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
+  const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) registerCustomMap(d); }
+} catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
 const sameKey = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
@@ -152,10 +171,12 @@ const bearer = (req) => String(req.headers.authorization || '').replace(/^Bearer
 /** Owner-only moderation API. Disabled unless the ADMIN_KEY env var (12+ characters) is set. */
 async function handleAdmin(req, res, route) {
   // the owner's signed-in account opens the panel without the key (the same account as in MMO Arena)
-  let sessionOwner = false;
+  let sessionOwner = false, sessionDev = '';
   const tk = bearer(req);
-  if (tk) { try { const su = await auth.userFromToken(tk); sessionOwner = !!su && isOwner(su.username); } catch { /* fall back to the key */ } }
-  if (!sessionOwner) {
+  if (tk) { try { const su = await auth.userFromToken(tk); sessionOwner = !!su && isOwner(su.username); if (su && !sessionOwner && isDev(su.username)) sessionDev = su.username; } catch { /* fall back to the key */ } }
+  // devs get the dev tools and moderation; owner-only: who is owner or dev, titles, announcements
+  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant|announce)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
+  if (!sessionOwner && !sessionDev) {
   if (ADMIN_KEY.length < 12) return sendJson(res, 503, { ok: false, error: 'Admin is switched off on the server. On Render open Environment, add ADMIN_KEY (12 or more characters), save and let it redeploy, then type that same key here.' });
   if (!sameKey(String(req.headers['x-admin-key'] || '').trim(), ADMIN_KEY.trim())) {
     // only wrong keys count toward the limit, so using the panel never locks you out
@@ -181,10 +202,74 @@ async function handleAdmin(req, res, route) {
     mod.add({ kind: 'maps', who: 'dev panel', detail: `${MAPS[mb.id].name}: ${mb.walls === null ? 'reset to the original' : `${mapEdits[mb.id].length} walls saved`}` });
     return sendJson(res, 200, { ok: true, walls: MAPS[mb.id].walls, edited: !!mapEdits[mb.id] });
   }
+  if (route === '/api/admin/dev' && req.method === 'POST') { // owner: make an account a dev (or take it away)
+    const db = await readJson(req);
+    const name = String(db.username || '').trim().toLowerCase();
+    if (!/^[a-z0-9_ .-]{2,24}$/.test(name)) return sendJson(res, 400, { ok: false, error: 'Type the account name.' });
+    if (db.on === false) devSet.delete(name); else { const u = await auth.getUser(name).catch(() => null); if (!u) return sendJson(res, 404, { ok: false, error: 'No account with that name.' }); devSet.add(name); }
+    await saveDevs();
+    mod.add({ kind: 'dev', who: 'admin', detail: `${name} ${db.on === false ? 'is no longer a dev' : 'is now a dev'}` });
+    return sendJson(res, 200, { ok: true, devs: [...devSet] });
+  }
+  if (route === '/api/admin/devs' && req.method === 'GET') return sendJson(res, 200, { ok: true, devs: [...devSet] });
+  if (route === '/api/admin/asset' && req.method === 'POST') { // upload a .glb model or a sound (base64 in JSON)
+    const ub = await readJson(req, 1_300_000);
+    const kind = ub.kind === 'sound' ? 'sound' : 'model';
+    if (assetItems.length >= LIMITS.items) return sendJson(res, 400, { ok: false, error: `Up to ${LIMITS.items} files; delete one first.` });
+    let buf; try { buf = Buffer.from(String(ub.data || ''), 'base64'); } catch { buf = null; }
+    let type = 'model/gltf-binary';
+    if (kind === 'model') { const e = checkModel(buf); if (e) return sendJson(res, 400, { ok: false, error: e }); }
+    else { const c = checkSound(buf); if (c.error) return sendJson(res, 400, { ok: false, error: c.error }); type = c.type; }
+    const id = (kind === 'model' ? 'm' : 's') + crypto.randomBytes(5).toString('hex');
+    await store.set(`asset:${id}`, buf.toString('base64'));
+    const item = { id, kind, name: cleanAssetName(ub.name, kind === 'model' ? 'Model' : 'Sound'), type, bytes: buf.length, by: sessionDev || 'owner', t: Date.now() };
+    assetItems.push(item); await saveAssets();
+    mod.add({ kind: 'asset', who: item.by, detail: `uploaded ${kind} "${item.name}" (${Math.round(buf.length / 1024)} KB)` });
+    return sendJson(res, 200, { ok: true, item, items: assetItems });
+  }
+  if (route === '/api/admin/asset/delete' && req.method === 'POST') {
+    const db = await readJson(req);
+    const i = assetItems.findIndex((a) => a.id === db.id);
+    if (i < 0) return sendJson(res, 404, { ok: false, error: 'No such file.' });
+    const [gone] = assetItems.splice(i, 1);
+    await store.del(`asset:${gone.id}`).catch(() => {});
+    assetActive = cleanActive(assetActive, idKinds()); await saveAssets();
+    mod.add({ kind: 'asset', who: sessionDev || 'owner', detail: `deleted ${gone.kind} "${gone.name}"` });
+    return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive });
+  }
+  if (route === '/api/admin/assets/active' && req.method === 'POST') { // which models and sounds everyone gets, with their placement
+    const ab = await readJson(req);
+    assetActive = cleanActive(ab.active, idKinds());
+    if (ab.anim !== undefined) animCfg = cleanAnim(ab.anim);
+    await saveAssets();
+    mod.add({ kind: 'assets', who: sessionDev || 'owner', detail: `models/sounds/animation saved (body ${assetActive.body ? 'custom' : 'built-in'}, gun ${assetActive.gun ? 'custom' : 'built-in'}, ${Object.keys(assetActive.sounds).length} sounds)` });
+    return sendJson(res, 200, { ok: true, active: assetActive, anim: animCfg });
+  }
+  if (route === '/api/admin/custommap' && req.method === 'POST') { // create or save a custom map (id omitted = new)
+    const cb = await readJson(req, 200_000);
+    const c = cleanCustomMap(cb, MAPS);
+    if (c.error) return sendJson(res, 400, { ok: false, error: c.error });
+    let id = typeof cb.id === 'string' && customMaps[cb.id] ? cb.id : '';
+    if (!id) {
+      if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
+      id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`;
+    }
+    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls };
+    registerCustomMap(customMaps[id]); await saveCustomMaps();
+    mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${c.name}" saved (${c.walls.length} pieces)` });
+    return sendJson(res, 200, { ok: true, map: customMaps[id] });
+  }
+  if (route === '/api/admin/custommap/delete' && req.method === 'POST') {
+    const db = await readJson(req);
+    if (!customMaps[db.id]) return sendJson(res, 404, { ok: false, error: 'No such custom map.' });
+    const gone = customMaps[db.id]; delete customMaps[db.id]; hideCustomMap(db.id); await saveCustomMaps();
+    mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${gone.name}" deleted` });
+    return sendJson(res, 200, { ok: true });
+  }
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
     const liveRooms = rooms.filter((r) => r.humans().length > 0 && !r.range).length;
-    return sendJson(res, 200, { ok: true, log: mod.list(200), bans: mod.bans(), online, owners: [...ownerSet], rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
+    return sendJson(res, 200, { ok: true, log: mod.list(200), bans: mod.bans(), online, owners: [...ownerSet], devs: [...devSet], rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
   }
   if (route === '/api/admin/announce' && req.method === 'POST') { // a banner for Aim Arena, MMO Arena, or both
     const ab = await readJson(req);
@@ -278,7 +363,17 @@ async function handleApi(req, res, route) {
     if (route === '/api/status') {
       return sendJson(res, 200, { version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount(), sharedAccounts: sharedOn, serviceKey: String(process.env.SERVICE_KEY || '').trim().length >= 20 });
     }
-    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS, maps: mapEdits }); }
+    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
+    if (route === '/api/assets' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive, anim: animCfg }); }
+    if (route.startsWith('/api/asset/') && req.method === 'GET') {
+      await tuneReady;
+      const it = assetItems.find((a) => a.id === route.slice('/api/asset/'.length));
+      const b64 = it ? await store.get(`asset:${it.id}`) : null;
+      if (!it || !b64) return sendJson(res, 404, { ok: false, error: 'No such file.' });
+      const data = Buffer.from(b64, 'base64');
+      res.writeHead(200, { 'Content-Type': it.type, 'Content-Length': data.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...SEC_HEADERS });
+      return res.end(data);
+    }
     if (route === '/api/patches' && req.method === 'GET') { // public: MMO Arena's menu shows these next to its own
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', ...SEC_HEADERS });
       return res.end(JSON.stringify({ ok: true, patches: PATCHES }));

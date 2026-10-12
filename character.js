@@ -8,11 +8,12 @@ import * as THREE from 'three';
 const PI = Math.PI;
 // Level of detail: 1 = full, ~0.55 on 'Fast' graphics (fewer segments on every round part). Applies to characters built afterwards.
 let DETAIL = 1;
+export const characterDetail = () => DETAIL;
 export function setCharacterDetail(v) { DETAIL = Math.max(0.4, Math.min(1, Number(v) || 1)); }
 const sg = (n, min = 4) => Math.max(min, Math.round(n * DETAIL));
 const HELMS = 8, SHOULDERS = 6, BACKS = 7, MATS = 8;
 const HEXRE = /^#[0-9a-f]{6}$/i;
-const MODEL_NAMES = ['striker', 'vanguard', 'phantom', 'warden'];
+const MODEL_NAMES = ['warrior', 'striker', 'vanguard', 'phantom', 'warden'];
 
 // ---------------------------------------------------------------- body style table
 // Heights (ankle/knee/hip/waist/chest/neck/head) are shared by every style, so hitboxes match.
