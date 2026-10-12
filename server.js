@@ -12,7 +12,7 @@ import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './aut
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS } from './devdata.js';
-import { resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
+import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -80,6 +80,7 @@ const wearFor = (u) => resolveProf(u.prof, u, u.grants || [], isOwner(u.username
 // Skill balance set from the dev panel: cooldown and point cost per skill, kept in the store and applied to the shared SPELLS table
 const BASE_SPELLS = Object.fromEntries(Object.entries(SPELLS).map(([id, sp]) => [id, { cd: sp.cd, cost: sp.cost, name: sp.name, desc: sp.desc }]));
 let spellTune = {};
+let rulesTune = {};
 function applyTune(raw) {
   const out = {};
   for (const id of Object.keys(SPELLS)) {
@@ -131,7 +132,7 @@ const tuneReady = (async () => { try {
   await devReady;
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
   const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) registerCustomMap(d); }
-} catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
+} catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
 
 // ---- staff tools state (each kept in the store): maintenance mode, notes and requests, suggestions, HUD default, bot levels and names
 let maint = { on: false, text: '' };
@@ -222,7 +223,7 @@ async function handleAdmin(req, res, route) {
   }
   }
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
-    const POWER_FOR = [[/^\/api\/admin\/tuning$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/asset/, 'models'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
+    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/asset/, 'models'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
       [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
       [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
     const need = (POWER_FOR.find(([re]) => re.test(route)) || [])[1] || '';
@@ -234,6 +235,13 @@ async function handleAdmin(req, res, route) {
     await store.set('cfg:spelltune', JSON.stringify(spellTune));
     mod.add({ kind: 'tuning', who: 'dev panel', detail: `skill tuning saved (${Object.keys(spellTune).length} changed)` });
     return sendJson(res, 200, { ok: true, tune: spellTune });
+  }
+  if (route === '/api/admin/rules' && req.method === 'POST') { // dev panel: game options (speeds, damage, ammo ...), live for the next round
+    const rb = await readJson(req);
+    rulesTune = applyRules(rb.rules);
+    await store.set('cfg:rules', JSON.stringify(rulesTune));
+    mod.add({ kind: 'tuning', who: 'dev panel', detail: `game options saved (${Object.keys(rulesTune).length} changed)` });
+    return sendJson(res, 200, { ok: true, rules: rulesTune });
   }
   if (route === '/api/admin/maps' && req.method === 'POST') { // dev panel: edit one map's walls (walls: null puts the original back)
     const mb = await readJson(req);
@@ -516,7 +524,7 @@ async function handleApi(req, res, route) {
       await saveKey('cfg:suggestions', suggestions);
       return sendJson(res, 200, { ok: true });
     }
-    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
+    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, rules: rulesTune, rulesInfo: RULES_INFO, rulesBase: BASE_RULES, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
     if (route === '/api/assets' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive, anim: animCfg }); }
     if (route.startsWith('/api/asset/') && req.method === 'GET') {
       await tuneReady;
@@ -568,7 +576,7 @@ async function handleApi(req, res, route) {
       const body = await readJson(req);
       const pu = typeof body.name === 'string' ? await auth.getUser(body.name) : null;
       if (!pu) return sendJson(res, 200, { ok: true, profile: null });
-      return sendJson(res, 200, { ok: true, profile: { rating: pu.rating, rank: pu.rank, wins: pu.wins, losses: pu.losses, kills: pu.kills || 0, deaths: pu.deaths || 0, xp: pu.xp || 0, matches: pu.matches } });
+      return sendJson(res, 200, { ok: true, profile: { rating: pu.rating, rank: rankFor(pu.rating), wins: pu.wins, losses: pu.losses, kills: pu.kills || 0, deaths: pu.deaths || 0, xp: pu.xp || 0, matches: pu.matches } });
     }
     if (route === '/api/friends' || route === '/api/friends/op' || route === '/api/presence') {
       const u = await auth.userFromToken(bearer(req));
