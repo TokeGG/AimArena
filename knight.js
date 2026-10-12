@@ -132,13 +132,13 @@ export function buildKnight(teamColor, cfg, key = 'warrior', look = null) {
   }
   const k = Math.min(1.2, Math.max(0.6, KNIGHT_HEIGHT / (asset.meta.height || 2.1)));
   const pivot = new THREE.Group();
-  pivot.rotation.y = Math.PI; // the file faces +Z, Aim faces -Z
   pivot.scale.setScalar(k);
   pivot.add(root);
   const group = new THREE.Group();
   group.add(pivot);
   const ro = rigOptions(cfg, key);
   const anim = new RigAnimator(bones, ro.pose, ro.adjust);
+  pivot.rotation.y = Math.PI; // the file faces +Z, Aim faces -Z. Turned only now: the animator measures the bones in the file's own frame, so "forward" for its swings is the way the body faces
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
   anim.hold = { ...RIFLE_HOLD, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
@@ -166,7 +166,9 @@ export function poseKnight(model, time, o = {}) {
   const vf = s.vx * fx + s.vz * fz, vs = -(s.vx * fz - s.vz * fx); // vs: + = to the character's left
   const spd = Math.hypot(s.vx, s.vz);
   // height above the ground: the floor under the feet is where the vertical speed has been about zero
-  if (Math.abs(s.vy || 0) < 0.4) s.baseY = damp(s.baseY, o.y ?? 0, 18, dt);
+  // (given the real floor the game knows, a ramp climbed at a run is not a jump)
+  if (o.floor !== undefined) s.baseY = o.floor;
+  else if (Math.abs(s.vy || 0) < 0.4) s.baseY = damp(s.baseY, o.y ?? 0, 18, dt);
   s.air = Math.max(0, (o.y ?? 0) - s.baseY);
   s.mv = damp(s.mv || 0, spd > 0.6 && s.air < 0.08 ? Math.min(1, spd / (o.crouch ? 5.25 : 7)) : 0, 12, dt); // legs stop cycling in the air, like MMO
   const move = s.mv;

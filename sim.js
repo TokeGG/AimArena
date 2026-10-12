@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.24.3'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.24.4'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -130,7 +130,8 @@ export function wallTop(w, x, z) {
 /** Height of a wall's underside (0 for anything that reaches the ground, ramps included). */
 const wallBottom = (w) => (w.ramp ? 0 : w.y0 || 0);
 
-function floorAt(x, z, y) {
+/** Height of the floor under a point for something at height y (the ground, a kerb, a ramp or a walkway it can step onto). */
+export function floorAt(x, z, y) {
   let f = 0;
   for (const w of WALLS) {
     if (x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
