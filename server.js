@@ -65,23 +65,54 @@ const saveOwners = () => store.set('cfg:owners', JSON.stringify([...ownerSet])).
 const profileFor = (u) => ({ ...publicProfile(u), owner: isOwner(u.username) });
 const wearFor = (u) => resolveProf(u.prof, u, u.grants || [], isOwner(u.username));
 // Skill balance set from the dev panel: cooldown and point cost per skill, kept in the store and applied to the shared SPELLS table
-const BASE_SPELLS = Object.fromEntries(Object.entries(SPELLS).map(([id, sp]) => [id, { cd: sp.cd, cost: sp.cost }]));
+const BASE_SPELLS = Object.fromEntries(Object.entries(SPELLS).map(([id, sp]) => [id, { cd: sp.cd, cost: sp.cost, name: sp.name, desc: sp.desc }]));
 let spellTune = {};
 function applyTune(raw) {
   const out = {};
   for (const id of Object.keys(SPELLS)) {
     const o = raw && typeof raw === 'object' ? raw[id] : null;
-    SPELLS[id].cd = BASE_SPELLS[id].cd; SPELLS[id].cost = BASE_SPELLS[id].cost;
+    SPELLS[id].cd = BASE_SPELLS[id].cd; SPELLS[id].cost = BASE_SPELLS[id].cost; SPELLS[id].name = BASE_SPELLS[id].name; SPELLS[id].desc = BASE_SPELLS[id].desc;
     if (!o) continue;
     const cd = Number(o.cd), cost = Number(o.cost);
     const e = {};
     if (Number.isFinite(cd) && cd >= 1 && cd <= 120 && cd !== BASE_SPELLS[id].cd) { SPELLS[id].cd = Math.round(cd * 10) / 10; e.cd = SPELLS[id].cd; }
     if (Number.isInteger(cost) && cost >= 1 && cost <= 5 && cost !== BASE_SPELLS[id].cost) { SPELLS[id].cost = cost; e.cost = cost; }
+    if (typeof o.name === 'string' && o.name.trim() && o.name.trim().length <= 24 && o.name.trim() !== BASE_SPELLS[id].name) { SPELLS[id].name = o.name.trim(); e.name = SPELLS[id].name; }
+    if (typeof o.desc === 'string' && o.desc.trim() && o.desc.trim().length <= 220 && o.desc.trim() !== BASE_SPELLS[id].desc) { SPELLS[id].desc = o.desc.trim(); e.desc = SPELLS[id].desc; }
     if (Object.keys(e).length) out[id] = e;
   }
   spellTune = out;
 }
-const tuneReady = (async () => { try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); } catch { /* defaults */ } })();
+// Map walls edited in the dev panel: kept in the store and written into the shared MAPS table (the wall lists are changed in place)
+const BASE_WALLS = Object.fromEntries(Object.entries(MAPS).map(([id, m]) => [id, m.walls.map((w) => ({ ...w }))]));
+const WALL_KINDS = new Set(Object.values(BASE_WALLS).flat().map((w) => w.kind).concat(['low', 'cover', 'shield']));
+let mapEdits = {}; // id -> [{minX,maxX,minZ,maxZ,h,kind}]
+function cleanWalls(id, raw) {
+  const m = MAPS[id];
+  if (!m || !Array.isArray(raw) || raw.length > 120) return null;
+  const lim = m.size + 4, out = [];
+  for (const w of raw) {
+    if (!w || typeof w !== 'object') return null;
+    const v = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
+    if (v.some((n) => !Number.isFinite(n))) return null;
+    const [minX, maxX, minZ, maxZ, h] = v;
+    if (minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return null;
+    const kind = WALL_KINDS.has(w.kind) ? w.kind : (h < 2 ? 'low' : 'cover');
+    out.push({ minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2), kind });
+  }
+  return out;
+}
+function applyMapEdits(raw) {
+  const out = {};
+  for (const id of Object.keys(MAPS)) {
+    const edited = raw && typeof raw === 'object' ? cleanWalls(id, raw[id]) : null;
+    const list = edited || BASE_WALLS[id].map((w) => ({ ...w }));
+    MAPS[id].walls.length = 0; MAPS[id].walls.push(...list);
+    if (edited) out[id] = edited;
+  }
+  mapEdits = out;
+}
+const tuneReady = (async () => { try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
 const sameKey = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
@@ -137,6 +168,17 @@ async function handleAdmin(req, res, route) {
     await store.set('cfg:spelltune', JSON.stringify(spellTune));
     mod.add({ kind: 'tuning', who: 'dev panel', detail: `skill tuning saved (${Object.keys(spellTune).length} changed)` });
     return sendJson(res, 200, { ok: true, tune: spellTune });
+  }
+  if (route === '/api/admin/maps' && req.method === 'POST') { // dev panel: edit one map's walls (walls: null puts the original back)
+    const mb = await readJson(req);
+    if (typeof mb.id !== 'string' || !MAPS[mb.id]) return sendJson(res, 400, { ok: false, error: 'Unknown map.' });
+    const next = { ...mapEdits };
+    if (mb.walls === null) delete next[mb.id];
+    else { const w = cleanWalls(mb.id, mb.walls); if (!w) return sendJson(res, 400, { ok: false, error: 'Those walls are not valid (size, height, or too many).' }); next[mb.id] = w; }
+    applyMapEdits(next);
+    await store.set('cfg:mapedits', JSON.stringify(mapEdits));
+    mod.add({ kind: 'maps', who: 'dev panel', detail: `${MAPS[mb.id].name}: ${mb.walls === null ? 'reset to the original' : `${mapEdits[mb.id].length} walls saved`}` });
+    return sendJson(res, 200, { ok: true, walls: MAPS[mb.id].walls, edited: !!mapEdits[mb.id] });
   }
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
@@ -234,7 +276,7 @@ async function handleApi(req, res, route) {
     if (route === '/api/status') {
       return sendJson(res, 200, { version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount(), sharedAccounts: sharedOn, serviceKey: String(process.env.SERVICE_KEY || '').trim().length >= 20 });
     }
-    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS }); }
+    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS, maps: mapEdits }); }
     if (route === '/api/patches' && req.method === 'GET') { // public: MMO Arena's menu shows these next to its own
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', ...SEC_HEADERS });
       return res.end(JSON.stringify({ ok: true, patches: PATCHES }));

@@ -10,7 +10,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.15.0';
+const CLIENT_VERSION = '0.16.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -692,6 +692,15 @@ function renderMenu() {
   $('sensv').textContent = Number(cfg.sens).toFixed(2);
   $('vol').value = cfg.volume; $('volv').textContent = `${Math.round(cfg.volume * 100)}%`;
   for (const b of document.querySelectorAll('#teampick button')) b.classList.toggle('on', Number(b.dataset.team) === cfg.team);
+  // MMO-style drop-downs in the Match panel
+  $('teamsel').value = String(cfg.team);
+  $('teamrow').classList.toggle('hidden', isFfaMode());
+  $('gfxsel').value = cfg.quality;
+  { const vs = $('volsel'); const want = [0, 0.25, 0.5, 0.75, 1].reduce((a, v) => (Math.abs(v - cfg.volume) < Math.abs(a - cfg.volume) ? v : a), 1); vs.value = String(want); }
+  { const ms = $('mapsel'), ids = isFfaMode() ? FFA_MAP_IDS : TEAM_MAP_IDS;
+    ms.innerHTML = '';
+    for (const id of ids) { const o = document.createElement('option'); o.value = id; o.textContent = MAPS[id].name; ms.appendChild(o); }
+    ms.value = chosenMap(); }
 
   const mp = $('mappick');
   mp.innerHTML = '';
@@ -723,6 +732,10 @@ $('botlvl').onchange = (e) => { cfg.bots = e.target.value; store.set('bots', cfg
 $('m2').onclick = () => { cfg.mode = 2; renderMenu(); };
 $('m3').onclick = () => { cfg.mode = 3; renderMenu(); };
 $('mffa').onclick = () => { cfg.mode = 'ffa'; renderMenu(); };
+$('mapsel').onchange = (e) => { if (isFfaMode()) cfg.ffaMap = e.target.value; else cfg.map = e.target.value; renderMenu(); };
+$('teamsel').onchange = (e) => { cfg.team = Number(e.target.value); renderMenu(); };
+$('gfxsel').onchange = (e) => { $(e.target.value === 'high' ? 'qh' : 'ql').click(); };
+$('volsel').onchange = (e) => { const v = $('vol'); v.value = e.target.value; v.dispatchEvent(new Event('input', { bubbles: true })); renderMenu(); };
 for (const b of document.querySelectorAll('#teampick button')) b.onclick = () => { cfg.team = Number(b.dataset.team); renderMenu(); };
 $('qh').onclick = () => { cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('ql').onclick = () => { cfg.quality = 'low'; renderMenu(); applyQuality(); setPreview(effLook()); };
@@ -2422,14 +2435,15 @@ applyHudLayout();
 $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
-loadTuning(SPELLS);
-$('devbtn').onclick = () => openDevPanel({ SPELLS, token: () => token });
+loadTuning(SPELLS, MAPS);
+$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, token: () => token });
 setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && account.owner)); }, 2000);
 
 // full screen button and F11, like MMO Arena
 function toggleFullscreen() {
   try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch { /* not allowed here */ }
 }
+for (const b of document.querySelectorAll('[data-fwd]')) b.onclick = () => $(b.dataset.fwd).click();
 // the round icon buttons forward to the buttons they stand for
 for (const b of document.querySelectorAll('.hdr-btn[data-target]')) {
   b.onclick = () => { if (b.dataset.target === 'fsbtn') toggleFullscreen(); else $(b.dataset.target).click(); };
