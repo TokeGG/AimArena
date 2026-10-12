@@ -33,10 +33,10 @@ Skills marked **aimed** are armed with their key and then fired by your next sho
 | [Heal](#skill-heal) | 2 | 18s | instant | Instantly restore 50 HP. |
 | [Shockwave](#skill-shockwave) | 2 | 10s | aimed | Press, then shoot: the enemy you hit is pushed straight back. No damage. |
 | [Pushback](#skill-pushback) | 2 | 10s | instant | Blast that shoves every enemy within 7m away from you. No damage. |
-| [Bind](#skill-bind) | 2 | 11s | instant | Your next rifle shot roots the enemy it hits for 1.8s (6s to use it). |
+| [Bind](#skill-bind) | 2 | 11s | instant | Your next shot roots the enemy it hits for 1.8s (6s to use it). |
 | [Fire Pool](#skill-firepool) | 2 | 14s | aimed | Press, then shoot: ignites the ground where it lands, 3m wide, burns enemies for 5s. |
 | [Frost Nova](#skill-nova) | 2 | 12s | instant | Blast within 5m: 12 damage and 3s slow on enemies. |
-| [Barbed Rounds](#skill-barbed) | 1 | 14s | instant | 6s: rifle hits make the target bleed (worse when moving). |
+| [Barbed Rounds](#skill-barbed) | 1 | 14s | instant | 6s: pistol hits make the target bleed (worse when moving). |
 | [Blink](#skill-blink) | 2 | 9s | instant | Teleport 9m forward where you look (stops at walls). |
 | [Grapple](#skill-grapple) | 2 | 8s | aimed | Press, then shoot a wall: hooks it and pulls you there (up to 28m). |
 | [Smoke](#skill-smoke) | 1 | 14s | aimed | Press, then shoot: a smoke cloud where it lands. Blocks sight for 7s. |
@@ -45,7 +45,7 @@ Skills marked **aimed** are armed with their key and then fired by your next sho
 | [Mark](#skill-mark) | 1 | 14s | aimed | Press, then shoot: the enemy you hit is seen by your team through walls for 5s. |
 | [Gravity Well](#skill-gravity) | 2 | 16s | aimed | Press, then shoot: a field where it lands pulls everything to its centre for 2.5s and slows enemies. |
 | [Polymorph](#skill-polymorph) | 2 | 18s | aimed | Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move but cannot shoot or use skills. |
-| [Overcharge](#skill-overcharge) | 2 | 14s | instant | Your next rifle shot deals double damage (6s to use it). |
+| [Overcharge](#skill-overcharge) | 2 | 14s | instant | Your next shot deals double damage (6s to use it). |
 
 ### Dash <a id="skill-dash"></a>
 
@@ -89,7 +89,7 @@ Blast that shoves every enemy within 7m away from you. No damage.
 
 ### Bind <a id="skill-bind"></a>
 
-Your next rifle shot roots the enemy it hits for 1.8s (6s to use it).
+Your next shot roots the enemy it hits for 1.8s (6s to use it).
 
 - Cooldown: **11s**
 - Skill points: **2** of 5
@@ -113,7 +113,7 @@ Blast within 5m: 12 damage and 3s slow on enemies.
 
 ### Barbed Rounds <a id="skill-barbed"></a>
 
-6s: rifle hits make the target bleed (worse when moving).
+6s: pistol hits make the target bleed (worse when moving).
 
 - Cooldown: **14s**
 - Skill points: **1** of 5
@@ -185,7 +185,7 @@ Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move bu
 
 ### Overcharge <a id="skill-overcharge"></a>
 
-Your next rifle shot deals double damage (6s to use it).
+Your next shot deals double damage (6s to use it).
 
 - Cooldown: **14s**
 - Skill points: **2** of 5
@@ -197,14 +197,14 @@ Your next rifle shot deals double damage (6s to use it).
 
 | Map | Mode | Size | Walls | Hazards | About |
 | --- | --- | --- | --- | --- | --- |
-| [Temple of Zeus](#map-olympus) | team | 60 × 60 m | 25 | 0 | Balanced marble ruins around a central temple |
-| [Hades' Foundry](#map-foundry) | team | 40 × 40 m | 21 | 1 | Tiny corner-to-corner arena around a lava pit |
-| [Frostpeak Ruins](#map-frostpeak) | team | 84 × 84 m | 23 | 0 | Huge open glacier, long sight lines, sniper spires |
-| [Gladiator Colosseum](#map-colosseum) | team | 56 × 56 m | 25 | 0 | Round sand arena: pillar ring, low arcs, central plinth |
-| [Agora Market](#map-agora) | team | 48 × 48 m | 21 | 0 | Compact square with stalls, fast flanks |
-| [Ember Dunes](#map-dunes) | team | 76 × 76 m | 25 | 0 | Wide desert ruins, dune ridges and broken arches |
-| [Necropolis](#map-necropolis) | free-for-all | 96 × 96 m | 83 | 3 | Sprawling graveyard city for free-for-all deathmatch |
-| [Ashpit](#map-ashpit) | free-for-all | 64 × 64 m | 21 | 1 | Free-for-all ring around a lava pit, bridges and pillars |
+| [Temple of Zeus](#map-olympus) | team | 60 × 60 m | 37 | 0 | Balanced marble ruins around a central temple |
+| [Hades' Foundry](#map-foundry) | team | 40 × 40 m | 20 | 1 | Tiny corner-to-corner arena around a lava pit |
+| [Frostpeak Ruins](#map-frostpeak) | team | 84 × 84 m | 79 | 0 | Huge open glacier, long sight lines, sniper spires |
+| [Gladiator Colosseum](#map-colosseum) | team | 56 × 56 m | 33 | 0 | Round sand arena: pillar ring, low arcs, central plinth |
+| [Agora Market](#map-agora) | team | 48 × 48 m | 29 | 0 | Compact square with stalls, fast flanks |
+| [Ember Dunes](#map-dunes) | team | 76 × 76 m | 71 | 0 | Wide desert ruins, dune ridges and broken arches |
+| [Necropolis](#map-necropolis) | free-for-all | 96 × 96 m | 121 | 3 | Sprawling graveyard city for free-for-all deathmatch |
+| [Ashpit](#map-ashpit) | free-for-all | 64 × 64 m | 54 | 1 | Free-for-all ring around a lava pit, bridges and pillars |
 | [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
 
 ### Temple of Zeus <a id="map-olympus"></a>
@@ -214,7 +214,7 @@ Balanced marble ruins around a central temple
 - Id: `olympus`
 - Mode: team
 - Arena: 60 × 60 m
-- Walls: 1 temple, 6 shield, 14 cover, 4 low
+- Walls: 1 temple, 6 shield, 6 low, 20 cover, 2 walkway, 2 ramp
 - Hazards: none
 
 ### Hades' Foundry <a id="map-foundry"></a>
@@ -224,7 +224,7 @@ Tiny corner-to-corner arena around a lava pit
 - Id: `foundry`
 - Mode: team
 - Arena: 40 × 40 m
-- Walls: 11 low, 2 shield, 8 cover
+- Walls: 2 walkway, 2 shield, 4 ramp, 8 cover, 4 low
 - Hazards: lava
 
 ### Frostpeak Ruins <a id="map-frostpeak"></a>
@@ -234,7 +234,7 @@ Huge open glacier, long sight lines, sniper spires
 - Id: `frostpeak`
 - Mode: team
 - Arena: 84 × 84 m
-- Walls: 15 cover, 2 shield, 6 low
+- Walls: 63 cover, 2 shield, 10 low, 2 walkway, 2 ramp
 - Hazards: none
 
 ### Gladiator Colosseum <a id="map-colosseum"></a>
@@ -244,7 +244,7 @@ Round sand arena: pillar ring, low arcs, central plinth
 - Id: `colosseum`
 - Mode: team
 - Arena: 56 × 56 m
-- Walls: 1 temple, 6 shield, 12 cover, 6 low
+- Walls: 1 temple, 6 shield, 14 cover, 8 low, 2 walkway, 2 ramp
 - Hazards: none
 
 ### Agora Market <a id="map-agora"></a>
@@ -254,7 +254,7 @@ Compact square with stalls, fast flanks
 - Id: `agora`
 - Mode: team
 - Arena: 48 × 48 m
-- Walls: 11 cover, 6 shield, 4 low
+- Walls: 13 cover, 6 shield, 6 low, 2 walkway, 2 ramp
 - Hazards: none
 
 ### Ember Dunes <a id="map-dunes"></a>
@@ -264,7 +264,7 @@ Wide desert ruins, dune ridges and broken arches
 - Id: `dunes`
 - Mode: team
 - Arena: 76 × 76 m
-- Walls: 15 cover, 2 shield, 6 low, 2 temple
+- Walls: 53 cover, 2 shield, 10 low, 2 temple, 2 walkway, 2 ramp
 - Hazards: none
 
 ### Necropolis <a id="map-necropolis"></a>
@@ -274,7 +274,7 @@ Sprawling graveyard city for free-for-all deathmatch
 - Id: `necropolis`
 - Mode: free-for-all
 - Arena: 96 × 96 m
-- Walls: 31 low, 40 cover, 12 temple
+- Walls: 37 low, 64 cover, 12 temple, 4 walkway, 4 ramp
 - Hazards: lava, lava, lava
 
 ### Ashpit <a id="map-ashpit"></a>
@@ -284,7 +284,7 @@ Free-for-all ring around a lava pit, bridges and pillars
 - Id: `ashpit`
 - Mode: free-for-all
 - Arena: 64 × 64 m
-- Walls: 7 low, 12 cover, 2 temple
+- Walls: 2 walkway, 4 ramp, 42 cover, 2 temple, 4 low
 - Hazards: lava
 
 ### Practice Range <a id="map-range"></a>
@@ -314,106 +314,106 @@ XP: 5 per kill, 40 for finishing a match, 60 for a win. The top level is 30.
 
 | Level | XP needed | Unlocks |
 | --- | --- | --- |
-| 1 | 0 | Visor helm, Hood, Bare head, None, Pauldrons, None, Jetpack, Alloy, Brushed steel, Burst, Classic AK |
-| 2 | 60 | Redline |
-| 3 | 240 | Cape, Embers |
-| 4 | 540 | Horned, Carbon weave, Jungle Camo |
-| 5 | 960 | Spikes |
-| 6 | 1500 | Frost shatter, Wasteland |
-| 7 | 2160 | Cables, Hex plating |
-| 8 | 2940 | Crest, Frostbite |
-| 9 | 3840 | Mantle, Lightning |
-| 10 | 4860 | Camo |
-| 11 | 6000 | Fins, Neon Grid |
-| 12 | 7260 | Faceplate, Confetti |
-| 14 | 10140 | Molten, Inferno |
-| 15 | 11760 | Orbs |
-| 16 | 13500 | Halo, Ghost rise |
-| 17 | 15360 | Toxic |
-| 18 | 17340 | Crown |
-| 20 | 21660 | Gilded, Gold coins, Gilded |
-| 22 | 26460 | Skull mask |
-| 24 | 31740 | Crystals, Void Prism |
-| 25 | 34560 | Void collapse |
-| 26 | 37500 | Void |
-| 27 | 40560 | Wings |
+| 1 | 0 | Standard issue, Tactical beanie, None, Armour plates, None, Assault pack, Standard, Woodland camo, Muzzle burst, Factory Issue |
+| 2 | 60 | Dune Camo |
+| 3 | 240 | Sling bag, Sparks |
+| 4 | 540 | Boonie hat, Desert camo, Candy Apple |
+| 5 | 960 | Radio + mic |
+| 6 | 1500 | Glass shatter, Aqua Spirit |
+| 7 | 2160 | Radio pack, Urban grey |
+| 8 | 2940 | Night-vision goggles, Ember Burner |
+| 9 | 3840 | Rank tabs, Flashbang pop |
+| 10 | 4860 | Night black |
+| 11 | 6000 | Bedroll + canteen, Sunset Fade |
+| 12 | 7260 | Gas mask, Confetti |
+| 14 | 10140 | Arctic white, Neon Noir |
+| 15 | 11760 | Ballistic faceguard, Tac light |
+| 16 | 13500 | Medic bag, Ghost rise |
+| 17 | 15360 | Gamma Burst |
+| 18 | 17340 | Cap + shades |
+| 20 | 21660 | Gold trim, Gold coins, Night Galaxy |
+| 22 | 26460 | Beret |
+| 24 | 31740 | Flag + patch rig, Dragon Ink |
+| 25 | 34560 | Smoke implosion |
+| 26 | 37500 | Digital camo |
+| 27 | 40560 | Rifle case |
 
 ### Helm options
 
 | Option | Level |
 | --- | --- |
-| Visor helm | 1 |
-| Hood | 1 |
-| Horned | 4 |
-| Crest | 8 |
-| Faceplate | 12 |
-| Bare head | 1 |
-| Crown | 18 |
-| Skull mask | 22 |
+| Standard issue | 1 |
+| Tactical beanie | 1 |
+| Boonie hat | 4 |
+| Night-vision goggles | 8 |
+| Gas mask | 12 |
+| Ballistic faceguard | 15 |
+| Cap + shades | 18 |
+| Beret | 22 |
 
 ### Shoulder options
 
 | Option | Level |
 | --- | --- |
 | None | 1 |
-| Pauldrons | 1 |
-| Spikes | 5 |
-| Mantle | 9 |
-| Orbs | 15 |
-| Crystals | 24 |
+| Armour plates | 1 |
+| Radio + mic | 5 |
+| Rank tabs | 9 |
+| Tac light | 15 |
+| Flag + patch rig | 24 |
 
 ### Back options
 
 | Option | Level |
 | --- | --- |
 | None | 1 |
-| Jetpack | 1 |
-| Cape | 3 |
-| Cables | 7 |
-| Fins | 11 |
-| Halo | 16 |
-| Wings | 27 |
+| Assault pack | 1 |
+| Sling bag | 3 |
+| Radio pack | 7 |
+| Bedroll + canteen | 11 |
+| Medic bag | 16 |
+| Rifle case | 27 |
 
 ### Mat options
 
 | Option | Level |
 | --- | --- |
-| Alloy | 1 |
-| Brushed steel | 1 |
-| Carbon weave | 4 |
-| Hex plating | 7 |
-| Camo | 10 |
-| Molten | 14 |
-| Gilded | 20 |
-| Void | 26 |
+| Standard | 1 |
+| Woodland camo | 1 |
+| Desert camo | 4 |
+| Urban grey | 7 |
+| Night black | 10 |
+| Arctic white | 14 |
+| Gold trim | 20 |
+| Digital camo | 26 |
 
 ### Gun options
 
 | Option | Level |
 | --- | --- |
-| Classic AK | 1 |
-| Redline | 2 |
-| Jungle Camo | 4 |
-| Wasteland | 6 |
-| Frostbite | 8 |
-| Neon Grid | 11 |
-| Inferno | 14 |
-| Toxic | 17 |
-| Gilded | 20 |
-| Void Prism | 24 |
+| Factory Issue | 1 |
+| Dune Camo | 2 |
+| Candy Apple | 4 |
+| Aqua Spirit | 6 |
+| Ember Burner | 8 |
+| Sunset Fade | 11 |
+| Neon Noir | 14 |
+| Gamma Burst | 17 |
+| Night Galaxy | 20 |
+| Dragon Ink | 24 |
 
 ### Fx options
 
 | Option | Level |
 | --- | --- |
-| Burst | 1 |
-| Embers | 3 |
-| Frost shatter | 6 |
-| Lightning | 9 |
+| Muzzle burst | 1 |
+| Sparks | 3 |
+| Glass shatter | 6 |
+| Flashbang pop | 9 |
 | Confetti | 12 |
 | Ghost rise | 16 |
 | Gold coins | 20 |
-| Void collapse | 25 |
+| Smoke implosion | 25 |
 
 ## Daily challenges
 

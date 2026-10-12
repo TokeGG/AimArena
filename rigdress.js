@@ -44,7 +44,7 @@ function measure(kn, key) {
 
 // how each uniform finish treats the body's own material: pattern overlay amount (camo), plain darkening, or gold highlights
 const FINISH = {
-  0: { tint: 0.2 }, 1: { pat: 0.92 }, 2: { pat: 0.92 }, 3: { pat: 0.9 }, 4: { dark: 0.38 }, 5: { pat: 0.92, rough: 0.95 }, 6: { gold: 0.6, metal: 0.45 }, 7: { pat: 0.92 },
+  0: { tint: 0.2 }, 1: { pat: 0.92 }, 2: { pat: 0.92 }, 3: { pat: 0.9 }, 4: { dark: 0.38 }, 5: { pat: 0.92, rough: 0.95 }, 6: { gold: 0.8, metal: 0.45 }, 7: { pat: 0.92 },
 };
 /** Tint / overlay one of the body's materials with the look's uniform finish. The pattern is multiplied by the body's own lightness, so folds, webbing and seams stay readable; skin tones are left alone. */
 function finish(mat, look) {
@@ -68,7 +68,7 @@ function finish(mat, look) {
         float lum = dot(b0, vec3(0.299, 0.587, 0.114));
         float skin = smoothstep(0.03, 0.12, b0.r - b0.b) * step(b0.g, b0.r) * step(0.2, lum);
         if (uAmt > 0.0) { vec3 pc = texture2D(uPat, vMapUv * 3.0).rgb; b0 = mix(b0, pc * (0.5 + 1.5 * lum), uAmt * (1.0 - skin)); }
-        if (uGold > 0.0) b0 += vec3(0.85, 0.65, 0.2) * smoothstep(0.18, 0.5, lum) * uGold * (1.0 - skin);
+        if (uGold > 0.0) b0 = mix(b0, b0 * vec3(2.6, 1.9, 0.6) + vec3(0.85, 0.62, 0.15) * (0.05 + 0.5 * smoothstep(0.03, 0.25, lum)), uGold * (1.0 - skin));
         diffuseColor.rgb = b0;
       }`);
   };
@@ -119,7 +119,8 @@ export function dressRigged(kn, look, teamColor, key) {
     hide('shoulders');
     const wl = bones.upperarm_l.getWorldPosition(new THREE.Vector3()), wr = bones.upperarm_r.getWorldPosition(new THREE.Vector3());
     const at = wl.clone().add(wr).multiplyScalar(0.5);
-    const sx = clamp(f.shoulderHalf / 0.235, 0.9, 1.4);
+    at.y -= 0.05; // the soldiers' shoulders sit lower and closer in than the stand-in's: bring the gear down onto the deltoids
+    const sx = clamp(f.shoulderHalf / 0.235, 0.9, 1.4) * 0.86;
     const m = place(new THREE.Vector3(0, 1.405, 0), at, sx * FIT, FIT, FIT);
     if (shoulderOnArm(look.shoulder)) { // plates, tabs and patches ride on the upper arms; each half goes to the arm on its side
       const neg = wl.x < wr.x ? bones.upperarm_l : bones.upperarm_r, pos = neg === bones.upperarm_l ? bones.upperarm_r : bones.upperarm_l;
