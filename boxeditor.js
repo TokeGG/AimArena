@@ -42,18 +42,39 @@ function measure(key) {
   return (restBoxes[key] = out);
 }
 
-export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
+export function makeBoxEditor({ stage, anim, onEdit, el, key = 'urban', ready = () => false }) {
   const raycaster = new THREE.Raycaster();
   const st = { on: true, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
   const panel = el('div', 'bxpanel'); const arrows = el('div', 'bxarrows'); const bar = el('div', 'dmapbar');
   const get = (bone, key) => { const v = anim.bones?.[bone]?.[key]; return v !== undefined ? v : BONE_FIELDS[key][4]; };
   const put = (bone, key, v, final) => {
+    setTimeout(readout, 0);
     const lim = st.limits ? jointLimit(bone, key) : null; if (lim) v = Math.min(lim[1], Math.max(lim[0], v));
     const f = BONE_FIELDS[key]; v = Math.min(f[2], Math.max(f[1], v));
     ((anim.bones ||= {})[bone] ||= {})[key] = Math.round(v * 1000) / 1000; onEdit(final);
   };
   const hget = (k) => anim.hold?.[k] ?? HOLD_FIELDS[k][4];
-  const hput = (k, v, final) => { const f = HOLD_FIELDS[k]; (anim.hold ||= {})[k] = Math.round(Math.min(f[2], Math.max(f[1], v)) * 100) / 100; onEdit(final); };
+  const hput = (k, v, final) => { setTimeout(readout, 0); const f = HOLD_FIELDS[k]; (anim.hold ||= {})[k] = Math.round(Math.min(f[2], Math.max(f[1], v)) * 100) / 100; onEdit(final); };
+  /** Moves the gun hold: both hands (rx rz re lx lz le) while a skill is ready, the right hand alone (r1x r1z r1e) otherwise. */
+  const holdNudge = (dir, d) => {
+    if (ready()) {
+      if (dir === 'up') { hput('rx', hget('rx') + d); hput('lx', hget('lx') + d); } else if (dir === 'down') { hput('rx', hget('rx') - d); hput('lx', hget('lx') - d); }
+      else if (dir === 'right') { hput('rz', hget('rz') + d); hput('lz', hget('lz') - d); } else if (dir === 'left') { hput('rz', hget('rz') - d); hput('lz', hget('lz') + d); }
+      else if (dir === 'in') { hput('re', hget('re') + d); hput('le', hget('le') + d); } else if (dir === 'out') { hput('re', hget('re') - d); hput('le', hget('le') - d); }
+    } else if (dir === 'up') hput('r1x', hget('r1x') + d); else if (dir === 'down') hput('r1x', hget('r1x') - d);
+    else if (dir === 'right') hput('r1z', hget('r1z') + d); else if (dir === 'left') hput('r1z', hget('r1z') - d);
+    else if (dir === 'in') hput('r1e', hget('r1e') + d); else if (dir === 'out') hput('r1e', hget('r1e') - d);
+  };
+  const deg = (v) => Math.round(v * 10) / 10;
+  const rd = el('small', 'dim bxread');
+  /** A line with the picked part's numbers and their human limits. */
+  const readout = () => {
+    const sel = st.sel; if (!sel) { rd.textContent = ''; return; }
+    if (sel === 'weapon') { const ks = ready() ? ['rx', 'rz', 're', 'lx', 'lz', 'le'] : ['r1x', 'r1z', 'r1e']; rd.textContent = (ready() ? 'Two hands: ' : 'One hand: ') + ks.map((k) => `${k} ${hget(k).toFixed(2)}`).join('  '); return; }
+    const parts = [];
+    for (const [k, n] of [['rx', 'bend'], ['ry', 'turn'], ['rz', 'tilt'], ['tw', 'twist']]) { const l = st.limits ? jointLimit(sel, k) : null; parts.push(`${n} ${deg(get(sel, k))}°${l ? ` [${l[0]}..${l[1]}]` : ''}`); }
+    rd.textContent = parts.join('  ·  ');
+  };
   const sgn = () => (Math.cos(stage.controls.getAzimuthalAngle()) >= 0 ? 1 : -1);
 
   // ------------------------------------------------ the boxes on the model
@@ -149,12 +170,7 @@ export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
     const sel = st.sel; if (!sel) return;
     if (st.mode === 'twist' && (dir === 'left' || dir === 'up')) dir = 'rollL'; else if (st.mode === 'twist' && (dir === 'right' || dir === 'down')) dir = 'rollR';
     if (sel === 'weapon') { // both arms on the gun: up / down raises, left / right brings the hands together, in / out bends the elbows
-      runHold((k) => {
-        const d = 0.02 * k;
-        if (dir === 'up') { hput('rx', hget('rx') + d); hput('lx', hget('lx') + d); } else if (dir === 'down') { hput('rx', hget('rx') - d); hput('lx', hget('lx') - d); }
-        else if (dir === 'right') { hput('rz', hget('rz') + d); hput('lz', hget('lz') - d); } else if (dir === 'left') { hput('rz', hget('rz') - d); hput('lz', hget('lz') + d); }
-        else if (dir === 'in') { hput('re', hget('re') + d); hput('le', hget('le') + d); } else if (dir === 'out') { hput('re', hget('re') - d); hput('le', hget('le') - d); }
-      }, () => onEdit(true));
+      runHold((k) => holdNudge(dir, 0.02 * k), () => onEdit(true));
       return;
     }
     const v = {}; for (const k of Object.keys(BONE_FIELDS)) v[k] = get(sel, k); const s = sgn();
@@ -179,7 +195,7 @@ export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
 
   // ------------------------------------------------ the toolbar
   function paint() {
-    bar.replaceChildren(); arrows.replaceChildren(); panel.replaceChildren(bar, arrows);
+    bar.replaceChildren(); arrows.replaceChildren(); panel.replaceChildren(bar, arrows, rd); readout();
     const on = el('button', st.on ? 'on' : '', '▢ Boxes'); on.title = 'Shows a box round each part. Click a box to pick it, then move it with the arrows.'; on.onclick = () => { st.on = !st.on; if (!st.on) st.sel = null; attach(st.kn); paint(); }; bar.appendChild(on);
     const pick = el('select'); pick.title = 'The part to move: pick it here or click its box on the model.'; pick.appendChild(new Option('Pick a part…', ''));
     pick.appendChild(new Option('Gun hold (both arms)', 'weapon'));
@@ -190,11 +206,11 @@ export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
     }
     const lim = el('label', 'dchk'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = st.limits; cb.onchange = () => { st.limits = cb.checked; };
     lim.title = 'On: a part stops where a human joint does (the elbow bends one way, a knee does not fold forwards). Off: no stops.'; lim.append(cb, ' Human limits'); bar.appendChild(lim);
-    const reset = el('button', 'dsmall', '↺ Reset part'); reset.onclick = () => { if (st.sel === 'weapon') delete anim.hold; else if (st.sel && anim.bones) delete anim.bones[st.sel]; onEdit(true); }; bar.appendChild(reset);
+    const reset = el('button', 'dsmall', '↺ Reset part'); reset.onclick = () => { if (st.sel === 'weapon') { if (anim.hold) for (const k of Object.keys(anim.hold)) if (ready() ? !k.startsWith('r1') : k.startsWith('r1')) delete anim.hold[k]; } else if (st.sel && anim.bones) delete anim.bones[st.sel]; onEdit(true); }; bar.appendChild(reset);
     if (!st.sel) { arrows.appendChild(el('small', 'dim', 'Click the box round a part on the model (or a white joint dot), or pick one above. Then hold an arrow to move it, or drag its box. Pull a corner to resize.')); return; }
-    arrows.appendChild(el('b', 'bxlab', st.sel === 'weapon' ? 'Gun hold' : BONE_LABEL[st.sel] || st.sel));
+    arrows.appendChild(el('b', 'bxlab', st.sel === 'weapon' ? (ready() ? 'Gun hold (two hands)' : 'Gun hold (one hand)') : BONE_LABEL[st.sel] || st.sel));
     const slide = st.mode === 'slide', twist = st.mode === 'twist', w = st.sel === 'weapon';
-    const verb = w ? ['Hands together', 'Hands apart', 'Raise', 'Lower'] : slide ? ['Slide right', 'Slide left', 'Up', 'Down'] : twist ? ['Roll', 'Roll back'] : ['Turn right', 'Turn left', 'Tilt up', 'Tilt down'];
+    const verb = w ? [ready() ? 'Hands together' : 'Arm in', ready() ? 'Hands apart' : 'Arm out', 'Raise', 'Lower'] : slide ? ['Slide right', 'Slide left', 'Up', 'Down'] : twist ? ['Roll', 'Roll back'] : ['Turn right', 'Turn left', 'Tilt up', 'Tilt down'];
     arrows.append(holdBtn('◀', verb[1] + ' (hold)', 'left'), holdBtn('▶', verb[0] + ' (hold)', 'right'));
     if (!twist || w) arrows.append(holdBtn('▲', verb[2] + ' (hold)', 'up'), holdBtn('▼', verb[3] + ' (hold)', 'down'));
     if (slide || w) arrows.append(holdBtn('⤒ In', w ? 'Bend the elbows more (hold)' : 'Push it in (hold)', 'in'), holdBtn('⤓ Out', w ? 'Straighten the elbows (hold)' : 'Pull it out (hold)', 'out'));
@@ -210,7 +226,7 @@ export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
     accum = { x: accum.x + dx, y: accum.y + dy }; const s = sgn();
     if (part.mode === 'size') {
       const ratio = part.c ? Math.max(0.2, Math.min(5, Math.hypot(e.clientX - part.c.x, e.clientY - part.c.y) / part.d0)) : 1; put(part.bone, 'size', part.start.size * ratio);
-    } else if (part.mode === 'weapon') { hput('rx', part.start.rx + accum.y * 0.01); hput('lx', part.start.lx + accum.y * 0.01); hput('rz', part.start.rz + accum.x * 0.01 * s); hput('lz', part.start.lz - accum.x * 0.01 * s); }
+    } else if (part.mode === 'weapon') { /* unused */ }
     else if (e.shiftKey) put(part.bone, 'rz', part.start.rz + accum.x * 0.6 * s);
     else if (st.mode === 'slide') { const k = (2 * Math.tan((18 * Math.PI) / 180) * stage.camera.position.length()) / Math.max(1, stage.canvas.clientHeight) * 0.6; put(part.bone, 'px', part.start.px + accum.x * k * s); put(part.bone, 'py', part.start.py - accum.y * k); }
     else { put(part.bone, 'ry', part.start.ry + accum.x * 0.6 * s); put(part.bone, 'rx', part.start.rx - accum.y * 0.6); }
@@ -231,5 +247,5 @@ export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
   }, true);
 
   paint();
-  return { panel, attach, update, select, dispose() { stopHold(); clear(); } };
+  return { panel, attach, update, select, refresh: paint, dispose() { stopHold(); clear(); } };
 }

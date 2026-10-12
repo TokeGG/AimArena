@@ -1,0 +1,64 @@
+{
+ "_doc": "Terrorist (skinned source): its own skeleton is mapped onto Aim's standard bones.",
+ "src": "/root/.claude/uploads/e2bd5bd3-5960-56ce-957b-1fc3d247ea6c/4bef134a-terrorist.glb",
+ "height": 1.85,
+ "relaxArms": 70,
+ "textureSize": 1024,
+ "headY": 0.84,
+ "boneMap": {
+  "^L_leg": "thigh_l",
+  "^L_knee": "shin_l",
+  "^L_(ankle|foot|toes)": "foot_l",
+  "^R_leg": "thigh_r",
+  "^R_knee": "shin_r",
+  "^R_(ankle|foot|toes)": "foot_r",
+  "^hip": "hips",
+  "^spine": "spine",
+  "^chest": "chest",
+  "^L_shoulder": "shoulder_l",
+  "^R_shoulder": "shoulder_r",
+  "^L_arm": "upperarm_l",
+  "^R_arm": "upperarm_r",
+  "^L_elbow": "forearm_l",
+  "^R_elbow": "forearm_r",
+  "^L_(wrist|thumb|point|middle|ring|pink)": "hand_l",
+  "^R_(wrist|thumb|point|middle|ring|pink)": "hand_r",
+  "^neck": "neck",
+  "^(head|L_eye|R_eye|top)": "head",
+  "^_root": "root"
+ },
+ "runtime": {
+  "headCenter": [
+   0,
+   0.905,
+   0.005
+  ],
+  "headR": 0.062,
+  "shoulderJoint": [
+   0.17,
+   0.775,
+   0
+  ],
+  "chestBackZ": 0.085,
+  "torsoW": 0.26,
+  "deadY": 0.133
+ },
+ "attach": {
+  "attach_hand_l": {
+   "bone": "hand_l",
+   "off": [
+    0,
+    -0.03,
+    0.015
+   ]
+  },
+  "attach_hand_r": {
+   "bone": "hand_r",
+   "off": [
+    0,
+    -0.03,
+    0.015
+   ]
+  }
+ }
+}

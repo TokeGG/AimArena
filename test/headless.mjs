@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import { Room } from '../game.js';
-import { stepPlayer, DT, ARENA, WALLS, useMap } from '../sim.js';
+import { stepPlayer, DT, ARENA, WALLS, useMap, wallTop, PLAYER_H, STEP_UP } from '../sim.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -36,9 +36,11 @@ for (const [mode, mapId] of [[2, 'olympus'], [3, 'olympus'], [2, 'foundry'], [3,
       }
       assert.ok(Math.abs(p.x) <= ARENA && Math.abs(p.z) <= ARENA, 'player left the arena');
       for (const w of WALLS) {
-        if (p.y < w.h - 0.05) {
+        // ramps are solid below their slope, walkways only between their underside and top
+        const top = w.ramp ? wallTop(w, p.x, p.z) - (STEP_UP - 0.05) : w.h; // a ramp can be stepped onto from STEP_UP below
+        if (p.y < top - 0.05 && !(w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05)) {
           const inside = p.x > w.minX + 0.05 && p.x < w.maxX - 0.05 && p.z > w.minZ + 0.05 && p.z < w.maxZ - 0.05;
-          assert.ok(!inside, 'player inside a wall');
+          assert.ok(!inside, `player inside a wall ${JSON.stringify([p.x, p.y, p.z, w])}`);
         }
       }
     }
@@ -80,13 +82,13 @@ try {
   const msgs = [];
   ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  ws.send(JSON.stringify({ t: 'join', name: 'Tester', mode: 3, loadout: ['bind', 'firepool', 'barbed'], look: { model: 'phantom', helm: 1, shoulder: 0, back: 2, mat: 1, c1: '#ff0000', c2: '#00ff00', glow: '#0000ff' } }));
+  ws.send(JSON.stringify({ t: 'join', name: 'Tester', mode: 3, loadout: ['bind', 'firepool', 'barbed'], look: { model: 'urban', helm: 1, shoulder: 0, back: 2, mat: 1, c1: '#ff0000', c2: '#00ff00', glow: '#0000ff' } }));
   ws.send(JSON.stringify({ t: 'ping', ts: 42 }));
   await new Promise((r) => setTimeout(r, 300));
   const welcome = msgs.find((m) => m.t === 'welcome');
   assert.ok(welcome, 'no welcome');
   assert.deepEqual(welcome.loadout, ['bind', 'firepool', 'barbed']);
-  assert.equal(welcome.model, 'phantom');
+  assert.equal(welcome.model, 'urban');
   assert.ok(msgs.find((m) => m.t === 'pong' && m.ts === 42), 'no pong');
 
   // wait for the countdown to finish, then send movement inputs
@@ -111,9 +113,9 @@ try {
   assert.ok(moved > 2, `player barely moved (${moved.toFixed(2)}m)`);
   assert.equal(end.p.length, 6, 'expected 3v3 = 6 players');
   const meP = end.p.find((p) => !p.b);
-  assert.equal(meP.md, 'phantom');
+  assert.equal(meP.md, 'urban');
   assert.equal(meP.mh, 150, 'every character has the same health');
-  assert.equal(meP.lk, '1,0,1,1,ff0000,00ff00,0000ff,0,0', 'look not carried to the snapshot (back 2 needs level 3 so guests get the default: 1)');
+  assert.equal(meP.lk, '1,0,0,1,ff0000,00ff00,0000ff,0,0', 'look not carried to the snapshot (back 2 needs level 3 so guests get the default: 0)');
   assert.ok(end.p.filter((p) => p.b).every((p) => typeof p.lk === 'string' && p.lk.split(',').length === 9), 'bots need looks too');
   assert.deepEqual(welcome.look.c1, '#ff0000');
   assert.ok(Array.isArray(end.zn), 'snapshot missing zones');
@@ -145,7 +147,7 @@ try {
     const got = [];
     w3.onmessage = (e) => got.push(JSON.parse(e.data));
     await new Promise((r, j) => { w3.onopen = r; w3.onerror = j; });
-    w3.send(JSON.stringify({ t: 'join', name: 'FfaTester', mode: 'ffa', map: 'olympus', queue: 'ranked', team: 1, loadout: ['pushback', 'bind', 'dash'], model: 'phantom' }));
+    w3.send(JSON.stringify({ t: 'join', name: 'FfaTester', mode: 'ffa', map: 'olympus', queue: 'ranked', team: 1, loadout: ['pushback', 'bind', 'dash'], model: 'urban' }));
     await new Promise((r) => setTimeout(r, 500));
     const w = got.find((m) => m.t === 'welcome');
     assert.ok(w, 'no welcome for ffa');

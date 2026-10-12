@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.25.0",
+  "date": "2026-10-13",
+  "at": "2026-10-13T12:00:00Z",
+  "title": "Enforcers vs Attackers, the Glock, new maps and gear",
+  "changes": [
+   "New soldiers: pick an Enforcer (Urban or Tactical) or an Attacker (Raider or Shadow). In team matches the first team plays the Enforcers and the second the Attackers.",
+   "Everyone now carries a Glock 17. You hold it one-handed, and when one of your skills is ready the other hand comes up on the grip, so everyone can see it. Your own view shows the same hands.",
+   "New pistol finishes: Factory Issue, Dune Camo, Candy Apple, Aqua Spirit, Ember Burner, Sunset Fade, Neon Noir, Gamma Burst, Night Galaxy and Dragon Ink.",
+   "Headgear, shoulders, back pieces, uniform finishes and kill effects were redone to suit the soldiers.",
+   "Skill icons use the same art as MMO Arena.",
+   "Maps were reworked for first-person play: shorter sightlines, more cover and flanking routes, and more height."
+  ]
+ },
+ {
   "version": "0.24.5",
   "date": "2026-10-12",
   "at": "2026-10-12T19:00:00Z",

@@ -5,18 +5,28 @@
 // FFA maps list ffaSpawns {x,z}. Yaw 0 faces -z (look dir = (-sin yaw, -cos yaw)).
 const SHIELD_H = 3.5;
 
-const box = (cx, cz, w, d, h, kind) => ({
-  minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, h, kind,
+const box = (cx, cz, w, d, h, kind, opt) => ({
+  minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, h, kind, ...opt,
 });
 
-// centre: self-symmetric pieces [x,z,w,d,h,kind] at (0,0) only; half: pairs [x,z,w,d,h,kind?] (twin is added)
+// Raised pieces (same wall format the dev panel's editor writes): a deck is a walkway (players walk under it and stand on it),
+// a ramp slopes from the ground up to the deck height. The twin of a ramp rises the other way.
+const DECK_Y0 = 2.2, DECK_H = 2.5; // ramps need >= 5.5 m of run (bots climb at most 0.5 m per metre)
+const deck = (x, z, w, d) => [x, z, w, d, DECK_H, 'walkway', { y0: DECK_Y0 }];
+// a ramp's top is one step (0.45) above the deck so a player walking up it is already above the deck edge when he reaches it.
+// Keep a ramp's high edge flush with the deck edge on a whole-metre line (bots navigate on a 1 m grid).
+const RAMP_H = DECK_H + 0.45;
+const ramp = (x, z, w, d, dir) => [x, z, w, d, RAMP_H, 'ramp', { ramp: dir, y0: 0 }];
+const FLIP = { px: 'nx', nx: 'px', pz: 'nz', nz: 'pz' };
+
+// centre: self-symmetric pieces [x,z,w,d,h,kind] at (0,0) only; half: pairs [x,z,w,d,h,kind?,opt?] (twin is added)
 function build(centre, half) {
   const walls = [];
-  for (const [x, z, w, d, h, kind] of centre) walls.push(box(x, z, w, d, h, kind || (h < 2 ? 'low' : 'cover')));
-  for (const [x, z, w, d, h, kind] of half) {
+  for (const [x, z, w, d, h, kind, opt] of centre) walls.push(box(x, z, w, d, h, kind || (h < 2 ? 'low' : 'cover'), opt));
+  for (const [x, z, w, d, h, kind, opt] of half) {
     const k = kind || (h < 2 ? 'low' : 'cover');
-    walls.push(box(x, z, w, d, h, k));
-    walls.push(box(-x, -z, w, d, h, k));
+    walls.push(box(x, z, w, d, h, k, opt));
+    walls.push(box(-x, -z, w, d, h, k, opt && opt.ramp ? { ...opt, ramp: FLIP[opt.ramp] } : opt));
   }
   return walls;
 }
@@ -47,15 +57,27 @@ const olympus = {
     [0, -19.5, 20, 1.2, SHIELD_H, 'shield'],
     [-10.6, -26.75, 1.2, 6.5, SHIELD_H, 'shield'],
     [10.6, -26.75, 1.2, 6.5, SHIELD_H, 'shield'],
-    [-20, -12, 6, 1.5, 3],
-    [20, -8, 1.5, 6, 3],
+    // first cover outside each gate
     [-8, -11, 4, 1.2, 1.0],
-    [9, -14, 3, 3, 3],
-    [-14, -5, 2.5, 2.5, 3],
-    [6, -6, 1.2, 5, 3],
     [0, -12, 6, 1.2, 1.0],
+    [9, -15, 3, 3, 3],
+    // west lane: walls staggered every ~12 m so no lane is a shooting gallery
+    [-20, -12, 6, 1.5, 3],
     [-26, -4, 4, 1.5, 3],
+    // east lane
+    [20, -8, 1.5, 6, 3],
     [26, -15, 4, 1.5, 3],
+    // contested middle: tall wall and low barricades either side of the temple
+    [6, -6, 1.2, 5, 3],
+    [-12, 10, 4, 1.2, 1.0],
+    [-10, 4, 1.5, 1.5, 3],
+    // rim cover so the outer lanes are not long gallery lines
+    [-26, 22, 4, 1.5, 3],
+    [18, -26, 1.5, 5, 3],
+    [-27, 12, 1.5, 6, 3],
+    // raised overlooks beside the temple, one per flank (a ramp up, shooters stand on top, others walk underneath)
+    deck(16, 4, 8, 6),
+    ramp(15.5, -2.25, 3, 6.5, 'pz'),
   ]),
   hazards: [],
   theme: {
@@ -87,25 +109,23 @@ const foundry = {
     { x: -17.5, z: -13, yaw: -3 * Math.PI / 4 },
   ],
   walls: build([
-    // narrow 1.0 bridge straight across the pit
-    [0, 0, 17, 1.2, 1.0, 'low'],
+    // two catwalks cross over the lava (a plus): walk the deck above the pit, or run the rim below it
+    deck(0, 0, 18, 3),
+    deck(0, 0, 3, 18),
   ], [
     // corner pocket: shield wall closing the corner on the centre side (open to the east)
     [-13, -10, 14, 1.2, SHIELD_H, 'shield'],
-    // two more bridges across the pit (twin is the other one)
-    [4.5, 0, 1.2, 17, 1.0, 'low'],
-    // stepping stones hugging the bridges
-    [5.1, -4.5, 2, 2, 1.0, 'low'],
-    [-2.9, -4.5, 2, 2, 1.0, 'low'],
-    // free stepping stones further out in the lava
-    [-5.5, 3.5, 2, 2, 1.0, 'low'],
-    // tall pillars around the rim
-    [0, -16.5, 1.6, 1.6, 3],
-    [-16.5, 0, 1.6, 1.6, 3],
-    [10, -14, 1.6, 1.6, 3],
-    [14, -6, 1.6, 1.6, 3],
+    // catwalk ramps (the twin climbs the opposite end)
+    ramp(12.25, 0, 6.5, 3, 'nx'),
+    ramp(0, 12.25, 3, 6.5, 'nz'),
+    // tall pillars around the rim and in the off-diagonal corners
+    [0, -18.5, 1.6, 1.6, 3],
+    [-19, 0, 1.6, 1.6, 3],
+    [10, -15, 1.6, 1.6, 3],
+    [15, -10, 1.6, 1.6, 3],
     // low cover along the pit edge
     [-8, -15, 3, 1.2, 1.0],
+    [15, 5.5, 1.2, 3, 1.0],
   ]),
   hazards: mirrorHaz([[0, 0, 7.5]]),
   theme: {
@@ -139,21 +159,52 @@ const frostpeak = {
   walls: build([
     [0, 0, 6, 6, 3],
   ], [
-    // shield screen in front of each base
+    // shield screen in front of each base, flanked by two walls so the base opens north and south only
     [-34, 0, 1.2, 12, SHIELD_H, 'shield'],
+    [-37, -9, 6, 1.2, 3],
+    [-37, 9, 6, 1.2, 3],
     // big rock formations
     [-20, -18, 9, 5, 3],
     [-10, 16, 6, 7, 3],
     [-28, 24, 6, 6, 3],
     [16, -32, 8, 5, 3],
     // long low ridge lines
-    [-10, -9, 22, 1.6, 1.0],
+    [-11, -9, 20, 1.6, 1.0],
     [8, 28, 24, 1.6, 1.0],
-    [-14, -30, 1.6, 14, 1.0],
+    [-14, -26, 1.6, 8, 1.0],
     // isolated sniper pillars
     [-14, 6, 1.6, 1.6, 3],
     [-4, -20, 1.6, 1.6, 3],
     [22, -16, 1.6, 1.6, 3],
+    // cuts across the long east-west lanes
+    [-24, 4, 1.6, 6, 3],
+    [-26, -5, 1.6, 5, 3],
+    [-7, -3, 1.6, 1.6, 3],
+    [-22, -36, 6, 1.6, 3],
+    // scattered rocks and ice blocks so no lane stays open end to end
+    [-30, -28, 4, 4, 3],
+    [-33, 36, 6, 1.6, 3],
+    [-30, 14, 1.6, 6, 3],
+    [-18, 30, 5, 1.6, 3],
+    [-17, 18, 1.6, 1.6, 3],
+    [-2, 24, 4, 1.2, 1.0],
+    [-3.5, 12, 1.6, 6, 3],
+    [-38, -20, 1.6, 6, 3],
+    [8, -40, 6, 1.6, 3],
+    [24, -12, 1.6, 1.6, 3],
+    [12, -20, 6, 1.6, 1.0],
+    [-9.5, -23, 1.6, 1.6, 3],
+    [28, -26, 1.6, 6, 3],
+    [-26, 34, 1.6, 1.6, 3],
+    [-32, -40, 1.6, 1.6, 3],
+    [24, -40, 1.6, 1.6, 3],
+    [-40, 22, 1.6, 6, 3],
+    [-1, -30, 1.6, 6, 3],
+    [14, 24, 1.6, 6, 3],
+    [34, -12, 1.6, 6, 3],
+    // sniper decks on the north and south edges (a ramp up, open ground below)
+    deck(-4, -36, 10, 6),
+    ramp(-12.25, -36, 6.5, 3, 'px'),
   ]),
   hazards: [],
   theme: {
@@ -200,9 +251,14 @@ const colosseum = {
     [6, 0, 1.2, 6, 1.0],
     [-4.5, -6, 5, 1.2, 1.0],
     [4.5, -6, 5, 1.2, 1.0],
+    // spectator galleries on the east and west edges (ramp up from the gate side, shoot down into the sand)
+    deck(-22.5, 0, 9, 8),
+    ramp(-22.5, -7.25, 3, 6.5, 'pz'),
     // outer flank cover
-    [-18, -6, 1.5, 6, 3],
-    [-17, 8, 4, 1.5, 3],
+    [-15, -5, 1.5, 4, 3],
+    [-14, 13, 4, 1.2, 1.0],
+    [-6, 13, 1.5, 4, 3],
+    [-17, -13, 1.5, 4, 3],
   ]),
   hazards: [],
   theme: {
@@ -243,9 +299,15 @@ const agora = {
     [0, 6, 5, 1.2, 3],
     [-6.5, -6.5, 3, 3, 1.0],
     [6.5, -6.5, 3, 3, 1.0],
-    [-12, 0, 1.6, 1.6, 3],
+    [-11, 0, 1.6, 1.6, 3],
     [12, 8, 1.6, 1.6, 3],
     [-12, 8, 1.6, 1.6, 3],
+    // cover outside the gates and along the lanes
+    [-1.5, -10.3, 4, 1.2, 1.0],
+    [13, -9, 1.2, 4, 3],
+    // market balconies on the east and west edges
+    deck(-19.5, 1, 9, 8),
+    ramp(-19.5, 8.25, 3, 6.5, 'nz'),
   ]),
   hazards: [],
   theme: {
@@ -279,6 +341,8 @@ const dunes = {
     [0, 0, 5, 5, 3],
   ], [
     [-29, 0, 1.2, 12, SHIELD_H, 'shield'],
+    [-33, -9.5, 6, 1.2, 3],
+    [-33, 9.5, 6, 1.2, 3],
     [-20, 12, 1.2, 8, 3],
     [-12, -10, 6, 1.2, 1.0],
     [-8, 18, 5, 5, 3],
@@ -290,6 +354,30 @@ const dunes = {
     [2, 30, 1.6, 1.6, 3],
     [-8, -26, 12, 1.2, 1.0],
     [16, -24, 1.6, 1.6, 3],
+    // breaks across the long middle lane
+    [-17, -1, 1.6, 6, 3],
+    [6, 4, 1.6, 6, 3],
+    [-1, -13, 5, 1.2, 1.0],
+    // broken walls and standing stones across the dune sea
+    [-25, -30, 5, 5, 3],
+    [-30, 24, 4, 1.6, 3],
+    [-25, 6, 1.6, 1.6, 3],
+    [-10, 8, 1.6, 6, 3],
+    [-16, -18, 1.6, 6, 3],
+    [-3, 24, 5, 1.2, 1.0],
+    [10, -6, 1.6, 6, 3],
+    [-2, -20, 1.6, 1.6, 3],
+    [-4, 8, 1.6, 5, 3],
+    [-28, -14, 1.6, 1.6, 3],
+    [-34, -26, 1.6, 6, 3],
+    [-34, 30, 5, 1.6, 3],
+    [22, -12, 6, 1.2, 3],
+    [24, 2, 1.6, 6, 3],
+    [-22, 36, 6, 1.2, 3],
+    [12, 16, 1.6, 6, 3],
+    // ruined watch platforms on the dune crests
+    deck(6.5, -30, 11, 6),
+    ramp(15.25, -30, 6.5, 3, 'nx'),
   ]),
   hazards: [],
   theme: {
@@ -330,6 +418,12 @@ for (const x of [18, 26, 34, 42]) necroHalf.push([x, -35, 1.6, 1.6, 3]);
 necroHalf.push([28, -39.5, 22, 1.2, 1.0], [44, -26, 1.2, 8, 3], [16, -28, 1.2, 8, 3]);
 // open courtyard (north-east): planters, a dais with a shrine pillar
 necroHalf.push([22, -18, 3, 3, 1.0], [36, -18, 3, 3, 1.0], [29, -26, 6, 6, 1.0], [29, -26, 1.4, 1.4, 3], [30, -13, 6, 1.2, 3]);
+// boulevards between the districts: tall walls and low barricades every ~15 m, plus two watch decks (ramp up, open ground below)
+necroHalf.push([-9, -30, 1.6, 6, 3], [5, -26, 6, 1.2, 1.0], [-27, 6, 1.6, 6, 3], [-24, -6, 6, 1.2, 1.0], [-20, 2, 1.2, 5, 3]);
+necroHalf.push([-41.5, -14, 5, 1.2, 3], [-44, 12, 1.2, 5, 3], [12, -8, 1.2, 5, 3], [38, -8, 5, 1.2, 1.0], [22, -8, 1.6, 1.6, 3]);
+necroHalf.push(deck(-36, 4, 10, 8), ramp(-36, -3.25, 3, 6.5, 'pz'), deck(0, -36, 10, 6), ramp(8.25, -36, 6.5, 3, 'nx'));
+// a screen next to the spawns that could see the most of the map
+necroHalf.push([14, -20, 1.2, 6, 3], [-6, -44, 1.2, 4, 3], [-9, -14, 1.2, 5, 3], [-46, -20, 1.6, 6, 3], [-46, 36, 1.6, 6, 3]);
 const necropolis = {
   id: 'necropolis',
   name: 'Necropolis',
@@ -365,18 +459,39 @@ const ashpit = {
   ffa: true,
   ffaSpawns: ASH_SPAWNS,
   walls: build([
-    [0, 0, 14, 1.2, 1.0, 'low'],
+    // two catwalks cross over the lava; the rim below them is the ground route
+    deck(0, 0, 18, 3),
+    deck(0, 0, 3, 18),
   ], [
-    [0, 0, 1.2, 14, 1.0, 'low'],
-    [0, -12, 1.6, 1.6, 3],
-    [12, 0, 1.6, 1.6, 3],
+    ramp(12.25, 0, 6.5, 3, 'nx'),
+    ramp(0, 12.25, 3, 6.5, 'nz'),
+    // pillars round the pit
     [9, -9, 1.6, 1.6, 3],
     [-9, -9, 1.6, 1.6, 3],
+    // lane walls and cover
     [-20, -18, 6, 1.2, 3],
     [20, -4, 1.2, 6, 3],
     [-22, 2, 4, 4, 3.5, 'temple'],
     [8, -22, 5, 1.2, 1.0],
     [-4, -20, 1.2, 4, 1.0],
+    [-14, -10, 1.2, 5, 3],
+    [-18, 17, 1.6, 6, 3],
+    [-27, 16, 1.2, 5, 3],
+    [6.5, 13, 5, 1.2, 3],
+    [14, -24, 5, 1.2, 3],
+    // a screen beside every spawn so nobody starts in sight of a neighbour
+    [23.5, -27, 1.2, 4, 3],
+    [27, -23, 4, 1.2, 3],
+    [3.5, -27, 1.2, 4, 3],
+    [-3.5, -27, 1.2, 4, 3],
+    [-23.5, -27, 1.2, 4, 3],
+    [-27, -23, 4, 1.2, 3],
+    [27, -13, 4, 1.2, 3],
+    [23, -9, 1.2, 4, 3],
+    [-27, -13, 4, 1.2, 3],
+    [-23, -9, 1.2, 4, 3],
+    [12, -17.5, 4, 1.2, 3],
+    [-12, -17.5, 4, 1.2, 3],
   ]),
   hazards: mirrorHaz([[0, 0, 6]]),
   theme: { ...foundry.theme },

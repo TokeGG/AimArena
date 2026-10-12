@@ -71,7 +71,7 @@ Maps use generated textures (marble, forged metal, ice, brick, crypt stone) with
 
 Each skill costs 1 or 2 points. The default set (Dash, Heal, Shield) uses all 5.
 
-**How skills fire.** Most skills are shot-based. Instant: Dash, Shield, Heal, Pushback, Frost Nova, Blink. Buff your next rifle shot: Bind, Barbed Rounds, Overcharge. **Aimed** (marked "Press, then shoot" in the picker): Shockwave, Fire Pool, Grapple, Smoke, Decoy, Slow Trap, Mark, Gravity Well, Polymorph. Press the key (the card glows gold, crosshair turns gold, "ARMED: SHOOT TO CAST" shows), then click: that shot carries the skill, uses no ammo, does no rifle damage, and starts the cooldown. Press the key again to put it away, or press another aimed skill's key to swap. Decoy and Slow Trap land where the shot lands. The cooldown only starts when the shot fires. Dying, a new round or Polymorph clears the armed skill. In `sim.js` a skill is aimed when its entry has `aim: true`.
+**How skills fire.** Most skills are shot-based. Instant: Dash, Shield, Heal, Pushback, Frost Nova, Blink. Buff your next shot: Bind, Barbed Rounds, Overcharge. **Aimed** (marked "Press, then shoot" in the picker): Shockwave, Fire Pool, Grapple, Smoke, Decoy, Slow Trap, Mark, Gravity Well, Polymorph. Press the key (the card glows gold, crosshair turns gold, "ARMED: SHOOT TO CAST" shows), then click: that shot carries the skill, uses no ammo, does no rifle damage, and starts the cooldown. Press the key again to put it away, or press another aimed skill's key to swap. Decoy and Slow Trap land where the shot lands. The cooldown only starts when the shot fires. Dying, a new round or Polymorph clears the armed skill. In `sim.js` a skill is aimed when its entry has `aim: true`.
 
 | Spell | Cooldown | Effect |
 |---|---|---|
@@ -84,17 +84,17 @@ Each skill costs 1 or 2 points. The default set (Dash, Heal, Shield) uses all 5.
 | Grapple | 8s | Hook the wall you aim at (28m) and pull yourself to it. No cooldown if nothing is hooked |
 | Smoke | 14s | Smoke cloud where you aim, blocks sight for 7s |
 | Decoy | 16s | A fake copy of you runs forward for 6s; an enemy shot at it is wasted |
-| Bind | 11s | Your next rifle shot (6s to use it) roots the enemy it hits for 1.8s |
+| Bind | 11s | Your next shot (6s to use it) roots the enemy it hits for 1.8s |
 | Fire Pool | 14s | Ignite the ground where you aim (3m wide, 5s): burns enemies standing in it |
 | Frost Nova | 12s | 12 damage and 3s slow to enemies within 5m |
-| Barbed Rounds | 14s | 6s: rifle hits cause bleed (worse while the target moves) |
+| Barbed Rounds | 14s | 6s: pistol hits cause bleed (worse while the target moves) |
 | Slow Trap | 12s | Drop a mine where you stand (max 2, lasts 45s). First enemy to step on it is slowed 3s |
 | Mark | 14s | Tag the enemy you aim at: your team sees them through walls for 5s. No cooldown on a miss |
 | Gravity Well | 16s | Where you aim: pulls everything within 4.5m toward the centre for 2.5s, slowing enemies |
 | Polymorph | 18s | Aimed shot: turns the enemy into a sheep for 2s. They can move but cannot shoot or cast |
-| Overcharge | 14s | Your next rifle shot (6s to use it) does double damage |
+| Overcharge | 14s | Your next shot (6s to use it) does double damage |
 
-Rifle: 22 body / 45 headshot damage, 150 HP, 0.5s between shots. Sounds are soft synthesized tones with a Volume slider under Options. Lava on Foundry burns anyone touching the floor in it.
+Pistol: 22 body / 45 headshot damage, 150 HP, 0.5s between shots. Sounds are soft synthesized tones with a Volume slider under Options. Lava on Foundry burns anyone touching the floor in it.
 ## Scoreboard, recap, HUD style and practice (v0.9)
 
 - **Scoreboard:** hold **Tab** during a match to see both teams (or everyone in free-for-all) with kills, deaths and K/D, bots marked BOT.
@@ -119,9 +119,9 @@ The game owner can also wear any custom title, icon and colour, and can award sp
 - Kill effects: what everybody sees where YOU score a kill. Burst (free), Embers Lv3, Frost shatter Lv6, Lightning Lv9, Confetti Lv12, Ghost rise Lv16, Gold coins Lv20, Void collapse Lv25. Clicking one in the customizer previews it.
 - New parts: Crown helm Lv18, Skull mask Lv22, Orbs Lv15, Crystals Lv24, Halo Lv16, Wings Lv27, Gilded material Lv20, Void material Lv26.
 - Daily challenges (menu button): 3 per day (easy / medium / hard) paying 40 / 70 / 110 XP. Same for everyone, reset at midnight US Central. Kills and damage on bots do not count, and matches only count with 2+ real players. Needs a signed-in account.
-## Rifle and skins
+## Pistol and finishes
 
-Everyone carries an AK-style rifle (built from simple shapes, no downloads). The **Rifle skin** row in the customizer picks a paint job; other players see it on your gun too, and the menu podium previews it. Unlock levels: Classic AK (free), Redline Lv2, Jungle Camo Lv4, Wasteland Lv6, Frostbite Lv8, Neon Grid Lv11, Inferno Lv14, Toxic Lv17, Gilded Lv20, Void Prism Lv24. Neon Grid uses your glow colour; the small strip on top of the rifle always uses it. Skins are cosmetic only. To tune where the rifle sits on screen, edit `GUN_X`, `GUN_Y`, `GUN_Z`, `GUN_SCALE` near the top of the viewmodel block in `main.js`.
+Everyone carries a Glock 17 (a 3D model from models/glock.pak). The **Pistol finish** row in the customizer picks a paint job; other players see it on your gun too, and the menu podium previews it. Unlock levels: Classic AK (free), Redline Lv2, Jungle Camo Lv4, Wasteland Lv6, Frostbite Lv8, Neon Grid Lv11, Inferno Lv14, Toxic Lv17, Gilded Lv20, Void Prism Lv24. Neon Grid uses your glow colour; the small strip on top of the rifle always uses it. Skins are cosmetic only. To tune where the rifle sits on screen, edit `GUN_X`, `GUN_Y`, `GUN_Z`, `GUN_SCALE` near the top of the viewmodel block in `main.js`.
 ## Levels, unlocks, leaderboard, practice range
 
 - XP: +5 per enemy kill, +40 per finished match, +60 for a win. Level = 1 + floor(sqrt(XP / 60)), max 30.
@@ -197,7 +197,7 @@ Known gap: three.js is loaded from the jsDelivr CDN (pinned to version 0.170.0).
 |---|---|
 | `index.html` | Menu and HUD |
 | `main.js` | Client: rendering, prediction, input, keybinds, HUD |
-| `world.js`, `textures.js`, `character.js`, `weapon.js` | Arena visuals, generated textures, characters, rifle |
+| `world.js`, `textures.js`, `character.js`, `weapon.js` | Arena visuals, generated textures, characters, pistol |
 | `maps.js` | Map data (keep walls point-mirrored so teams stay fair) |
 | `sim.js` | Shared movement, raycasts, skills, profile rules |
 | `game.js`, `lobby.js` | Rooms, rounds, bots; Quick Play and ranked queue |

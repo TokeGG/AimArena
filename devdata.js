@@ -45,7 +45,7 @@ export function cleanAnim(raw) {
   Object.assign(out, cleanRig(raw));
   if (raw.looks && typeof raw.looks === 'object') {
     const looks = {};
-    for (const id of ['phantom', 'warden', 'vanguard']) { const c = cleanRig(raw.looks[id]); if (Object.keys(c).length) looks[id] = c; }
+    for (const id of ['tactical', 'raider', 'shadow']) { const c = cleanRig(raw.looks[id]); if (Object.keys(c).length) looks[id] = c; }
     if (Object.keys(looks).length) out.looks = looks;
   }; // bones, pose and style of the rigged warrior
   return out;

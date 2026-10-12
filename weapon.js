@@ -1,191 +1,143 @@
-// Procedural AK-style rifle + paint-job skins. No external assets: geometry from boxes/cylinders,
-// skins painted on small canvases (falls back to flat colours when no canvas exists, e.g. in tests).
-// The rifle points down -Z, origin at the middle of the receiver, about 1.0 units long.
+// The sidearm: a Glock 17 (models/glock.pak) and its paint jobs. A skin recolours the gun's own texture by brightness, so the slide
+// serrations, the grip texture and the edge wear all stay, the way Counter-Strike's finishes sit on the same model.
+// The gun points down -Z with the top of the slide up (+Y), and its origin is the middle of the grip, about 0.26 long.
+// While the file loads (or if it cannot) a plain box pistol stands in, and the asset version bump rebuilds everything that holds one.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { fetchModel } from './modelpack.js';
+import { parseGlb, decode } from './kit.js';
+import { bumpAssetVer } from './assets.js';
 
-/** Skin table. Order MUST match LOOK_PARTS.gun in sim.js.
- *  metal = receiver/magazine colour, wood = furniture colour, steel = barrel/sights, paint = canvas painter (optional),
- *  glowy = skin lights up (emissive), rough/met = material feel. */
+const GUN_FILE = '/models/glock.glb';
+const LEN = 0.5, MUZZLE = 0.4; // the file's own units: the gun is 0.5 long and its muzzle is 0.4 from the grip point (see scripts/models/weapons.json)
+const GRIP = [-0.115, 0.045, 0]; // the middle of the handle in the file's frame (x = toward the top of the slide when the muzzle is up)
+export const GUN_SCALE = 0.52; // 0.5 file units -> a 0.26 m pistol in the hand
+
+// ------------------------------------------------------------------ skins
+const hash = (x, y, s) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const smooth = (t) => t * t * (3 - 2 * t);
+/** Value noise, 0..1. */
+function noise(x, y, s = 0) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = smooth(x - x0), fy = smooth(y - y0);
+  const a = hash(x0, y0, s), b = hash(x0 + 1, y0, s), c = hash(x0, y0 + 1, s), d = hash(x0 + 1, y0 + 1, s);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+const fbm = (x, y, s) => noise(x, y, s) * 0.55 + noise(x * 2.1, y * 2.1, s + 7) * 0.3 + noise(x * 4.3, y * 4.3, s + 13) * 0.15;
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const ramp = (stops, t) => { t = Math.max(0, Math.min(1, t)); for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const [t0, c0] = stops[i - 1], [t1, c1] = stops[i]; return mix(c0, c1, (t - t0) / (t1 - t0 || 1)); } return stops[stops.length - 1][1]; };
+const hexRgb = (h) => { const n = parseInt(String(h).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+
+/**
+ * paint(u, v, L, slide, glow): the colour of one texel. L is the base texture's own brightness (0..1, detail), slide is 1 on the dark slide
+ * and 0 on the lighter frame, (u, v) the texture position, glow the player's glow colour as [r, g, b].
+ * Order MUST match LOOK_PARTS.gun in sim.js. `unlock` levels are in LOOK_UNLOCK.gun.
+ */
 export const SKINS = [
-  { name: 'Classic AK', metal: '#23252b', wood: '#8a4b1f', steel: '#14161a', rough: 0.55, met: 0.5, paint: paintWood },
-  { name: 'Redline', metal: '#16181d', wood: '#1d1f25', steel: '#0e0f12', rough: 0.45, met: 0.6, paint: paintRedline },
-  { name: 'Jungle Camo', metal: '#3c5a2c', wood: '#3c5a2c', steel: '#1a2214', rough: 0.85, met: 0.1, paint: paintCamo },
-  { name: 'Wasteland', metal: '#7a5a38', wood: '#5b4630', steel: '#2b2118', rough: 0.95, met: 0.2, paint: paintRust },
-  { name: 'Frostbite', metal: '#a9d8f0', wood: '#6fa8d0', steel: '#33556b', rough: 0.25, met: 0.5, paint: paintFrost },
-  { name: 'Neon Grid', metal: '#0b0d18', wood: '#0b0d18', steel: '#07080f', rough: 0.4, met: 0.5, paint: paintGrid, glowy: true },
-  { name: 'Inferno', metal: '#1a0d08', wood: '#1a0d08', steel: '#0d0605', rough: 0.5, met: 0.4, paint: paintFlames, glowy: true },
-  { name: 'Toxic', metal: '#16220f', wood: '#16220f', steel: '#0b1007', rough: 0.4, met: 0.3, paint: paintToxic, glowy: true },
-  { name: 'Gilded', metal: '#d8ac3a', wood: '#f1d27a', steel: '#8a6a1c', rough: 0.2, met: 1.0, paint: paintGild },
-  { name: 'Void Prism', metal: '#120a24', wood: '#120a24', steel: '#07040f', rough: 0.25, met: 0.7, paint: paintPrism, glowy: true },
+  { name: 'Factory Issue', keep: true, rough: 0.55, met: 0.25 },
+  { name: 'Dune Camo', rough: 0.9, met: 0.1, paint: (u, v, L, sl) => { const n = fbm(u * 9, v * 9, 3); const c = n < 0.42 ? [150, 118, 74] : n < 0.58 ? [201, 170, 118] : [96, 78, 52]; return mix(c, c.map((x) => x * 0.55), sl * 0.5).map((x) => x * (0.45 + L * 1.1)); } },
+  { name: 'Candy Apple', rough: 0.2, met: 0.55, paint: (u, v, L, sl) => mix([210, 20, 36], [110, 6, 18], sl).map((x) => x * (0.5 + L * 1.05)) },
+  { name: 'Aqua Spirit', rough: 0.25, met: 0.5, paint: (u, v, L, sl) => { const w = fbm(u * 6 + Math.sin(v * 9) * 0.6, v * 6, 11); const c = ramp([[0, [8, 60, 120]], [0.5, [20, 150, 205]], [0.8, [190, 240, 255]], [1, [255, 255, 255]]], w * 1.25); return mix(c, c.map((x) => x * 0.5), sl * 0.55).map((x) => x * (0.5 + L)); } },
+  { name: 'Ember Burner', rough: 0.4, met: 0.4, glowy: true, paint: (u, v, L, sl) => { const t = 1 - v + (fbm(u * 8, v * 5, 5) - 0.5) * 0.7; const c = ramp([[0, [16, 10, 10]], [0.35, [150, 30, 6]], [0.65, [255, 120, 20]], [1, [255, 215, 90]]], t); return c.map((x) => x * (0.45 + L * 0.95)); } },
+  { name: 'Sunset Fade', rough: 0.3, met: 0.45, paint: (u, v, L, sl) => { const t = u * 0.8 + v * 0.4 + (noise(u * 5, v * 5, 2) - 0.5) * 0.12; const c = ramp([[0, [255, 205, 40]], [0.4, [255, 120, 70]], [0.7, [225, 60, 150]], [1, [110, 60, 200]]], t); return mix(c, c.map((x) => x * 0.6), sl * 0.45).map((x) => x * (0.5 + L)); } },
+  { name: 'Neon Noir', rough: 0.35, met: 0.5, glowy: true, paint: (u, v, L, sl, gl) => { const line = Math.abs(Math.sin((u * 1.4 + v) * 38)) > 0.93 ? 1 : 0; const base = sl ? [12, 12, 16] : [24, 24, 30]; const c = line ? gl : base; return c.map((x, i) => (line ? x : x + (L * 40))); } },
+  { name: 'Gamma Burst', rough: 0.3, met: 0.45, glowy: true, paint: (u, v, L) => { const n = fbm(u * 7 + fbm(u * 3, v * 3, 4) * 2, v * 7, 9); const c = ramp([[0, [6, 40, 36]], [0.45, [20, 160, 90]], [0.7, [140, 230, 60]], [1, [220, 255, 140]]], n * 1.2); return c.map((x) => x * (0.5 + L * 0.9)); } },
+  { name: 'Night Galaxy', rough: 0.25, met: 0.6, glowy: true, paint: (u, v, L) => { const n = fbm(u * 6, v * 6, 21); const c = ramp([[0, [14, 8, 44]], [0.5, [60, 30, 130]], [1, [150, 90, 220]]], n * 1.3); const star = hash(Math.floor(u * 260), Math.floor(v * 260), 5) > 0.992 ? 255 : 0; return c.map((x) => Math.min(255, x * (0.45 + L * 0.9) + star)); } },
+  { name: 'Dragon Ink', rough: 0.3, met: 0.5, paint: (u, v, L, sl) => { const gx = u * 46, gy = v * 46 + (Math.floor(gx) % 2) * 0.5; const fx = gx - Math.floor(gx), fy = gy - Math.floor(gy); const scale = Math.hypot(fx - 0.5, fy - 0.5) < 0.42 ? 1 : 0; const c = scale ? mix([190, 24, 28], [120, 10, 16], hash(Math.floor(gx), Math.floor(gy), 3)) : [14, 10, 10]; return mix(c, c.map((x) => x * 0.5), sl * 0.5).map((x) => x * (0.5 + L)); } },
 ];
 
-const SZ = 128;
-function canvas() {
-  try {
-    if (typeof document === 'undefined') return null;
-    const c = document.createElement('canvas');
-    c.width = c.height = SZ;
-    const g = c.getContext && c.getContext('2d');
-    return g ? { c, g } : null;
-  } catch { return null; }
-}
-const rnd = (seed) => { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
-
-function paintWood(g, base) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  const r = rnd(7);
-  for (let i = 0; i < 26; i++) {
-    g.strokeStyle = r() < 0.5 ? 'rgba(60,28,8,.35)' : 'rgba(210,150,80,.22)';
-    g.lineWidth = 1 + r() * 2;
-    const y = r() * SZ;
-    g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(40, y + (r() - 0.5) * 14, 90, y + (r() - 0.5) * 14, SZ, y + (r() - 0.5) * 8); g.stroke();
-  }
-}
-function paintRedline(g, base) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  g.fillStyle = '#e02b2b'; g.fillRect(0, 46, SZ, 12); g.fillRect(0, 70, SZ, 4);
-  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, 0, SZ, 5);
-}
-function paintCamo(g, base) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  const r = rnd(11), cols = ['#2a4020', '#6b7a3a', '#1b2a15', '#8a8a52'];
-  for (let i = 0; i < 34; i++) {
-    g.fillStyle = cols[i % cols.length];
-    g.beginPath(); g.ellipse(r() * SZ, r() * SZ, 8 + r() * 20, 5 + r() * 12, r() * 3, 0, Math.PI * 2); g.fill();
-  }
-}
-function paintRust(g, base) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  const r = rnd(5);
-  for (let i = 0; i < 60; i++) {
-    g.fillStyle = r() < 0.5 ? 'rgba(120,50,15,.45)' : 'rgba(30,22,14,.4)';
-    g.fillRect(r() * SZ, r() * SZ, 2 + r() * 14, 2 + r() * 6);
-  }
-  g.strokeStyle = 'rgba(220,200,160,.5)'; g.lineWidth = 1.5;
-  for (let i = 0; i < 9; i++) { const x = r() * SZ, y = r() * SZ; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 12 + r() * 20, y + (r() - 0.5) * 10); g.stroke(); }
-}
-function paintFrost(g, base) {
-  const gr = g.createLinearGradient(0, 0, SZ, SZ);
-  gr.addColorStop(0, '#e6f6ff'); gr.addColorStop(0.5, base); gr.addColorStop(1, '#4f8fc0');
-  g.fillStyle = gr; g.fillRect(0, 0, SZ, SZ);
-  const r = rnd(3);
-  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.5;
-  for (let i = 0; i < 12; i++) {
-    const x = r() * SZ, y = r() * SZ, l = 5 + r() * 7;
-    for (let a = 0; a < 3; a++) { const t = a * Math.PI / 3; g.beginPath(); g.moveTo(x - Math.cos(t) * l, y - Math.sin(t) * l); g.lineTo(x + Math.cos(t) * l, y + Math.sin(t) * l); g.stroke(); }
-  }
-}
-function paintGrid(g, base, glow) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  g.strokeStyle = glow; g.lineWidth = 3;
-  for (let i = 0; i <= SZ; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, SZ); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(SZ, i); g.stroke(); }
-}
-function paintFlames(g, base) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  const r = rnd(9);
-  for (let i = 0; i < 9; i++) {
-    const x = (i + 0.5) * (SZ / 9), h = 40 + r() * 60;
-    const gr = g.createLinearGradient(0, SZ, 0, SZ - h);
-    gr.addColorStop(0, '#ff3a00'); gr.addColorStop(0.6, '#ff9a1a'); gr.addColorStop(1, 'rgba(255,230,90,0)');
-    g.fillStyle = gr;
-    g.beginPath(); g.moveTo(x - 12, SZ); g.quadraticCurveTo(x - 4, SZ - h * 0.5, x + (r() - 0.5) * 8, SZ - h); g.quadraticCurveTo(x + 6, SZ - h * 0.5, x + 12, SZ); g.fill();
-  }
-}
-function paintToxic(g, base) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  const r = rnd(13);
-  g.fillStyle = '#7dff2a';
-  for (let i = 0; i < 7; i++) {
-    const x = r() * SZ, l = 20 + r() * 50;
-    g.fillRect(x - 3, 0, 6, l); g.beginPath(); g.arc(x, l, 6, 0, Math.PI * 2); g.fill();
-  }
-  g.fillStyle = 'rgba(180,255,90,.5)';
-  for (let i = 0; i < 14; i++) { g.beginPath(); g.arc(r() * SZ, r() * SZ, 2 + r() * 3, 0, Math.PI * 2); g.fill(); }
-}
-function paintGild(g, base) {
-  const gr = g.createLinearGradient(0, 0, SZ, 0);
-  gr.addColorStop(0, '#fff0a8'); gr.addColorStop(0.5, base); gr.addColorStop(1, '#a87c1c');
-  g.fillStyle = gr; g.fillRect(0, 0, SZ, SZ);
-  g.strokeStyle = 'rgba(120,80,10,.55)'; g.lineWidth = 2;
-  for (let i = -SZ; i < SZ * 2; i += 20) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + SZ, SZ); g.stroke(); }
-}
-function paintPrism(g, base) {
-  g.fillStyle = base; g.fillRect(0, 0, SZ, SZ);
-  const gr = g.createLinearGradient(0, 0, SZ, SZ);
-  ['#ff3bd4', '#6a4bff', '#2fd8ff', '#5dff9a', '#ffe14a', '#ff3bd4'].forEach((c, i, a) => gr.addColorStop(i / (a.length - 1), c));
-  g.globalAlpha = 0.75; g.fillStyle = gr;
-  g.beginPath(); g.moveTo(0, 40); g.lineTo(SZ, 0); g.lineTo(SZ, 70); g.lineTo(0, 110); g.fill();
-  g.globalAlpha = 1;
-}
-
-// ---- cached resources (shared by every rifle in the scene)
 const matCache = new Map();
-function skinMats(skinIdx, glow) {
+let sourceImage = null; // the gun's own texture
+function skinMaterial(skinIdx, glow) {
   const sk = SKINS[skinIdx] || SKINS[0];
-  const key = `${skinIdx}|${sk.name === 'Neon Grid' ? glow : ''}`;
+  const key = `${skinIdx}|${sk.glowy && skinIdx === 6 ? glow : ''}`;
   if (matCache.has(key)) return matCache.get(key);
-  const mk = (base, paint) => {
-    let map = null;
-    const cv = paint && canvas();
-    if (cv) { try { paint(cv.g, base, glow); map = new THREE.CanvasTexture(cv.c); if (THREE.SRGBColorSpace) map.colorSpace = THREE.SRGBColorSpace; } catch { map = null; } }
-    const p = { color: map ? 0xffffff : base, roughness: sk.rough, metalness: sk.met };
-    if (map) { p.map = map; if (sk.glowy) { p.emissive = 0xffffff; p.emissiveMap = map; p.emissiveIntensity = 0.7; } }
-    return new THREE.MeshStandardMaterial(p);
-  };
-  const out = {
-    body: mk(sk.metal, sk.paint === paintWood ? null : sk.paint),
-    wood: mk(sk.wood, sk.paint),
-    steel: new THREE.MeshStandardMaterial({ color: sk.steel, roughness: 0.4, metalness: 0.85 }),
-  };
-  matCache.set(key, out);
-  return out;
+  let mat;
+  if (sk.keep || !sourceImage || typeof document === 'undefined') {
+    mat = new THREE.MeshStandardMaterial({ roughness: sk.rough, metalness: sk.met });
+    if (sourceImage) { const t = new THREE.Texture(sourceImage); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; mat.map = t; }
+    else mat.color = new THREE.Color(0x3a3a3f);
+  } else {
+    const S = 512, cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(sourceImage, 0, 0, S, S);
+    const img = g.getImageData(0, 0, S, S), d = img.data, gl = hexRgb(glow);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4;
+      const L = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      const sat = Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]);
+      const slide = L < 0.3 && sat < 55 ? 1 : 0; // the black slide against the tan frame
+      const c = sk.paint(x / S, y / S, Math.min(1, L * 1.5), slide, gl);
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+    }
+    g.putImageData(img, 0, 0);
+    const map = new THREE.CanvasTexture(cv);
+    map.flipY = false; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+    mat = new THREE.MeshStandardMaterial({ map, roughness: sk.rough, metalness: sk.met });
+    if (sk.glowy) { mat.emissive = new THREE.Color(0xffffff); mat.emissiveMap = map; mat.emissiveIntensity = 0.55; }
+  }
+  matCache.set(key, mat);
+  return mat;
 }
-const geoCache = new Map();
-function boxGeo(w, h, l) { const k = `b${w},${h},${l}`; if (!geoCache.has(k)) geoCache.set(k, new THREE.BoxGeometry(w, h, l)); return geoCache.get(k); }
-function cylGeo(r, l) { const k = `c${r},${l}`; if (!geoCache.has(k)) { const g = new THREE.CylinderGeometry(r, r, l, 10); g.rotateX(Math.PI / 2); geoCache.set(k, g); } return geoCache.get(k); }
 
-/** Build an AK-style rifle. opts.flash adds the muzzle-flash mesh (userData.flash); opts.shadow makes parts cast shadows. */
+// ------------------------------------------------------------------ the model
+let gunGeo = null, loading = null;
+export const gunReady = () => !!gunGeo;
+/** Fetch and parse the Glock once; bumps the asset version so guns already built rebuild with it. */
+export function loadGun() {
+  if (!loading) {
+    loading = fetchModel(GUN_FILE).then(async (buf) => {
+      const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
+      // decode the texture ourselves: an image element only needs blob: images (a strict page policy can refuse the loader's own route)
+      const { json, bin } = parseGlb(buf);
+      const im = json.images[0], bv = json.bufferViews[im.bufferView];
+      sourceImage = await decode(bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength), im.mimeType);
+      gltf.scene.traverse((o) => { if (o.isMesh && !gunGeo) gunGeo = o.geometry; });
+      matCache.clear();
+      bumpAssetVer();
+      return !!gunGeo;
+    }).catch(() => false);
+  }
+  return loading;
+}
+
+const boxMat = (c, r = 0.5, m = 0.4) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+/** The box pistol shown until the Glock file has arrived. */
+function placeholder() {
+  const g = new THREE.Group();
+  const add = (w, h, l, y, z, m) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); me.position.set(0, y, z); g.add(me); };
+  add(0.026, 0.034, 0.2, 0.03, -0.07, boxMat(0x23252b));
+  add(0.024, 0.07, 0.04, -0.03, 0.02, boxMat(0x3a3a3f));
+  return g;
+}
+
+/** Build the Glock. opts.flash adds the muzzle-flash mesh (userData.flash); opts.shadow makes it cast shadows. */
 export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
-  const m = skinMats(skinIdx, glow);
   const root = new THREE.Group();
-  const add = (geo, mat, x, y, z, rx = 0) => {
-    const me = new THREE.Mesh(geo, mat);
-    me.position.set(x, y, z);
-    if (rx) me.rotation.x = rx;
-    if (opts.shadow) me.castShadow = true;
-    root.add(me);
-    return me;
-  };
-  // receiver + dust cover + rear sight
-  add(boxGeo(0.05, 0.07, 0.3), m.body, 0, 0, 0);
-  add(boxGeo(0.046, 0.022, 0.27), m.body, 0, 0.045, 0.0);
-  add(boxGeo(0.032, 0.022, 0.04), m.steel, 0, 0.066, -0.09);
-  // grip, curved magazine, stock
-  add(boxGeo(0.036, 0.11, 0.046), m.wood, 0, -0.085, 0.135, -0.35);
-  add(boxGeo(0.032, 0.085, 0.065), m.body, 0, -0.075, -0.03, 0.1);
-  add(boxGeo(0.032, 0.085, 0.065), m.body, 0, -0.145, -0.048, 0.3);
-  add(boxGeo(0.032, 0.085, 0.065), m.body, 0, -0.205, -0.078, 0.5);
-  add(boxGeo(0.04, 0.075, 0.22), m.wood, 0, -0.012, 0.26, 0.12);
-  add(boxGeo(0.044, 0.09, 0.014), m.steel, 0, -0.03, 0.375, 0.12);
-  // handguards, gas tube + block, barrel, front sight, muzzle brake
-  add(boxGeo(0.052, 0.045, 0.2), m.wood, 0, -0.01, -0.25);
-  add(boxGeo(0.046, 0.026, 0.17), m.wood, 0, 0.045, -0.235);
-  add(cylGeo(0.011, 0.22), m.steel, 0, 0.066, -0.29);
-  add(boxGeo(0.024, 0.032, 0.04), m.steel, 0, 0.04, -0.4);
-  add(cylGeo(0.011, 0.3), m.steel, 0, 0.012, -0.5);
-  add(boxGeo(0.014, 0.04, 0.02), m.steel, 0, 0.04, -0.58);
-  add(boxGeo(0.005, 0.026, 0.005), m.steel, 0, 0.078, -0.58);
-  add(cylGeo(0.016, 0.05), m.steel, 0, 0.012, -0.65);
-  // glow strip: tinted with the player's glow colour
+  const inner = new THREE.Group();
+  if (gunGeo) {
+    const mesh = new THREE.Mesh(gunGeo, skinMaterial(skinIdx, glow));
+    if (opts.shadow) mesh.castShadow = true;
+    // file frame (muzzle +Y, slide top +X, side +Z) -> game frame (muzzle -Z, top +Y), the middle of the handle at the origin
+    mesh.position.set(-GRIP[0], -GRIP[1], -GRIP[2]);
+    inner.add(mesh);
+    inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0)));
+    inner.scale.setScalar(GUN_SCALE);
+  } else { inner.add(placeholder()); loadGun(); }
+  root.add(inner);
+  // a small sight dot in the player's glow colour
   const accent = new THREE.MeshBasicMaterial({ color: glow });
-  add(boxGeo(0.012, 0.004, 0.2), accent, 0, 0.058, 0.0);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 6, 4), accent);
+  dot.position.set(0, 0.153, -(MUZZLE - GRIP[1]) * GUN_SCALE * 0.9);
+  root.add(dot);
   root.userData.accent = accent;
   if (opts.flash) {
-    const flash = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
-    flash.position.set(0, 0.012, -0.7);
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
+    flash.position.set(0, 0.13, -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02);
     flash.visible = false;
     root.add(flash);
     root.userData.flash = flash;
   }
   return root;
 }
+export { LEN as GUN_LENGTH };

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, MODELS, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
+  DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
@@ -15,7 +15,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.24.5';
+const CLIENT_VERSION = '0.25.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -41,7 +41,7 @@ const cfg = {
   bots: store.get('bots', 'normal'),      // bot difficulty: easy / normal / hard / insane
 };
 if (!['easy', 'normal', 'hard', 'insane'].includes(cfg.bots)) cfg.bots = 'normal';
-if (!store.get('warriorMig', false)) { store.set('warriorMig', true); cfg.look.model = 'warrior'; store.set('look', cfg.look); } // the Warrior is the main body now; players can still pick another
+if (!store.get('csBodies', false)) { store.set('csBodies', true); cfg.look.model = DEFAULT_MODEL; store.set('look', cfg.look); } // everyone starts on the Counter-Strike bodies; players can still pick another
 if (!Array.isArray(cfg.loadout) || cfg.loadout.length > SLOT_COUNT || !cfg.loadout.every((s) => SPELLS[s]) || loadoutCost(cfg.loadout) > LOADOUT_BUDGET) cfg.loadout = [...DEFAULT_LOADOUT];
 if (cfg.quality !== 'low') cfg.quality = 'high';
 if (!TEAM_MAP_IDS.includes(cfg.map)) cfg.map = DEFAULT_MAP;
@@ -586,6 +586,9 @@ const ICON = {
   blink: '✨', grapple: '\u{1FA9D}', smoke: '☁️', decoy: '\u{1F465}',
   slowtrap: '\u{1FAA4}', mark: '\u{1F3AF}', gravity: '\u{1F300}', polymorph: '\u{1F411}', overcharge: '⚡',
 };
+// Skill art (from MMO Arena's spell icons); an icon the dev panel changed shows as its text instead
+const ICON_BASE = { ...ICON };
+const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : esc(ICON[id] || ''));
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 /** The 3 keybind slots as a fixed-size array (null = empty). Removing a skill leaves its slot empty, so the next pick drops back into it. */
@@ -612,7 +615,7 @@ function renderPicker(ids, st, onChange) {
     const d = document.createElement('div');
     if (id) {
       d.className = 'slot filled';
-      d.innerHTML = `<span class="k">${esc(slotLabel(i))}</span><span class="x">&#10005;</span><div class="ic">${ICON[id]}</div><div class="nm">${SPELLS[id].name}</div>`;
+      d.innerHTML = `<span class="k">${esc(slotLabel(i))}</span><span class="x">&#10005;</span><div class="ic">${iconHtml(id)}</div><div class="nm">${SPELLS[id].name}</div>`;
       d.onclick = () => { const a = slotArr(st); a[i] = null; setSlots(st, a); onChange('skills'); };
     } else {
       d.className = 'slot';
@@ -633,7 +636,7 @@ function renderPicker(ids, st, onChange) {
     const tooCostly = slot < 0 && used + s.cost > LOADOUT_BUDGET;
     const b = document.createElement('button');
     b.className = 'spellcard' + (slot >= 0 ? ' on' : '') + (tooCostly ? ' costly' : '');
-    b.innerHTML = `${slot >= 0 ? `<span class="badge">${esc(slotLabel(slot))}</span>` : ''}<span class="ic">${ICON[id]}</span><span><b>${s.name} <em class="cost">${s.cost} pt${s.cost > 1 ? 's' : ''}</em></b><small>${s.desc} (${s.cd}s)</small></span>`;
+    b.innerHTML = `${slot >= 0 ? `<span class="badge">${esc(slotLabel(slot))}</span>` : ''}<span class="ic">${iconHtml(id)}</span><span><b>${s.name} <em class="cost">${s.cost} pt${s.cost > 1 ? 's' : ''}</em></b><small>${s.desc} (${s.cd}s)</small></span>`;
     b.onclick = () => {
       const a = slotArr(st);
       if (slot >= 0) a[slot] = null;
@@ -652,7 +655,7 @@ const myLevel = () => (account ? (account.owner ? MAX_LEVEL : levelFor(account.x
 const effLook = () => clampLook(cfg.look, myLevel());
 
 // ------------------------------------------------------------------ customizer
-const LOOK_GROUPS = [['helm', 'Helmet'], ['shoulder', 'Shoulders'], ['back', 'Back piece'], ['mat', 'Material'], ['gun', 'Rifle skin'], ['fx', 'Kill effect']];
+const LOOK_GROUPS = [['helm', 'Headgear'], ['shoulder', 'Shoulders'], ['back', 'Back piece'], ['mat', 'Material'], ['gun', 'Pistol finish'], ['fx', 'Kill effect']];
 const COLOR_GROUPS = [['c1', 'Primary colour'], ['c2', 'Secondary colour'], ['glow', 'Glow colour']];
 function renderCharSum() {
   const l = effLook();
@@ -687,8 +690,14 @@ function seg(label, items, cur, onPick, req) {
 function renderLookView() {
   const box = $('looklist');
   box.innerHTML = '';
-  const names = Object.keys(MODELS);
-  box.appendChild(seg('Body style', names.map((id) => MODELS[id].name), names.indexOf(cfg.look.model), (i) => { cfg.look.model = names[i]; lookChanged(); }));
+  for (const [sid, side] of Object.entries(SIDES)) {
+    const names = Object.keys(MODELS).filter((id) => MODELS[id].side === sid);
+    box.appendChild(seg(`${side.name} (${side.short})`, names.map((id) => MODELS[id].name), names.indexOf(cfg.look.model), (i) => { cfg.look.model = names[i]; lookChanged(); }));
+  }
+  const note = document.createElement('div');
+  note.className = 'dim';
+  note.textContent = 'In team matches the first team plays the Enforcers and the second the Attackers: you wear the same slot on your team\u2019s side. In free-for-all you wear what you pick.';
+  box.appendChild(note);
   for (const [key, label] of LOOK_GROUPS) box.appendChild(seg(label, LOOK_PARTS[key], effLook()[key], (i) => { cfg.look[key] = i; lookChanged(); if (key === 'fx' && preview && !playing) killFx(effLook().fx, SHOWROOM.x, SHOWROOM.y, SHOWROOM.z, 0x6fa3ff); }, LOOK_UNLOCK[key]));
   for (const [key, label] of COLOR_GROUPS) {
     const g = document.createElement('div');
@@ -867,24 +876,58 @@ const gunLight = new THREE.DirectionalLight(0xffffff, 1.2);
 gunLight.position.set(1, 2, 2);
 gunScene.add(gunLight);
 const gun = new THREE.Group();
-const GUN_X = 0.15, GUN_Y = -0.14, GUN_Z = -0.38, GUN_SCALE = 0.4; // viewmodel placement: tune here
+const GUN_X = 0.15, GUN_Y = -0.23, GUN_Z = -0.52, GUN_SCALE = 1.0; // viewmodel placement: tune here (the pistol is 0.26 long; Counter-Strike's sits low and to the right with the forearm leaving the bottom corner)
 gun.position.set(GUN_X, GUN_Y, GUN_Z);
-gun.rotation.y = 0;
+gun.rotation.set(0.05, 0.16, -0.04);
 gunScene.add(gun);
 let animCfg = { ...DEFAULT_ANIM }; // the dev panel's animation editor can replace these (see assets.js)
 let seenAssetVer = 0;
-let gunKey = '', gunRifle = null;
-/** (Re)build the first-person AK in the skin you wear. */
+let gunKey = '', gunRifle = null, vmHands = null, vmLeft = null, vmReadyK = 0;
+/** The gloved hands and sleeves of the viewmodel, in the pistol's own frame (origin: middle of the grip, muzzle -Z, slide up +Y). side 1 = right hand (grips from behind), -1 = left (cups the grip from below and the left). */
+function buildViewHand(side, sleeve) {
+  const g = new THREE.Group();
+  const glove = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.85, metalness: 0.05 });
+  const cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.95 });
+  const box = (w, h, d, x, y, z, m, rx = 0, ry = 0, rz = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
+  if (side > 0) {
+    box(0.056, 0.075, 0.045, 0.0, -0.01, 0.04, glove, 0.1);          // palm behind the grip
+    box(0.02, 0.016, 0.05, -0.03, -0.047, -0.012, glove, 0, 0.2, 0);  // fingers wrapped around the front of the grip, on the side the camera sees
+    box(0.02, 0.016, 0.05, -0.03, -0.027, -0.014, glove, 0, 0.2, 0);
+    box(0.02, 0.016, 0.05, -0.03, -0.007, -0.016, glove, 0, 0.2, 0);
+    box(0.016, 0.015, 0.075, -0.026, 0.032, 0.0, glove, 0, 0, 0.1);   // thumb along the frame
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.42, 10), cloth);
+    arm.geometry.translate(0, 0.21, 0);
+    arm.rotation.set(Math.PI / 2 + 0.55, 0, -0.22); arm.position.set(0.012, -0.03, 0.06); g.add(arm); // forearm back toward the camera, down and out of the corner
+    box(0.088, 0.04, 0.05, 0.02, -0.07, 0.19, glove, 0.5, 0, -0.2);  // glove cuff
+  } else {
+    box(0.058, 0.05, 0.055, -0.052, -0.072, 0.012, glove, 0, 0, 0.3); // palm under and beside the grip
+    box(0.02, 0.016, 0.05, -0.03, -0.052, -0.02, glove, 0, 0.2, 0);   // fingers over the right hand's
+    box(0.02, 0.016, 0.05, -0.03, -0.034, -0.022, glove, 0, 0.2, 0);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.04, 0.42, 10), cloth);
+    arm.geometry.translate(0, 0.21, 0);
+    arm.rotation.set(Math.PI / 2 + 0.7, 0, 0.55); arm.position.set(-0.07, -0.1, 0.05); g.add(arm);
+  }
+  return g;
+}
+/** (Re)build the first-person pistol in the finish you wear, with the hands of your side's uniform. */
 function setViewGun(look) {
-  const key = `${look.gun}|${look.glow}|${assetVer}`;
+  const key = `${look.gun}|${look.glow}|${look.model}|${assetVer}`;
   if (key === gunKey) return;
   gunKey = key;
   if (gunRifle) gun.remove(gunRifle);
+  if (vmHands) gun.remove(vmHands);
   const rifle = customGun(true) || buildRifle(look.gun, look.glow, { flash: true });
   rifle.scale.setScalar(GUN_SCALE);
   gun.add(rifle);
   gunRifle = rifle;
   gun.userData.flash = rifle.userData.flash;
+  const sleeve = (MODELS[look.model] || MODELS[DEFAULT_MODEL]).side === 'attacker' ? 0x4d4b3f : 0x2c3a31;
+  vmHands = new THREE.Group();
+  vmHands.scale.setScalar(GUN_SCALE);
+  vmHands.add(buildViewHand(1, sleeve));
+  vmLeft = buildViewHand(-1, sleeve);
+  vmHands.add(vmLeft);
+  gun.add(vmHands);
 }
 setViewGun(effLook());
 function drawFrame(showGun) {
@@ -937,9 +980,9 @@ function makeEntity(pd) {
   if (model.userData.warrior) { // the knight holds the rifle in its right hand (the arm raises it, see poseWarrior)
     const hand = model.userData.rig.armR;
     const real = model.userData.knight; // the rigged knight's hand group: grip at (0,-0.62,0.05), inside the model's scale
-    g.scale.setScalar(real ? 0.82 / model.userData.scale : 0.82);
+    g.scale.setScalar(real ? 1 / model.userData.scale : 0.82);
     g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)));
-    g.position.set(0, real ? -0.62 : -0.52, real ? 0.05 : 0.03);
+    g.position.set(0, real ? -0.64 : -0.52, real ? -0.07 : 0.03); // the grip sits in the palm (z is up while the arm is raised)
     hand.add(g);
   } else {
     g.scale.setScalar(0.72);
@@ -986,8 +1029,12 @@ function makeEntity(pd) {
 }
 
 // Menu showroom: the chosen model turns on a podium next to the menu panel.
+// the showroom's camera and pose can be pinned from the address (?srd=distance&sry=turn&srm=ready|rest&srmodel=raider) to look at a body or a hold up close
+const SRQ = new URLSearchParams(location.search);
+const SR = { dist: Number(SRQ.get('srd')) || 0, yaw: SRQ.get('sry') !== null ? Number(SRQ.get('sry')) : null, ready: SRQ.get('srm') === 'ready' ? true : SRQ.get('srm') === 'rest' ? false : null };
 let preview = null;
 function setPreview(look) {
+  if (SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')]) look = { ...look, model: SRQ.get('srmodel') };
   if (preview) scene.remove(preview.group);
   preview = makeEntity({ tm: 0, md: look.model, lk: encodeLook(look), x: 0, y: 0, z: 0, yaw: 0, pit: 0 });
   preview.sprite.visible = false;
@@ -1026,6 +1073,15 @@ const zoneMeshes = new Map();
 const zoneDiscGeo = new THREE.CircleGeometry(1, 40);
 const smokeGeo = new THREE.SphereGeometry(1, 10, 8);
 const zoneEdgeGeo = new THREE.RingGeometry(0.92, 1, 40);
+// Fire Pool flames: MMO's fire flipbook (fx/fire-sheet.webp, 5 x 5 frames of flame on black, drawn additively); the plain cone is used until it has loaded
+let fireSheet = null;
+try { new THREE.TextureLoader().load('/fx/fire-sheet.webp', (t) => { t.colorSpace = THREE.SRGBColorSpace; fireSheet = t; }); } catch { /* cones stay */ }
+const fireSprite = () => {
+  const t = fireSheet.clone(); t.needsUpdate = true; t.repeat.set(0.2, 0.2);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  sp.userData.sprite = true; sp.scale.set(1.1, 1.5, 1);
+  return sp;
+};
 const flameGeo = new THREE.ConeGeometry(0.22, 1, 6);
 const zoneDiscMat = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
 const zoneEdgeMat = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
@@ -1086,7 +1142,7 @@ function syncZones(zn) {
       const flames = [];
       const count = Math.max(4, Math.round(z.r * 3));
       for (let i = 0; i < count; i++) {
-        const f = new THREE.Mesh(flameGeo, flameMat);
+        const f = fireSheet ? fireSprite() : new THREE.Mesh(flameGeo, flameMat);
         const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * z.r * 0.85;
         f.position.set(Math.cos(a) * d, 0.3, Math.sin(a) * d);
         f.userData.phase = Math.random() * 6.28;
@@ -1114,6 +1170,13 @@ function animateZones(now) {
     }
     for (const f of m.userData.flames) {
       const s = 0.7 + 0.5 * Math.sin(now / 90 + f.userData.phase);
+      if (f.userData.sprite) { // flipbook: 25 frames, each flame at its own point in the loop
+        const fr = Math.floor(now / 55 + f.userData.phase * 4) % 25;
+        f.material.map.offset.set((fr % 5) * 0.2, 1 - 0.2 * (Math.floor(fr / 5) + 1));
+        f.scale.set(1.1, 1.3 * s + 0.4, 1);
+        f.position.y = 0.05 + (1.3 * s + 0.4) * 0.5;
+        continue;
+      }
       f.scale.set(1, s, 1);
       f.position.y = 0.05 + s * 0.5;
     }
@@ -1266,7 +1329,7 @@ function buildSpellHud() {
   meLoadout.forEach((id, i) => {
     const d = document.createElement('div');
     d.className = 'spell';
-    d.innerHTML = `<div class="rdy">READY</div><div class="key">${esc(slotLabel(i))}</div><div class="ic">${ICON[id]}</div><div class="nm">${SPELLS[id].name}</div><div class="cdo"></div><div class="cdt"></div>`;
+    d.innerHTML = `<div class="rdy">READY</div><div class="key">${esc(slotLabel(i))}</div><div class="ic">${iconHtml(id)}</div><div class="nm">${SPELLS[id].name}</div><div class="cdo"></div><div class="cdt"></div>`;
     box.appendChild(d);
   });
 }
@@ -1389,7 +1452,7 @@ function renderProfile() {
   const pct = lv >= MAX_LEVEL ? 100 : Math.round(((a.xp - lo) / (hi - lo)) * 100);
   const kd = a.deaths ? (a.kills / a.deaths).toFixed(2) : String(a.kills || 0);
   const next = [];
-  for (const [k, label] of [['helm', 'Helmet'], ['shoulder', 'Shoulders'], ['back', 'Back'], ['mat', 'Material'], ['gun', 'Rifle skin'], ['fx', 'Kill effect']]) {
+  for (const [k, label] of [['helm', 'Headgear'], ['shoulder', 'Shoulders'], ['back', 'Back'], ['mat', 'Material'], ['gun', 'Pistol finish'], ['fx', 'Kill effect']]) {
     LOOK_UNLOCK[k].forEach((req, i) => { if (req === lv + 1) next.push(LOOK_PARTS[k][i]); });
   }
   box.innerHTML = `<div class="who"><b>${pfHtml(wear(a), a.username)}</b><span class="rankpill">${esc(a.rank)}</span><button id="peopen" style="margin-left:auto">Edit profile</button></div>
@@ -1444,7 +1507,9 @@ async function showPatches() {
   } catch { const e = box.querySelector('.empty'); if (e) e.textContent = pnWhich === 'aim' ? 'Could not load the patch notes.' : 'MMO Arena did not answer. It may be asleep; try again in a minute.'; }
 }
 $('patchbtn').onclick = () => { $('pn').classList.remove('hidden'); pnWhich = 'aim'; showPatches(); };
-$('pnclose').onclick = () => $('pn').classList.add('hidden');
+$('pnclose').onclick = $('pnx').onclick = () => $('pn').classList.add('hidden');
+$('pn').addEventListener('click', (e) => { if (e.target === $('pn')) $('pn').classList.add('hidden'); }); // a click on the dim area closes it too
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('pn').classList.contains('hidden')) { $('pn').classList.add('hidden'); e.stopPropagation(); } }, true);
 
 // ------------------------------------------------------------------ announcements (from an admin of either game)
 let announceSeen = Number(store.get('announceSeen', 0)) || 0, announceHide = 0;
@@ -2312,13 +2377,13 @@ function render(dt, now) {
     const looking = $('side').classList.contains('looking') && $('lookview') && !$('lookview').classList.contains('hidden');
     const offX = looking && W > 700 ? -Math.min(440, W) / 2 : 0;
     if (!viewOffsetOn || offX !== viewOffsetX) { camera.setViewOffset(W, H, offX, 0, W, H); viewOffsetOn = true; viewOffsetX = offX; }
-    camera.position.set(SHOWROOM.x + Math.sin(t * 0.15) * 0.8, SHOWROOM.y + 1.7, SHOWROOM.z + 7.2);
-    camera.lookAt(SHOWROOM.x, SHOWROOM.y + 1.1, SHOWROOM.z);
+    camera.position.set(SHOWROOM.x + (SR.yaw !== null ? 0 : Math.sin(t * 0.15) * 0.8), SHOWROOM.y + (SR.dist ? 1.3 : 1.7), SHOWROOM.z + (SR.dist || 7.2));
+    camera.lookAt(SHOWROOM.x, SHOWROOM.y + (SR.dist ? 1.2 : 1.1), SHOWROOM.z);
     gun.visible = false;
     if (preview) {
       preview.group.visible = true;
-      preview.group.rotation.y = Math.PI + t * 0.7;
-      if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 });
+      preview.group.rotation.y = SR.yaw !== null ? SR.yaw : Math.PI + t * 0.7;
+      if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: SR.ready !== null ? SR.ready : Math.floor(t / 3.5) % 2 === 1 }); // the showroom shows both holds in turn: pistol in one hand, then both hands as when a skill is ready
       else if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
       preview.group.position.y = SHOWROOM.y;
       preview.group.position.z = SHOWROOM.z;
@@ -2351,7 +2416,7 @@ function render(dt, now) {
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), floor: floorAt(s.x, s.z, s.y) });
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y) });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
@@ -2434,7 +2499,14 @@ function render(dt, now) {
   kick = Math.max(0, kick - dt * 0.5);
   flashT = Math.max(0, flashT - dt);
   gun.position.z = GUN_Z + kick * 2;
+  gun.rotation.x = 0.05 + kick * 3.2; // the muzzle climbs with each shot
   gun.userData.flash.visible = flashT > 0;
+  { // a skill is ready: the off hand comes up and cups the grip (Counter-Strike's two-handed hold), the same cue other players see on your body
+    let anyReady = false;
+    if (meAlive) for (let i = 0; i < meLoadout.length; i++) if (Math.max(0, (meCd[i] || 0) - (now - cdAt) / 1000) <= 0.05) anyReady = true;
+    vmReadyK += ((anyReady ? 1 : 0) - vmReadyK) * Math.min(1, dt * 12);
+    if (vmLeft) { vmLeft.position.set(-0.16 * (1 - vmReadyK), -0.22 * (1 - vmReadyK), 0.1 * (1 - vmReadyK)); vmLeft.visible = vmReadyK > 0.02; }
+  }
 
   animateZones(now);
 

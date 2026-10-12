@@ -16,6 +16,30 @@ export const SOUND_LABELS = { shot: ['Gun shot', 'every time you fire'], hit: ['
 export const ANIM_LABELS = { stride: ['Leg swing', 'how far the legs swing'], armSwing: ['Arm swing', 'arm swing when the gun is down'], bob: ['Body bob', 'up and down while running'], gunRaise: ['Gun arm raise', 'how high the gun arm is held'], offHand: ['Off-hand raise', 'the other hand on the handguard'], lean: ['Forward lean', 'lean into a run'], crouch: ['Crouch height', 'how low a crouch goes (1 = standing)'], speed: ['Step speed', 'how fast the legs move'] };
 export const ANIM_RANGE = { stride: [0, 1.4, 0.05], armSwing: [0, 1, 0.05], bob: [0, 0.12, 0.005], gunRaise: [0.4, 1.6, 0.02], offHand: [0.4, 1.6, 0.02], lean: [-0.2, 0.4, 0.01], crouch: [0.5, 1, 0.01], speed: [0.4, 2.5, 0.05] };
 
+/** Idle / Walk / Run / Crouch / Jump buttons, a speed slider and the "skill ready (two hands)" toggle.
+ *  `pv` is the shared preview state { speed, crouch, ready, jumpAt }; the stage's tick reads it every frame. */
+export function previewBar(pv, onReady) {
+  const wrap = el('div'); const modes = el('div', 'dmapbar'); const btns = [];
+  const speedIn = el('input'); speedIn.type = 'range'; speedIn.min = 0; speedIn.max = 9; speedIn.step = 0.1; speedIn.style.cssText = 'width:110px;vertical-align:middle';
+  const speedTxt = el('small', 'dim', '');
+  const sync = () => { speedIn.value = pv.speed; speedTxt.textContent = ` speed ${Number(pv.speed).toFixed(1)}`; };
+  const cur = () => (pv.crouch ? (pv.speed > 0 ? 'Crouch walk' : 'Crouch') : pv.speed === 0 ? 'Idle' : pv.speed < 4 ? 'Walk' : 'Run');
+  const mark = () => { for (const [b, n] of btns) b.classList.toggle('on', n === cur()); };
+  for (const [label, v, c] of [['Idle', 0, false], ['Walk', 3, false], ['Run', 7, false], ['Crouch', 0, true], ['Crouch walk', 2.6, true]]) { const b = el('button', '', label); b.onclick = () => { pv.speed = v; pv.crouch = c; sync(); mark(); }; modes.appendChild(b); btns.push([b, label]); }
+  const jb = el('button', '', 'Jump'); jb.title = 'Plays one jump and landing'; jb.onclick = () => { pv.jumpAt = performance.now() / 1000; }; modes.appendChild(jb);
+  speedIn.oninput = () => { pv.speed = Number(speedIn.value); sync(); mark(); };
+  const rd = el('label', 'dchk'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!pv.ready; cb.onchange = () => { pv.ready = cb.checked; onReady && onReady(); };
+  rd.title = 'A skill is ready: the gun is held in both hands. Off: held in the right hand only.'; rd.append(cb, ' Skill ready (two hands)');
+  const row2 = el('div', 'dmapbar'); row2.append(speedIn, speedTxt, rd);
+  sync(); mark(); wrap.append(modes, row2); return wrap;
+}
+export const previewState = () => ({ speed: 0, crouch: false, ready: false, jumpAt: -9 });
+/** Applies the preview state to the knight each frame. */
+export function posePreview(kn, t, pv) {
+  const jt = t - pv.jumpAt; const y = jt >= 0 && jt < 0.75 ? 1.1 * Math.sin(Math.PI * jt / 0.75) : 0;
+  poseKnight(kn, t, { x: 0, y, z: 0, yaw: 0, speed: pv.speed, pitch: 0, crouch: pv.crouch, ready: pv.ready });
+}
+
 /** Puts the rifle in the knight's hand the way the game does. */
 function giveRifle(kn) {
   const rifle = buildRifle(0, '#35e0ff', {}); rifle.scale.setScalar(0.82 / kn.userData.scale);
@@ -35,7 +59,8 @@ export class Stage {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 40), new THREE.MeshBasicMaterial({ color: 0x2a2238 })); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; this.scene.add(floor);
     this.scene.add(new THREE.GridHelper(3.2, 16, 0x4b3f66, 0x2a2238));
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 50); this.camera.position.set(2.4, 1.6, 3.4);
-    this.controls = new OrbitControls(this.camera, this.canvas); this.controls.target.set(0, 0.9, 0); this.controls.enableDamping = true; this.controls.autoRotate = true; this.controls.autoRotateSpeed = 1.2;
+    this.controls = new OrbitControls(this.camera, this.canvas); this.controls.target.set(0, 0.9, 0); this.controls.enableDamping = true; this.controls.autoRotate = true; this.controls.autoRotateSpeed = 1.2; this.controls.enableZoom = false; // the wheel zooms toward the mouse (below)
+    this.home = null; this.addRuler(); this.wireZoom();
     this.controls.addEventListener('start', () => { this.controls.autoRotate = false; });
     this.obj = null; this.tick = null; this.dead = false;
     const loop = (now) => { if (this.dead || !this.canvas.isConnected) { this.dispose(); return; } this.controls.update(); if (this.tick) this.tick(now / 1000); this.renderer.render(this.scene, this.camera); this.raf = requestAnimationFrame(loop); };
@@ -43,7 +68,38 @@ export class Stage {
   }
   show(obj, target = [0, 0.9, 0], dist = [2.4, 1.6, 3.4], keepCamera = false) {
     if (this.obj) this.scene.remove(this.obj); this.obj = obj; if (obj) this.scene.add(obj);
+    if (!keepCamera || !this.home) { this.home = { target, dist }; }
     if (!keepCamera) { this.controls.target.set(...target); this.camera.position.set(...dist); }
+  }
+  /** Back to the starting view (double-click). */
+  resetCamera() { if (!this.home) return; this.controls.target.set(...this.home.target); this.camera.position.set(...this.home.dist); this.controls.update(); }
+  /** Wheel zoom that moves toward the point under the mouse, double-click resets the view. */
+  wireZoom() {
+    const cv = this.canvas;
+    cv.addEventListener('wheel', (e) => {
+      e.preventDefault(); this.controls.autoRotate = false;
+      const r = cv.getBoundingClientRect(), cam = this.camera, tg = this.controls.target;
+      const dist = cam.position.distanceTo(tg), f = Math.min(1.5, Math.max(0.67, Math.exp(e.deltaY * 0.0015)));
+      const nd = Math.min(12, Math.max(0.5, dist * f)), k = nd / dist;
+      const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+      const p = ray.ray.origin.clone().addScaledVector(ray.ray.direction, dist); // the point under the mouse, at the target's depth
+      cam.position.copy(p).addScaledVector(cam.position.clone().sub(p), k); tg.copy(p).addScaledVector(tg.clone().sub(p), k);
+      this.controls.update();
+    }, { passive: false });
+    cv.addEventListener('dblclick', () => this.resetCamera());
+  }
+  /** A height ruler beside the model: a tick every 10 cm, a label every 50 cm. */
+  addRuler() {
+    const g = new THREE.Group(), pts = [], x = -0.85, z = 0;
+    pts.push(x, 0, z, x, 2, z);
+    for (let i = 0; i <= 20; i++) { const y = i * 0.1, w = i % 5 === 0 ? 0.12 : 0.06; pts.push(x, y, z, x + w, y, z); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x8f86a8 })));
+    for (let i = 0; i <= 4; i++) {
+      const c = document.createElement('canvas'); c.width = 96; c.height = 40; const x2 = c.getContext('2d'); x2.font = 'bold 26px system-ui, sans-serif'; x2.fillStyle = '#b9b0d0'; x2.textBaseline = 'middle'; x2.fillText(`${(i * 0.5).toFixed(1)} m`, 2, 20);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true })); sp.scale.set(0.3, 0.125, 1); sp.position.set(x - 0.2, i * 0.5, z); g.add(sp);
+    }
+    this.scene.add(g);
   }
   dispose() { this.dead = true; cancelAnimationFrame(this.raf); try { this.controls.dispose(); this.renderer.dispose(); } catch { /* gone */ } }
 }
@@ -94,7 +150,7 @@ function dropZone(elm, onFile, note) {
 export function modelsPage({ nav, detail, ctx }) {
   const { draft, items, api, say, paint, refreshCount } = ctx;
   nav.innerHTML = '';
-  const BODY_LOOKS = [['warrior', 'Warrior'], ['phantom', 'Phantom'], ['warden', 'Warden'], ['vanguard', 'Vanguard']];
+  const BODY_LOOKS = [['urban', 'Urban Enforcer'], ['tactical', 'Tactical Enforcer'], ['raider', 'Raider'], ['shadow', 'Shadow Attacker']];
   const slots = [['body', 'Player body', 'the soldier everyone sees'], ['gun', 'Gun', 'held in the hand and in first person']];
   nav.appendChild(el('div', 'dgroup', '▼ Slots'));
   for (const [id, name, sub] of slots) {
@@ -107,8 +163,8 @@ export function modelsPage({ nav, detail, ctx }) {
   if (ctx.modelSlot !== 'gun') {
     nav.appendChild(el('div', 'dgroup', '▼ Built-in bodies'));
     for (const [id, name] of BODY_LOOKS) {
-      const b = el('button', 'dnavitem' + ((ctx.bodyLook || 'warrior') === id ? ' on' : '')); b.append(el('span', 'dnavic', '🧍'), el('span', 'dnavname', name));
-      const mine = id === 'warrior' ? { bones: draft.anim.bones, pose: draft.anim.pose, style: draft.anim.style, hold: draft.anim.hold } : (draft.anim.looks || {})[id];
+      const b = el('button', 'dnavitem' + ((ctx.bodyLook || 'urban') === id ? ' on' : '')); b.append(el('span', 'dnavic', '🧍'), el('span', 'dnavname', name));
+      const mine = id === 'urban' ? { bones: draft.anim.bones, pose: draft.anim.pose, style: draft.anim.style, hold: draft.anim.hold } : (draft.anim.looks || {})[id];
       if (mine && Object.values(mine).some(Boolean)) b.appendChild(el('small', '', 'edited'));
       b.onclick = () => { ctx.bodyLook = id; ctx.modelSlot = 'body'; paint(); }; nav.appendChild(b);
     }
@@ -123,8 +179,8 @@ export function modelsPage({ nav, detail, ctx }) {
   }
 
   const slot = ctx.modelSlot; const a = draft.active[slot];
-  const look = ctx.bodyLook || 'warrior';
-  const rigAnim = look === 'warrior' ? draft.anim : ((draft.anim.looks ||= {})[look] ||= {}); // this body's own edits
+  const look = ctx.bodyLook || 'urban';
+  const rigAnim = look === 'urban' ? draft.anim : ((draft.anim.looks ||= {})[look] ||= {}); // this body's own edits
   detail.innerHTML = '';
   const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', slot === 'body' ? 'Player body' : 'Gun'));
   const rs = el('button', 'dsmall', '↺ Back to built-in'); rs.onclick = () => { draft.active[slot] = null; paint(); }; head.appendChild(rs); detail.appendChild(head);
@@ -133,10 +189,12 @@ export function modelsPage({ nav, detail, ctx }) {
   detail.appendChild(chips);
 
   const split = el('div', 'dmapwrap');
-  const left = el('div'); const stage = new Stage(380); left.appendChild(stage.canvas); left.appendChild(el('div', 'dim', 'Drag to turn · wheel to zoom'));
+  const left = el('div'); const stage = new Stage(380); left.appendChild(stage.canvas); left.appendChild(el('div', 'dim', 'Drag to turn · wheel zooms to the mouse · double-click resets'));
   const right = el('div', 'dmapside');
   split.append(left, right); detail.appendChild(split);
   ctx.stages.push(stage);
+  const pv = ctx.pv ||= previewState(); let boxes0 = null;
+  if (slot === 'body' && !a) left.appendChild(previewBar(pv, () => boxes0 && boxes0.refresh()));
 
   let shown = false, knightNow = null, boxes = null;
   const showCurrent = async () => {
@@ -146,7 +204,7 @@ export function modelsPage({ nav, detail, ctx }) {
     if (a) { const src = await preloadModel(a.id); const m = src ? previewModel(a, slot) : null; if (m) g.add(m); else say('That file could not be read as a model.'); }
     else if (slot === 'body') {
       const kn = buildKnight(0x25437d, undefined, look);
-      if (kn) { giveRifle(kn); stage.tick = (t) => { poseKnight(kn, t, { x: 0, y: 0, z: 0, yaw: 0, speed: 0 }); if (boxes) boxes.update(); }; const turn = new THREE.Group(); turn.rotation.y = Math.PI; turn.add(kn); g.add(turn); knightNow = kn; } // the soldier faces -Z in the game: turn it to face the preview camera
+      if (kn) { giveRifle(kn); stage.tick = (t) => { posePreview(kn, t, pv); if (boxes) boxes.update(); }; const turn = new THREE.Group(); turn.rotation.y = Math.PI; turn.add(kn); g.add(turn); knightNow = kn; } // the soldier faces -Z in the game: turn it to face the preview camera
       else { loadKnight(look).then((ok) => { if (ok && !stage.dead) showCurrent(); }); const w = buildWarrior(0x25437d, { outlines: true }); poseWarrior(w, 0, 0, { ...DEFAULT_ANIM }, { holdingGun: false }); g.add(w); }
     }
     else { const r = buildRifle(0, '#35e0ff', {}); r.scale.setScalar(1); r.position.y = 0.9; g.add(r); }
@@ -171,8 +229,8 @@ export function modelsPage({ nav, detail, ctx }) {
   right.appendChild(el('div', 'dim', `Binary glTF only, up to ${ctx.limits.modelBytes / 1024} KB. Models without a rig stand still; the body loses the knight's walk.`));
   if (slot === 'body' && !a) {
     let later = 0, sliders = null;
-    boxes = makeBoxEditor({ stage, anim: rigAnim, key: look, el, onEdit: (final) => { refreshCount(); clearTimeout(later); later = setTimeout(() => { showCurrent(); if (final && sliders) sliders(); }, final ? 0 : 50); } });
-    left.appendChild(boxes.panel);
+    boxes = makeBoxEditor({ stage, anim: rigAnim, key: look, el, ready: () => pv.ready, onEdit: (final) => { refreshCount(); clearTimeout(later); later = setTimeout(() => { showCurrent(); if (final && sliders) sliders(); }, final ? 0 : 50); } });
+    boxes0 = boxes; left.appendChild(boxes.panel);
     const det = el('details'); det.appendChild(el('summary', '', 'Exact numbers'));
     sliders = bodyParts(det, rigAnim, ctx, () => { refreshCount(); showCurrent(); }); right.appendChild(det);
     if (knightNow) boxes.attach(knightNow);
@@ -246,10 +304,8 @@ export function animPage({ nav, detail, ctx }) {
   const rs = el('button', 'dsmall', '↺ Defaults'); rs.onclick = () => { draft.anim = {}; ctx.paint(); }; head.appendChild(rs); detail.appendChild(head);
   detail.appendChild(el('div', 'dsummary', 'The warrior everyone sees is MMO’s rigged model. Pick Idle, Walk, Run, Crouch or Jump below and move a slider: the preview updates as you drag. “Keep for everyone” makes it live.'));
   const split = el('div', 'dmapwrap'); const left = el('div'); const stage = new Stage(380); left.appendChild(stage.canvas);
-  const modes = el('div', 'dmapbar'); let speed = 7, crouch = false, jumpAt = -9;
-  for (const [label, v, c] of [['Idle', 0, false], ['Walk', 3, false], ['Run', 7, false], ['Crouch', 0, true], ['Crouch walk', 2.6, true]]) { const b = el('button', label === 'Run' ? 'on' : '', label); b.onclick = () => { speed = v; crouch = c; for (const x of modes.children) x.classList.remove('on'); b.classList.add('on'); }; modes.appendChild(b); }
-  const jb = el('button', '', 'Jump'); jb.title = 'Plays one jump and landing'; modes.appendChild(jb);
-  left.appendChild(modes); left.appendChild(el('div', 'dim', 'Drag to turn · wheel to zoom'));
+  const pv = ctx.pvAnim ||= { ...previewState(), speed: 7 };
+  left.appendChild(previewBar(pv)); left.appendChild(el('div', 'dim', 'Drag to turn · wheel zooms to the mouse · double-click resets'));
   const right = el('div', 'dmapside'); split.append(left, right); detail.appendChild(split); ctx.stages.push(stage);
 
   const live = () => { applyKnightAnim(draft.anim); };
@@ -262,19 +318,15 @@ export function animPage({ nav, detail, ctx }) {
       rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.62, 0.05);
       kn.userData.rig.armR.add(rifle);
       const turn = new THREE.Group(); turn.rotation.y = Math.PI; turn.add(kn); g.add(turn); // face the preview camera
-      stage.tick = (t) => {
-        const jt = t - jumpAt; const y = jt >= 0 && jt < 0.75 ? 1.1 * Math.sin(Math.PI * jt / 0.75) : 0;
-        poseKnight(kn, t, { x: 0, y, z: 0, yaw: 0, speed, pitch: 0, crouch });
-      };
+      stage.tick = (t) => posePreview(kn, t, pv);
     } else {
       const w = buildWarrior(0x25437d, { outlines: true }); g.add(w);
       const rifle = buildRifle(0, '#35e0ff', {}); rifle.scale.setScalar(0.82);
       rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.52, 0.03);
       w.userData.rig.armR.add(rifle);
-      stage.tick = (t) => poseWarrior(w, t, speed, { ...DEFAULT_ANIM, ...draft.anim }, {});
+      stage.tick = (t) => poseWarrior(w, t, pv.speed, { ...DEFAULT_ANIM, ...draft.anim }, {});
     }
     stage.show(g, [0, 0.9, 0], [2.4, 1.4, 3.2]);
-    jb.onclick = () => { jumpAt = performance.now() / 1000; };
   };
   mount();
   if (!knightReady()) loadKnight().then((ok) => { if (ok && !stage.dead) mount(); });
