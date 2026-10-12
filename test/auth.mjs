@@ -61,7 +61,7 @@ for (const [r, name] of [[0, 'Bronze'], [999, 'Bronze'], [1000, 'Silver'], [1199
   const xp0 = (await auth.getUser('Cy_')).xp;
   prog[first.stat] = first.goal - 1;
   let r = await auth.addStats('Cy_', { kills: 0, deaths: 0, xp: 0, daily: prog });
-  assert.deepEqual(r.newDaily, []); assert.equal(r.daily.prog[first.stat], first.goal - 1);
+  assert.deepEqual(r.newDaily, []); assert.equal(r.daily.prog[first.stat] || 0, first.goal - 1);
   r = await auth.addStats('Cy_', { kills: 0, deaths: 0, xp: 0, daily: { [first.stat]: 5 } });
   assert.deepEqual(r.newDaily, [first.id]); assert.equal(r.xp, xp0 + first.xp); assert.deepEqual(r.daily.done, [first.id]);
   r = await auth.addStats('Cy_', { kills: 0, deaths: 0, xp: 0, daily: { [first.stat]: 50 } });

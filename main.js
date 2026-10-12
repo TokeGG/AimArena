@@ -15,7 +15,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.24.2';
+const CLIENT_VERSION = '0.24.3';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2601,7 +2601,10 @@ $('hudlbtn').onclick = () => editHudLayout();
 loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
 loadAssets(); for (const id of RIGGED_LOOKS) loadKnight(id); autoWindows();
 $('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, watch: (rid) => startSpectate(rid), powers: account && !account.owner ? account.powers : null });
-setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && (account.owner || account.dev))); }, 2000);
+// the staff buttons only exist for signed-in staff: a guest sees neither
+const syncStaffButtons = () => { const staff = !!(account && (account.owner || account.dev)); $('devbtn').classList.toggle('hidden', !staff); $('adminbtn').classList.toggle('hidden', !staff); };
+syncStaffButtons();
+setInterval(syncStaffButtons, 1000);
 
 // full screen button and F11, like MMO Arena
 function toggleFullscreen() {
@@ -2614,7 +2617,9 @@ for (const b of document.querySelectorAll('.hdr-btn[data-target]')) {
 }
 
 addEventListener('keydown', (e) => { if (e.code === 'F11') { e.preventDefault(); toggleFullscreen(); } });
-setInterval(() => {
+const syncHeader = () => {
   $('hdr').style.display = playing ? 'none' : '';
-  for (const t of ['frbtn', 'devbtn']) { const bt = $('h_' + (t === 'frbtn' ? 'friends' : 'dev')); if (bt) bt.classList.toggle('hidden', $(t).classList.contains('hidden')); }
-}, 500);
+  for (const t of ['frbtn', 'devbtn', 'adminbtn']) { const bt = $('h_' + t); if (bt) bt.classList.toggle('hidden', $(t).classList.contains('hidden')); } // the header icons follow the menu buttons (hidden for guests)
+};
+syncHeader();
+setInterval(syncHeader, 500);
