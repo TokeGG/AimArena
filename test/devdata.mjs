@@ -26,6 +26,10 @@ assert.deepEqual(Object.keys(act.sounds), ['shot']); assert.equal(act.sounds.sho
 assert.ok(SOUND_EVENTS.includes('shot'));
 assert.deepEqual(cleanAnim({ stride: 5, nope: 1, speed: 'a' }), { stride: 1.4 });
 
+// body parts: unknown bones/fields dropped, numbers clamped, defaults omitted
+const rig = cleanAnim({ bones: { head: { rx: 500, ry: 0, bogus: 1 }, nobone: { rx: 5 } }, pose: { stride: 9, elbow: 6.9 }, style: { float: 0.5 } });
+assert.deepEqual(rig, { bones: { head: { rx: 90 } }, pose: { stride: 1.2 }, style: { float: 0.5 } });
+
 // custom maps: validated against the template, registered into the pick lists, hidden when deleted
 assert.ok(cleanCustomMap({ from: 'range', walls: [] }, MAPS).error, 'range cannot be a template');
 assert.ok(cleanCustomMap({ from: 'olympus', walls: [{ minX: 5, maxX: 1, minZ: 0, maxZ: 1, h: 3 }] }, MAPS).error);

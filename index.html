@@ -521,7 +521,7 @@
   #devp td, #devp .dfield { border-color:#2c2638; } #devp .dnote { color:#e0b341; }
   #devp .dmapcv { background:#0f0d16; border:1px solid #3d3352; }
   #devp .dfright select { max-width:100%; } #devp button { white-space:nowrap; } #devp .dsideRow { flex-wrap:wrap; }
-  #devp .dslider { display:flex; gap:8px; align-items:center; width:100%; } #devp .dslider input[type=range] { flex:1; padding:0; accent-color:#7a4bb0; } #devp .dslider input[type=number] { width:78px; }
+  #devp .dslider { display:flex; gap:8px; align-items:center; width:100%; } #devp .dslider input[type=range] { flex:1; padding:0; accent-color:#7a4bb0; } #devp .dslider input[type=number] { width:78px; } #devp .dslider input[type=range] { -webkit-appearance:auto; appearance:auto; height:22px; min-width:110px; width:auto; background:none; border:0; box-shadow:none; }
   #devp .dfile { display:flex; align-items:center; gap:6px; padding:3px 6px; font-size:12px; } #devp .dfile .dnavname { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #devp .dfile small { color:#a99cc4; }
   #devp .dupload { display:inline-block; cursor:pointer; padding:7px 12px; border-radius:6px; border:1px dashed #7a4bb0; color:#e2c7ff; font-size:12px; margin:8px 0; } #devp .dupload:hover { background:#1f1a2a; }
   @media (max-width:700px) { #devp .dcard { height:100vh; border-radius:0; border:0; } }
@@ -626,7 +626,7 @@
   <div id="banner"></div>
   <div id="crosshair"></div><div id="hitm"></div><div id="flash"></div>
   <div id="spectate" class="hidden">SPECTATING</div>
-  <div id="specbar" class="hidden"><button id="specprev">&#9664;</button><span id="specname">-</span><button id="specnext">&#9654;</button><button id="specfree" title="Fly a free camera (F)">Free cam</button><button id="specthird" title="Third person (V)">3rd person</button><button id="spechud" title="Hide the HUD for clean footage (H)">&#128065; HUD: full</button><button id="specrec" title="Record a clip (F9, Shift+F9 = whole screen)">&#9210; Record</button><button id="specclips" title="Your recorded clips">Clips</button><span id="specctl" class="hidden"><button id="specpause">Pause</button><button id="specend">End match</button><button id="speckick">Kick</button></span><button id="specleave">LEAVE</button><small id="spechint">Click or arrow keys to switch player &middot; F free cam &middot; V third person &middot; H HUD</small></div>
+  <div id="specbar" class="hidden"><button id="specprev">&#9664;</button><span id="specname">-</span><button id="specnext">&#9654;</button><button id="specfree" title="Fly a free camera (F)">Free cam</button><button id="specthird" title="Third person (V)">3rd person</button><button id="spechud" title="Hide the HUD for clean footage (H)">&#128065; HUD: full</button><button id="specrec" title="Record a clip (F9, Shift+F9 = whole screen)">&#9210; Record</button><button id="specclips" title="Your recorded clips">Clips</button><span id="specctl" class="hidden"><button id="spectake" title="Play the bot you are following (secretly)">Take over</button><button id="specpause">Pause</button><button id="specend">End match</button><button id="speckick">Kick</button></span><button id="specleave">LEAVE</button><small id="spechint">Click or arrow keys to switch player &middot; F free cam &middot; V third person &middot; H HUD</small></div>
   <button id="specshow" class="hidden">&#128065; Show HUD (H)</button>
   <div id="status"></div>
   <div id="ammo"><i id="ammogain"></i><b id="ammon">15</b><small>AMMO</small><div id="firebar"></div></div>
@@ -694,6 +694,7 @@
       <button id="adminbtn"><i>&#128737;</i>Admin</button>
       <button id="devbtn" class="hidden"><i>&#128295;</i>Dev panel</button>
       <button id="gamesmenubtn"><i>&#9638;</i>All games</button>
+      <button id="suggestbtn"><i>&#9993;</i>Suggest</button>
     </div></div>
 </div>
     </div>

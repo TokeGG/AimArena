@@ -3,12 +3,25 @@
 // one that is on by default, `power:<id>` adds one that is off by default. The server checks every one; the owner has them all.
 export const DEV_POWERS = [
   { id: 'tuning', label: 'Skills tuning', hint: 'Change skill cooldowns and costs in the dev panel', on: true },
-  { id: 'maps', label: 'Maps', hint: 'The map editor and custom maps: create, save, delete, switch built-in map walls', on: true },
+  { id: 'maps', label: 'Maps', hint: 'The map editor and custom maps: create, save, delete, edit built-in map walls', on: true },
   { id: 'models', label: 'Models, animations and sounds', hint: 'Upload and choose the player body, gun, sounds and the Warrior animation numbers', on: true },
   { id: 'cinema', label: 'Cinematic view and recording', hint: 'Record clips (F9) and use the clips window while watching a match', on: true },
+  { id: 'botmatch', label: 'Start bot battles', hint: 'Bots against bots on any map, watched live', on: true },
+  { id: 'notes', label: 'Send notes and requests', hint: 'Write notes about skills and requests for changes to the owner (Requests page)', on: true },
+  { id: 'redeploy', label: 'Redeploy the server', hint: 'The Redeploy button (needs the server\'s deploy hook to be set)', on: true },
+  { id: 'maintain', label: 'Announcements and maintenance mode', hint: 'Send announcements to everyone and switch maintenance mode on', on: false },
+  { id: 'players', label: 'Players tab: see accounts', hint: 'Search accounts and see their rating, stats and bans. Never tags or powers', on: false },
+  { id: 'ratings', label: 'Change ratings and reset stats', hint: 'Set a rating, reset someone\'s stats', on: false },
   { id: 'moderate', label: 'Moderation: kick and ban', hint: 'Ban and unban accounts and IPs, and kick players from inside a match', on: false },
   { id: 'matchctl', label: 'Control other people\'s matches', hint: 'Pause, resume or end a match you are watching', on: false },
+  { id: 'botadmin', label: 'Bot skill levels', hint: 'Change how well Easy, Normal, Hard and Insane bots aim (Bots page)', on: false },
+  { id: 'botnames', label: 'Bot names', hint: 'Edit the names bots play under', on: false },
+  { id: 'hudall', label: 'HUD default for everyone', hint: 'Publish a HUD layout as everyone\'s starting layout', on: false },
+  { id: 'requestsadm', label: 'Manage requests', hint: 'Mark requests done or delete them', on: false },
+  { id: 'suggestions', label: 'Suggestion box', hint: 'Read and delete what players send in', on: false },
+  { id: 'takeover', label: 'Take over a bot in a match', hint: 'Secretly play a bot in a live match you are watching', on: false },
   { id: 'watchall', label: 'Watch any match, live', hint: 'Watch private matches and watch without the delay', on: false },
+  { id: 'changelog', label: 'The full staff log', hint: 'Every staff action in the Log tab, not only flags and reports', on: false },
 ];
 export const DEV_POWER_IDS = DEV_POWERS.map((p) => p.id);
 export function hasPower(grants, id) {

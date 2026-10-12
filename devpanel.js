@@ -4,6 +4,7 @@ import { registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS } from '/si
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
+import { staffTab } from '/staffui.js';
 import { DEV_POWERS, hasPower, withPower } from '/devpowers.js';
 import { loadAssets, state as assetState } from '/assets.js';
 let baseIcons = null;
@@ -38,7 +39,7 @@ const ICON_PICKS = ['⚡', '✨', '❤️', '🛡️', '💨', '🔥', '❄️',
 const KINDS = ['cover', 'low', 'shield', 'temple'];
 const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a' };
 
-export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null, powers = null }) {
+export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null, powers = null, watch = () => {} }) {
   const may = (id) => !powers || powers.includes(id); // what the owner left on for this dev (null = everything)
   if (document.getElementById('devp')) return;
   const live = await loadTuning(SPELLS, MAPS, ICON);
@@ -440,7 +441,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   ahead.append(asum, $el('span', 'dgrow'), refresh); admView.appendChild(ahead);
   const atabs = $el('div', 'databs'); const abody = $el('div', 'dabody'); admView.append(atabs, abody);
   let permOpen = ''; const permDraft = {}; // which dev is open in Permissions, and unsaved power edits
-  const ATABS = [['dashboard', 'Dashboard'], ['players', 'Players'], ['moderation', 'Moderation'], ['announce', 'Announce'], ['permissions', 'Permissions'], ['log', 'Log']];
+  const ATABS = [['dashboard', 'Dashboard'], ['players', 'Players'], ...(may('players') || may('ratings') ? [['accounts', 'Accounts']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []), ...(may('maintain') ? [['announce', 'Announce']] : []),
+    ...(may('botmatch') || may('botadmin') || may('botnames') ? [['bots', 'Bots']] : []), ['requests', 'Requests'], ...(may('maintain') || may('hudall') || may('redeploy') ? [['server', 'Server']] : []), ...(powers === null ? [['permissions', 'Permissions']] : []), ['log', 'Log']];
   let atab = 'dashboard', data = null;
   const esc = (v) => String(v ?? '');
   const tbl = (head, rowsData, empty) => {
@@ -469,6 +471,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       abody.appendChild(tbl(['Name', 'Account', 'Room'], data.online.map((o) => [o.name, o.uid || 'guest', `${o.room} (${o.mode})`]), 'Nobody is online.'));
       abody.appendChild($el('h4', '', 'Recent actions'));
       abody.appendChild(tbl(['When', 'What'], data.log.slice().reverse().slice(0, 12).map((e) => [new Date(e.t).toLocaleString(), `${esc(e.who)}: ${esc(e.kind)} ${esc(e.detail)}`]), 'Nothing yet.'));
+    } else if (['accounts', 'bots', 'requests', 'server'].includes(atab)) {
+      staffTab(atab, abody, { api, say: (t) => { asum.textContent = t; }, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload: loadAdmin });
     } else if (atab === 'players') {
       abody.appendChild(tbl(['Name', 'Account', 'IP hash', 'Room', ''], data.online.map((o) => { const w = $el('span'); if (o.uid) { const b = $el('button', 'dsmall', 'Ban account'); b.onclick = () => doBan('user', o.uid); w.appendChild(b); } const b2 = $el('button', 'dsmall', 'Ban IP'); b2.onclick = () => doBan('ip', o.ip); w.appendChild(b2); return [o.name, o.uid || 'guest', o.ip, `${o.room} (${o.mode})`, w]; }), 'Nobody is online right now.'));
     } else if (atab === 'moderation') {

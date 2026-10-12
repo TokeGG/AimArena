@@ -6,7 +6,7 @@ import { fetchModel } from './modelpack.js';
 const registry = new Map(); // material name -> { map, normalMap, emissiveMap }
 const loading = new Map(); // pack file -> Promise<boolean>
 
-function parseGlb(buf) {
+export function parseGlb(buf) {
   const dv = new DataView(buf);
   let off = 12, json = null, bin = new Uint8Array(0);
   while (off < buf.byteLength) {
@@ -18,7 +18,7 @@ function parseGlb(buf) {
   }
   return { json, bin };
 }
-function decode(bytes, mime) {
+export function decode(bytes, mime) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: mime }));
     const img = new Image();

@@ -44,6 +44,9 @@ export class RigAnimator {
     /** How far the hips sit lower than usual (a landing, a lunge into a strike). */
     drop = 0;
     deadK = 0;
+    /** 0..1 how crouched the character is (set by the game); mv: the current move amount. */
+    crK = 0;
+    mv = 0;
     opts;
     style;
     lastVf = 0;
@@ -116,10 +119,17 @@ export class RigAnimator {
     get lungeZ() {
         return this.lunge;
     }
+    /** A running/walking number: walking numbers at a stroll, running ones at a run, blended between; crouching scales the stride. */
+    gait(k) {
+        const t = smooth((this.mv - 0.4) / 0.3);
+        const v = lerp(fxNum('walking', k), fxNum('running', k), t);
+        return k === 'strideScale' ? v * lerp(1, fxNum('crouch', 'stride'), this.crK) : v;
+    }
     update(p) {
         this.tgt.fill(0);
         this.rate.fill(14);
         const { phase, move, casting, time, dt } = p;
+        this.mv = move;
         const o = this.opts;
         const sty = this.style;
         // starts lean the body forward and stops lean it back, smoothed so the speed readout's jitter never shows
@@ -131,7 +141,7 @@ export class RigAnimator {
         this.sign += ((p.vf < -0.6 ? -1 : 1) - this.sign) * (1 - Math.exp(-14 * dt));
         const sin = Math.sin(phase);
         const cos = Math.cos(phase);
-        const stride = sin * move * this.sign * fxNum('running', 'armSwing');
+        const stride = sin * move * this.sign * this.gait('armSwing');
         const breathe = Math.sin(time * 2.0);
         const idle = 1 - move;
         const airborne = clamp((p.air - 0.04) * 6, 0, 1);
@@ -151,7 +161,7 @@ export class RigAnimator {
         const falling = airborne > 0 && this.vy < 0 ? 1 : 0;
         const walk = move * (1 - airborne);
         // ---- legs: thigh swing, knee bend on the forward swing, foot kept roughly flat
-        const sw = o.stride * fxNum('running', 'strideScale');
+        const sw = o.stride * this.gait('strideScale');
         const lead = (s) => Math.max(0, -cos * s) * walk * this.sign; // knee flexes while the leg swings forward
         for (const s of [1, -1]) {
             const l = s === 1 ? 'l' : 'r';
@@ -188,7 +198,7 @@ export class RigAnimator {
             this.t(`thigh_${l}`, 2, s * (0.03 + 0.03 * walk - o.legIn), 20);
         }
         // ---- hips and torso: bob on each step, twist against the legs, roll into strafes, lean into the run
-        const lean = (0.1 * fxNum('running', 'lean') * clamp(p.vf / 7, -0.5, 1) + this.accel * 0.09) * sty.lean + breathe * 0.012 * fxNum('idle', 'breathing');
+        const lean = (0.1 * this.gait('lean') * clamp(p.vf / 7, -0.5, 1) + this.accel * 0.09) * sty.lean + breathe * 0.012 * fxNum('idle', 'breathing');
         const roll = -clamp(p.vs / 7, -1, 1) * 0.1 + sin * 0.035 * walk * sty.sway;
         this.t('hips', 1, stride * 0.16 * (s2(this.sign)), 14);
         this.t('hips', 2, sin * 0.045 * walk * sty.sway + Math.sin(time * 0.55) * 0.025 * idle, 14); // a slow shift of weight at rest
@@ -203,7 +213,7 @@ export class RigAnimator {
         this.t('head', 1, Math.sin(time * 0.45) * 0.07 * idle + stride * 0.08, 6);
         this.t('shoulder_l', 2, 0.02 + 0.012 * breathe, 10);
         this.t('shoulder_r', 2, -0.02 - 0.012 * breathe, 10);
-        this.bob += ((Math.abs(sin) * 0.035 * fxNum('running', 'bounce') * walk * sty.bounce + breathe * 0.006 * fxNum('idle', 'breathing')) - this.bob) * (1 - Math.exp(-16 * dt));
+        this.bob += ((Math.abs(sin) * 0.035 * this.gait('bounce') * walk * sty.bounce + breathe * 0.006 * fxNum('idle', 'breathing')) - this.bob) * (1 - Math.exp(-16 * dt));
         const dropT = -0.2 * land - 0.07 * plant - (sty.crouch + this.cp) * 0.28 * (1 - airborne) + (casting && sty.cast === 'raise' ? 0.02 : 0);
         this.drop += (dropT - this.drop) * (1 - Math.exp(-(land > 0.05 ? 30 : 16) * dt));
         // at the top of a jump the body curls (a rogue's tuck) or opens (a priest's float); on take-off it arches back

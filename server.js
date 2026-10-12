@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Room, BOT_LEVEL_IDS } from './game.js';
+import { Room, BOT_LEVEL_IDS, BOT_LEVELS, setBotNames, getBotNames, DEFAULT_BOT_NAMES } from './game.js';
 import { Lobby } from './lobby.js';
 import { attachWebSocket } from './ws-lite.js';
 import { createStore } from './store.js';
@@ -30,7 +30,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'mapview3d.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -140,6 +140,44 @@ const tuneReady = (async () => { try {
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
   const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) registerCustomMap(d); }
 } catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
+
+// ---- staff tools state (each kept in the store): maintenance mode, notes and requests, suggestions, HUD default, bot levels and names
+let maint = { on: false, text: '' };
+let notes = []; // { id, by, text, at, done }
+let suggestions = []; // { id, by, text, at }
+let hudDefault = null;
+const BASE_BOT_LEVELS = JSON.parse(JSON.stringify(BOT_LEVELS));
+const staffReady = (async () => {
+  try { await tuneReady; } catch { /* defaults */ }
+  const get = async (k, f) => { try { const j = await store.get(k); if (j) f(JSON.parse(j)); } catch { /* none saved */ } };
+  await get('cfg:maint', (j) => { maint = { on: !!j.on, text: String(j.text || '').slice(0, 160) }; });
+  await get('cfg:notes', (j) => { if (Array.isArray(j)) notes = j.slice(-200); });
+  await get('cfg:suggestions', (j) => { if (Array.isArray(j)) suggestions = j.slice(-200); });
+  await get('cfg:hudlayout', (j) => { hudDefault = cleanHud(j); });
+  await get('cfg:botlevels', (j) => applyBotLevels(j));
+  await get('cfg:botnames', (j) => setBotNames(j));
+})();
+const saveKey = (k, v) => store.set(k, JSON.stringify(v)).catch(() => {});
+function applyBotLevels(raw) {
+  for (const id of BOT_LEVEL_IDS) {
+    const o = raw && typeof raw === 'object' ? raw[id] : null;
+    const lo = Number(o && o[0]), hi = Number(o && o[1]);
+    BOT_LEVELS[id][0] = BASE_BOT_LEVELS[id][0]; BOT_LEVELS[id][1] = BASE_BOT_LEVELS[id][1];
+    if (Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && hi <= 1 && lo <= hi) { BOT_LEVELS[id][0] = Math.round(lo * 1000) / 1000; BOT_LEVELS[id][1] = Math.round(hi * 1000) / 1000; }
+  }
+}
+/** A HUD layout as the client stores it: { itemId: { dx, dy, s, hide } }, numbers kept small. */
+function cleanHud(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  for (const [id, o] of Object.entries(raw).slice(0, 20)) {
+    if (!/^[a-z]{2,16}$/.test(id) || !o || typeof o !== 'object') continue;
+    out[id] = { dx: Math.max(-2000, Math.min(2000, Math.round(Number(o.dx) || 0))), dy: Math.max(-2000, Math.min(2000, Math.round(Number(o.dy) || 0))), s: Math.max(0.5, Math.min(2, Number(o.s) || 1)), hide: !!o.hide };
+  }
+  return Object.keys(out).length ? out : null;
+}
+const STAFF_KINDS = new Set(['tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover']);
+const suggestLimit = makeLimiter(3, 3_600_000);
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
 const sameKey = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
@@ -163,7 +201,7 @@ const SEC_HEADERS = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Strict-Transport-Security': 'max-age=31536000', // browsers ignore this over plain http, so it only bites on the https site
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss: http://127.0.0.1:47619 https://mmoarena.onrender.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data: ws: wss: http://127.0.0.1:47619 https://mmoarena.onrender.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
 };
 
 const ADMIN_PAGE = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Aim Arena Admin</title>\n<style>\n  :root { --gold:#c9a24a; --gold-d:#6b5a35; --dim:#8b8372; --line:#3a352c; --panel2:linear-gradient(180deg,rgba(34,30,26,.94),rgba(16,14,12,.94)); --serif:Georgia,'Palatino Linotype','Book Antiqua',serif; }\n  * { box-sizing:border-box; }\n  body { margin:0; background:radial-gradient(ellipse at 50% 0,#2a1c12,#0b0d12 70%) fixed; color:#e6e9ef; font:15px/1.4 system-ui,Segoe UI,Roboto,sans-serif; padding:24px 16px 60px; }\n  .wrap { max-width:1000px; margin:0 auto; }\n  h1 { font-family:var(--serif); letter-spacing:.3em; text-transform:uppercase; font-size:34px; margin:0 0 4px; background:linear-gradient(#fff6d0,#f0b84a 52%,#8a5a12); -webkit-background-clip:text; background-clip:text; color:transparent; }\n  a { color:var(--gold); }\n  .card { background:var(--panel2); border:2px solid var(--gold-d); border-radius:12px; padding:16px; margin:14px 0; box-shadow:0 10px 40px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,220,150,.08); }\n  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }\n  input, select, button { font:inherit; color:#e9dcc0; background:#15141a; border:1px solid var(--gold-d); border-radius:6px; padding:8px 12px; }\n  button { background:#1d1b20; }\n  input { flex:1; min-width:180px; }\n  button { cursor:pointer; } button:hover { border-color:var(--gold); }\n  button.go { background:linear-gradient(#f0c260,#b0781c); color:#2a1900; font-weight:700; border-color:#5c3d08; font-family:var(--serif); }\n  button.on { background:linear-gradient(180deg,#f6d374,#d3a232); border-color:#fff0b8; color:#2b1d03; font-weight:700; }\n  #msg { margin-top:10px; min-height:20px; font-size:14px; }\n  .ok { color:#8be28b; } .bad { color:#ff9a85; } .dim { color:var(--dim); }\n  table { border-collapse:collapse; width:100%; font-size:13px; }\n  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid rgba(226,184,74,.15); vertical-align:top; word-break:break-word; }\n  th { color:var(--gold); font:700 10px var(--serif); letter-spacing:2px; text-transform:uppercase; }\n  code { background:rgba(0,0,0,.45); padding:1px 5px; border-radius:4px; }\n  .hidden { display:none; }\n  #trace { font:12px/1.5 ui-monospace,Consolas,monospace; color:var(--dim); white-space:pre-wrap; margin-top:8px; }\n</style></head>\n<body><div class=\"wrap\">\n  <h1>Admin</h1>\n  <div class=\"dim\"><a href=\"/\">&larr; Back to the game</a> &middot; <span id=\"ver\"></span></div>\n\n  <div class=\"card\">\n    <div class=\"row\">\n      <input id=\"key\" type=\"password\" placeholder=\"Admin key\" autocomplete=\"off\">\n      <button id=\"show\">Show</button>\n      <button id=\"go\" class=\"go\">Unlock</button>\n    </div>\n    <div id=\"msg\" class=\"dim\">Checking the server...</div>\n    <div id=\"trace\"></div>\n  </div>\n\n  <div id=\"panel\" class=\"hidden\">\n    <div class=\"card\"><div class=\"row\"><input id=\"antext\" maxlength=\"200\" placeholder=\"Announcement for players\"><select id=\"anto\"><option value=\"aim\">Aim Arena</option><option value=\"mmo\">MMO Arena</option><option value=\"both\">Both games</option></select><button id=\"ango\" class=\"go\">Announce</button></div></div>\n    <div class=\"row\" style=\"margin-bottom:10px\">\n      <button data-tab=\"online\" class=\"on\">Online</button>\n      <button data-tab=\"log\">Flags &amp; reports</button>\n      <button data-tab=\"bans\">Bans</button>\n      <button data-tab=\"ban\">Ban someone</button>\n      <button data-tab=\"titles\">Owner &amp; titles</button>\n      <button id=\"refresh\">&#8635; Refresh</button>\n      <button id=\"lock\">Lock</button>\n    </div>\n    <div class=\"card\"><div id=\"t-online\"></div><div id=\"t-log\" class=\"hidden\"></div><div id=\"t-bans\" class=\"hidden\"></div>\n      <div id=\"t-titles\" class=\"hidden\">\n        <h3 style=\"margin:0 0 6px;color:var(--gold)\">Owner account</h3>\n        <div class=\"dim\" id=\"ownerinfo\" style=\"margin-bottom:6px\"></div>\n        <div class=\"row\"><input id=\"ownname\" placeholder=\"your game account name\"><button id=\"ownset\" class=\"go\">Make owner</button><button id=\"ownclear\">Clear</button></div>\n        <div class=\"dim\" style=\"margin-top:6px\">The owner can type any title, icon and name colour in Profile &gt; Edit profile.</div>\n        <h3 style=\"margin:18px 0 6px;color:var(--gold)\">Award a title to a player</h3>\n        <div class=\"row\" style=\"margin-bottom:8px\"><input id=\"gname\" placeholder=\"account name\"><button id=\"gload\">Show their awards</button></div>\n        <div class=\"row\"><input id=\"gtext\" maxlength=\"20\" placeholder=\"title (e.g. Founder)\"><input id=\"gicon\" maxlength=\"8\" placeholder=\"icon (emoji)\" style=\"max-width:130px\"><input id=\"gcolor\" type=\"color\" value=\"#ffd54a\" style=\"max-width:56px;padding:2px\"><button id=\"gadd\" class=\"go\">Award</button></div>\n        <div id=\"glist\" style=\"margin-top:10px\"></div>\n      </div>\n      <div id=\"t-ban\" class=\"hidden\">\n        <div class=\"row\" style=\"margin-bottom:8px\">\n          <select id=\"btype\"><option value=\"user\">Account name</option><option value=\"ip\">IP hash</option></select>\n          <input id=\"bid\" placeholder=\"account name or IP hash\">\n        </div>\n        <div class=\"row\">\n          <select id=\"bhours\"><option value=\"1\">1 hour</option><option value=\"24\">1 day</option><option value=\"168\">1 week</option><option value=\"0\">Permanent</option></select>\n          <input id=\"breason\" placeholder=\"reason\">\n          <button id=\"bgo\" class=\"go\">Ban</button>\n        </div>\n      </div>\n    </div>\n  </div>\n</div>\n<script>\n(function () {\n  var $ = function (id) { return document.getElementById(id); };\n  var KEY = 'aim-admin-key';\n  var traceLines = [];\n  function trace(s) { traceLines.push(s); if (traceLines.length > 8) traceLines.shift(); $('trace').textContent = traceLines.join('\\n'); }\n  function esc(t) { return String(t == null ? '' : t).replace(/[&<>\"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]; }); }\n  function say(text, cls) { $('msg').textContent = text; $('msg').className = cls || ''; }\n\n  function tok() { try { return JSON.parse(localStorage.getItem('aimarena.token') || '\"\"') || ''; } catch (e) { return ''; } }\n  function hdr() {\n    var h = { 'x-admin-key': $('key').value.trim(), 'Content-Type': 'application/json' };\n    if (!h['x-admin-key'] && tok()) h.Authorization = 'Bearer ' + tok();\n    return h;\n  }\n  function api(path, body) {\n    var ac = new AbortController(), timer = setTimeout(function () { ac.abort(); }, 15000);\n    trace((body ? 'POST ' : 'GET ') + path + ' ...');\n    return fetch(path, {\n      method: body ? 'POST' : 'GET', cache: 'no-store', signal: ac.signal,\n      headers: hdr(),\n      body: body ? JSON.stringify(body) : undefined\n    }).then(function (r) {\n      return r.text().then(function (txt) {\n        trace('  -> HTTP ' + r.status + ' (' + txt.length + ' bytes)');\n        try { return JSON.parse(txt); } catch (e) { return { ok: false, error: 'Server answered HTTP ' + r.status + ' but not with data: ' + txt.slice(0, 100) }; }\n      });\n    }).catch(function (e) {\n      trace('  -> failed: ' + (e && e.name));\n      return { ok: false, error: e && e.name === 'AbortError' ? 'The server did not answer in 15 seconds. It may be waking up; try again.' : 'Could not reach the server.' };\n    }).then(function (d) { clearTimeout(timer); return d; });\n  }\n\n  function table(head, rows, empty) {\n    if (!rows.length) return '<div class=\"dim\">' + esc(empty) + '</div>';\n    return '<table><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' + rows.join('') + '</table>';\n  }\n  function draw(d) {\n    var online = (d.online || []).map(function (o) {\n      return '<tr><td>' + esc(o.name) + '</td><td>' + esc(o.uid || 'guest') + '</td><td><code>' + esc(o.ip) + '</code></td><td>' + esc(o.room) + ' (' + esc(o.mode) + ')</td><td>' +\n        (o.uid ? '<button data-qt=\"user\" data-qid=\"' + esc(o.uid) + '\">Ban account</button> ' : '') + '<button data-qt=\"ip\" data-qid=\"' + esc(o.ip) + '\">Ban IP</button></td></tr>';\n    });\n    $('t-online').innerHTML = table(['Name', 'Account', 'IP hash', 'Room', ''], online, 'Nobody is online right now.');\n    var log = (d.log || []).map(function (e) {\n      return '<tr><td>' + esc(new Date(e.t).toLocaleString()) + '</td><td>' + esc(e.kind) + (e.flag ? ' / ' + esc(e.flag) : '') + (e.reason ? ' / ' + esc(e.reason) : '') + (e.sev ? ' (' + esc(e.sev) + ')' : '') +\n        '</td><td>' + esc(e.who) + (e.by ? '<br><small>by ' + esc(e.by) + '</small>' : '') + '</td><td><code>' + esc(e.ip || '') + '</code></td><td>' + esc(e.detail || '') + '</td></tr>';\n    });\n    $('t-log').innerHTML = table(['When', 'Type', 'Who', 'IP hash', 'Detail'], log, 'Nothing has been flagged or reported yet.');\n    var bans = (d.bans || []).map(function (b) {\n      return '<tr><td>' + esc(b.type) + '</td><td>' + esc(b.id) + '</td><td>' + (b.until ? esc(new Date(b.until).toLocaleString()) : 'permanent') + '</td><td>' + esc(b.reason) + '</td><td><button data-un=\"' + esc(b.type) + '|' + esc(b.id) + '\">Unban</button></td></tr>';\n    });\n    $('ownerinfo').textContent = (d.owners && d.owners.length) ? 'Current owner: ' + d.owners.join(', ') : 'No owner set yet.';\n    $('t-bans').innerHTML = table(['Type', 'Id', 'Until', 'Reason', ''], bans, 'No active bans.');\n  }\n  function tab(name) {\n    ['online', 'log', 'bans', 'ban', 'titles'].forEach(function (n) { $('t-' + n).classList.toggle('hidden', n !== name); });\n    Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.classList.toggle('on', b.dataset.tab === name); });\n  }\n  function load() {\n    if (!$('key').value.trim() && !tok()) { say('Type your admin key first.', 'bad'); return Promise.resolve(); }\n    say('Checking the key...', 'dim');\n    return api('/api/admin/log').then(function (d) {\n      if (!d || !d.ok) { say((d && d.error) || 'Failed.', 'bad'); $('panel').classList.add('hidden'); return; }\n      try { if ($('key').value.trim()) sessionStorage.setItem(KEY, $('key').value.trim()); } catch (e) {}\n      say('Unlocked. ' + (d.online || []).length + ' online, ' + (d.log || []).length + ' log entries, ' + (d.bans || []).length + ' bans.', 'ok');\n      $('panel').classList.remove('hidden');\n      try { draw(d); } catch (e) { say('Unlocked, but drawing failed: ' + e.message, 'bad'); }\n    });\n  }\n\n\n  function glist(d) {\n    if (!d.ok) { $('glist').innerHTML = '<div class=\"bad\">' + esc(d.error || 'Failed') + '</div>'; return; }\n    $('glist').innerHTML = '<div class=\"dim\" style=\"margin-bottom:4px\">' + esc(d.username || $('gname').value) + (d.owner ? ' (owner)' : '') + ' awards:</div>' + ((d.grants || []).map(function (g) {\n      return '<div class=\"row\" style=\"margin:3px 0\"><span style=\"color:' + esc(g.color) + '\">' + esc(g.icon || '') + ' ' + esc(g.text || '') + '</span><button data-ungrant=\"' + esc(g.id) + '\">Remove</button></div>';\n    }).join('') || '<div class=\"dim\">None yet.</div>');\n  }\n  $('ownset').onclick = function () { api('/api/admin/owner', { username: $('ownname').value.trim() }).then(function (r) { if (!r.ok) { say(r.error || 'Failed', 'bad'); return; } $('ownerinfo').textContent = 'Current owner: ' + (r.owners.join(', ') || 'none'); say('Owner saved.', 'ok'); }); };\n  $('ownclear').onclick = function () { api('/api/admin/owner', { username: '' }).then(function (r) { $('ownerinfo').textContent = r.ok && r.owners.length ? 'Current owner: ' + r.owners.join(', ') : 'No owner set yet.'; say('Owner cleared.', 'ok'); }); };\n  $('gload').onclick = function () { api('/api/admin/grants?user=' + encodeURIComponent($('gname').value.trim())).then(glist); };\n  $('gadd').onclick = function () { api('/api/admin/grant', { username: $('gname').value.trim(), text: $('gtext').value, icon: $('gicon').value, color: $('gcolor').value }).then(function (r) { if (!r.ok) { say(r.error || 'Failed', 'bad'); return; } say('Awarded.', 'ok'); $('gtext').value = ''; $('gicon').value = ''; return api('/api/admin/grants?user=' + encodeURIComponent($('gname').value.trim())).then(glist); }); };\n  $('ango').onclick = function () { say('Sending...', 'dim'); api('/api/admin/announce', { text: $('antext').value, target: $('anto').value }).then(function (r) { say(r.ok ? 'Announcement sent.' + (r.note ? ' ' + r.note : '') : (r.error || 'Failed.'), r.ok ? 'ok' : 'bad'); if (r.ok) $('antext').value = ''; }); };\n  $('go').onclick = load;\n  $('refresh').onclick = load;\n  $('key').addEventListener('keydown', function (e) { if (e.key === 'Enter') load(); });\n  $('show').onclick = function () { var k = $('key'); k.type = k.type === 'password' ? 'text' : 'password'; $('show').textContent = k.type === 'password' ? 'Show' : 'Hide'; };\n  $('lock').onclick = function () { try { sessionStorage.removeItem(KEY); } catch (e) {} $('key').value = ''; $('panel').classList.add('hidden'); say('Locked.', 'dim'); };\n  document.addEventListener('click', function (e) {\n    var t = e.target.closest ? e.target.closest('button') : null; if (!t) return;\n    if (t.dataset.tab) tab(t.dataset.tab);\n    else if (t.dataset.qt) { $('btype').value = t.dataset.qt; $('bid').value = t.dataset.qid; tab('ban'); $('breason').focus(); }\n    else if (t.dataset.ungrant) { api('/api/admin/ungrant', { username: $('gname').value.trim(), gid: t.dataset.ungrant }).then(function () { return api('/api/admin/grants?user=' + encodeURIComponent($('gname').value.trim())); }).then(glist); }\n    else if (t.dataset.un) { var p = t.dataset.un.split('|'); api('/api/admin/unban', { type: p[0], id: p[1] }).then(load); }\n  });\n  $('bgo').onclick = function () {\n    api('/api/admin/ban', { type: $('btype').value, id: $('bid').value.trim(), hours: Number($('bhours').value), reason: $('breason').value }).then(function (r) {\n      if (!r.ok) { say(r.error || 'Ban failed.', 'bad'); return; }\n      $('bid').value = ''; $('breason').value = ''; load().then(function () { say('Banned.', 'ok'); tab('bans'); });\n    });\n  };\n\n  fetch('/api/admin/ping', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {\n    $('ver').textContent = 'server v' + j.version;\n    if (!j.enabled && !tok()) { say('Admin is switched off on the server: ADMIN_KEY is not set (or shorter than 12 characters). On Render open Environment, add ADMIN_KEY, save, wait for the redeploy, then reload this page.', 'bad'); return; }\n    say('Admin is on. Enter your key and press Unlock.', 'dim');\n    var saved = ''; try { saved = sessionStorage.getItem(KEY) || ''; } catch (e) {}\n    if (saved) { $('key').value = saved; load(); }\n    else if (tok()) { say('Checking your account...', 'dim'); load().then(function () { if (!$('panel').classList.contains('hidden')) say('Unlocked with your owner account.', 'ok'); }); }\n  }).catch(function () { say('Could not reach the server.', 'bad'); });\n})();\n</script></body></html>\n";
@@ -178,11 +216,11 @@ const bearer = (req) => String(req.headers.authorization || '').replace(/^Bearer
 /** Owner-only moderation API. Disabled unless the ADMIN_KEY env var (12+ characters) is set. */
 async function handleAdmin(req, res, route) {
   // the owner's signed-in account opens the panel without the key (the same account as in MMO Arena)
-  let sessionOwner = false, sessionDev = '';
+  let sessionOwner = false, sessionDev = '', sessionName = '';
   const tk = bearer(req);
-  if (tk) { try { const su = await auth.userFromToken(tk); sessionOwner = !!su && isOwner(su.username); if (su && !sessionOwner && isDev(su.username)) sessionDev = su.username; } catch { /* fall back to the key */ } }
+  if (tk) { try { const su = await auth.userFromToken(tk); sessionOwner = !!su && isOwner(su.username); if (su) sessionName = su.username; if (su && !sessionOwner && isDev(su.username)) sessionDev = su.username; } catch { /* fall back to the key */ } }
   // devs get the dev tools and moderation; owner-only: who is owner or dev, titles, announcements
-  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant|announce)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
+  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
   if (!sessionOwner && !sessionDev) {
   if (ADMIN_KEY.length < 12) return sendJson(res, 503, { ok: false, error: 'Admin is switched off on the server. On Render open Environment, add ADMIN_KEY (12 or more characters), save and let it redeploy, then type that same key here.' });
   if (!sameKey(String(req.headers['x-admin-key'] || '').trim(), ADMIN_KEY.trim())) {
@@ -192,7 +230,10 @@ async function handleAdmin(req, res, route) {
   }
   }
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
-    const need = route === '/api/admin/tuning' ? 'tuning' : /^\/api\/admin\/(maps|custommap)/.test(route) ? 'maps' : /^\/api\/admin\/asset/.test(route) ? 'models' : /^\/api\/admin\/(ban|unban)$/.test(route) ? 'moderate' : '';
+    const POWER_FOR = [[/^\/api\/admin\/tuning$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/asset/, 'models'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
+      [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
+      [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
+    const need = (POWER_FOR.find(([re]) => re.test(route)) || [])[1] || '';
     if (need && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
   }
   if (route === '/api/admin/tuning' && req.method === 'POST') { // dev panel: skill cooldowns and costs
@@ -212,6 +253,96 @@ async function handleAdmin(req, res, route) {
     await store.set('cfg:mapedits', JSON.stringify(mapEdits));
     mod.add({ kind: 'maps', who: 'dev panel', detail: `${MAPS[mb.id].name}: ${mb.walls === null ? 'reset to the original' : `${mapEdits[mb.id].length} walls saved`}` });
     return sendJson(res, 200, { ok: true, walls: MAPS[mb.id].walls, edited: !!mapEdits[mb.id] });
+  }
+
+  await staffReady;
+  const actor = sessionName || 'admin';
+  if (route === '/api/admin/maintenance' && req.method === 'POST') {
+    const b = await readJson(req);
+    maint = { on: !!b.on, text: String(b.text || '').replace(/[<>]/g, '').trim().slice(0, 160) };
+    await saveKey('cfg:maint', maint);
+    mod.add({ kind: 'maint', who: actor, detail: maint.on ? `maintenance mode on: ${maint.text}` : 'maintenance mode off' });
+    if (maint.on) announceHere(maint.text || 'The server is going into maintenance. New matches cannot start.', actor);
+    return sendJson(res, 200, { ok: true, maint });
+  }
+  if (route === '/api/admin/maintenance' && req.method === 'GET') return sendJson(res, 200, { ok: true, maint });
+  if (route === '/api/admin/players' && req.method === 'GET') { // search accounts
+    const q = String(new URL(req.url, 'http://x').searchParams.get('q') || '').trim().toLowerCase().slice(0, 24);
+    const rows = [];
+    const add = (u) => { if (u && !rows.some((r) => r.username === u.username)) rows.push({ username: u.username, rating: u.rating, kills: u.kills || 0, deaths: u.deaths || 0, played: u.mplayed || u.matches || 0, wins: u.mwins || u.wins || 0, xp: u.xp || 0, banned: mod.isBanned('user', u.username), dev: isDev(u.username), owner: isOwner(u.username) }); };
+    if (q) { try { add(await auth.getUser(q)); } catch { /* none */ } }
+    for (const u of (await auth.leaderboard('rating', 500).catch(() => [])).concat(await auth.leaderboard('wins', 500).catch(() => []))) if (!q || u.username.toLowerCase().includes(q)) { try { add(await auth.getUser(u.username)); } catch { /* skip */ } if (rows.length >= 30) break; }
+    return sendJson(res, 200, { ok: true, rows });
+  }
+  if (route === '/api/admin/player' && req.method === 'POST') { // ratings power: set a rating or reset stats
+    const b = await readJson(req);
+    const name = String(b.username || '').trim().toLowerCase();
+    if (!/^[a-z0-9_ .-]{2,24}$/.test(name)) return sendJson(res, 400, { ok: false, error: 'Type the account name.' });
+    if (isOwner(name) && !sessionOwner) return sendJson(res, 403, { ok: false, error: 'Only the owner can change the owner.' });
+    let u;
+    if (b.action === 'rating') { const r = Math.round(Number(b.value)); if (!Number.isFinite(r) || r < 100 || r > 3000) return sendJson(res, 400, { ok: false, error: 'A rating from 100 to 3000.' }); u = await auth.updateUser(name, (x) => { x.rating = r; }); }
+    else if (b.action === 'reset') u = await auth.updateUser(name, (x) => { x.kills = 0; x.deaths = 0; x.xp = 0; x.mplayed = 0; x.mwins = 0; x.matches = 0; x.wins = 0; x.rating = 1000; x.rivals = {}; });
+    else return sendJson(res, 400, { ok: false, error: 'Unknown action.' });
+    if (!u) return sendJson(res, 404, { ok: false, error: 'No account with that name.' });
+    mod.add({ kind: 'player', who: actor, detail: `${name}: ${b.action === 'rating' ? `rating set to ${u.rating}` : 'stats reset'}` });
+    return sendJson(res, 200, { ok: true, user: { username: u.username, rating: u.rating } });
+  }
+  if (route === '/api/admin/botlevels') {
+    if (req.method === 'POST') { const b = await readJson(req); applyBotLevels(b.levels === null ? null : b.levels); await saveKey('cfg:botlevels', b.levels === null ? null : b.levels); mod.add({ kind: 'botlevels', who: actor, detail: b.levels === null ? 'bot levels back to normal' : 'bot skill levels changed' }); }
+    return sendJson(res, 200, { ok: true, levels: BOT_LEVELS, base: BASE_BOT_LEVELS });
+  }
+  if (route === '/api/admin/botnames') {
+    if (req.method === 'POST') { const b = await readJson(req, 8192); const list = setBotNames(b.names); await saveKey('cfg:botnames', Array.isArray(b.names) ? list : null); mod.add({ kind: 'botnames', who: actor, detail: `${list.length} bot names` }); }
+    return sendJson(res, 200, { ok: true, names: getBotNames(), defaults: DEFAULT_BOT_NAMES });
+  }
+  if (route === '/api/admin/hudlayout' && req.method === 'POST') {
+    const b = await readJson(req, 8192);
+    hudDefault = b.layout === null ? null : cleanHud(b.layout);
+    await saveKey('cfg:hudlayout', hudDefault);
+    mod.add({ kind: 'hud', who: actor, detail: hudDefault ? 'new HUD default for everyone' : 'HUD default cleared' });
+    return sendJson(res, 200, { ok: true, layout: hudDefault });
+  }
+  if (route === '/api/admin/notes' && req.method === 'GET') return sendJson(res, 200, { ok: true, notes, canManage: sessionOwner || (sessionDev && can(sessionDev, 'requestsadm')), canSend: sessionOwner || (sessionDev && can(sessionDev, 'notes')) });
+  if (route === '/api/admin/notes' && req.method === 'POST') {
+    if (sessionDev && !can(sessionDev, 'notes')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    const b = await readJson(req);
+    const text = String(b.text || '').replace(/[<>]/g, '').trim().slice(0, 500);
+    if (text.length < 3) return sendJson(res, 400, { ok: false, error: 'Write a few words first.' });
+    notes.push({ id: crypto.randomBytes(5).toString('hex'), by: actor, text, at: Date.now(), done: false }); notes = notes.slice(-200);
+    await saveKey('cfg:notes', notes); mod.add({ kind: 'notes', who: actor, detail: text.slice(0, 80) });
+    return sendJson(res, 200, { ok: true, notes });
+  }
+  if (route === '/api/admin/notes/update' && req.method === 'POST') {
+    const b = await readJson(req); const n = notes.find((x) => x.id === b.id);
+    if (!n) return sendJson(res, 404, { ok: false, error: 'No such note.' });
+    if (b.delete) notes = notes.filter((x) => x !== n); else n.done = !!b.done;
+    await saveKey('cfg:notes', notes);
+    return sendJson(res, 200, { ok: true, notes });
+  }
+  if (route === '/api/admin/suggestions' && req.method === 'GET') {
+    if (sessionDev && !can(sessionDev, 'suggestions') && !can(sessionDev, 'requestsadm')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    return sendJson(res, 200, { ok: true, suggestions, canDelete: sessionOwner || (sessionDev && can(sessionDev, 'suggestions')) });
+  }
+  if (route === '/api/admin/suggestions/delete' && req.method === 'POST') {
+    const b = await readJson(req); suggestions = suggestions.filter((x) => x.id !== b.id); await saveKey('cfg:suggestions', suggestions);
+    return sendJson(res, 200, { ok: true, suggestions });
+  }
+  if (route === '/api/admin/redeploy' && req.method === 'POST') {
+    const hook = String(process.env.RENDER_DEPLOY_HOOK_URL || '').trim();
+    if (!/^https:\/\/api\.render\.com\/deploy\//.test(hook)) return sendJson(res, 400, { ok: false, error: 'This server has no deploy hook set (RENDER_DEPLOY_HOOK_URL).' });
+    try { const r = await fetch(hook, { method: 'POST' }); mod.add({ kind: 'redeploy', who: actor, detail: `redeploy requested (${r.status})` }); return sendJson(res, r.ok ? 200 : 502, { ok: r.ok, error: r.ok ? undefined : `Render answered ${r.status}.` }); } catch { return sendJson(res, 502, { ok: false, error: 'Could not reach Render.' }); }
+  }
+  if (route === '/api/admin/botmatch' && req.method === 'POST') { // bots against bots, watched live
+    const b = await readJson(req);
+    const mode = b.mode === 'ffa' ? 'ffa' : b.mode === 3 ? 3 : 2;
+    const map = typeof b.map === 'string' && MAPS[b.map] && !MAPS[b.map].hidden && b.map !== 'range' ? b.map : null;
+    if (!map || (mode === 'ffa') !== FFA_MAP_IDS.includes(map)) return sendJson(res, 400, { ok: false, error: 'Pick a map that fits the mode.' });
+    if (rooms.filter((r) => r.botmatch).length >= 4) return sendJson(res, 429, { ok: false, error: 'Four bot battles are already running.' });
+    const room = new Room(mode, map, { private: true, bots: BOT_LEVEL_IDS.includes(b.bots) ? b.bots : 'normal', onFlag });
+    room.rid = nextRid++; room.botmatch = actor; room.noStats = true;
+    rooms.push(room);
+    mod.add({ kind: 'botmatch', who: actor, detail: `${MAPS[map].name} (${mode === 'ffa' ? 'free-for-all' : mode + 'v' + mode})` });
+    return sendJson(res, 200, { ok: true, room: room.rid });
   }
   if (route === '/api/admin/dev' && req.method === 'POST') { // owner: make an account a dev (or take it away)
     const db = await readJson(req);
@@ -281,7 +412,8 @@ async function handleAdmin(req, res, route) {
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
     const liveRooms = rooms.filter((r) => r.humans().length > 0 && !r.range).length;
-    return sendJson(res, 200, { ok: true, log: mod.list(200), bans: mod.bans(), online, owners: [...ownerSet], devs: [...devSet], devGrants: Object.fromEntries(devGrants), rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
+    const fullLog = !sessionDev || can(sessionDev, 'changelog');
+    return sendJson(res, 200, { ok: true, log: fullLog ? mod.list(200) : mod.list(200).filter((e) => !STAFF_KINDS.has(e.kind)), bans: mod.bans(), online, owners: [...ownerSet], devs: [...devSet], devGrants: Object.fromEntries(devGrants), rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
   }
   if (route === '/api/admin/announce' && req.method === 'POST') { // a banner for Aim Arena, MMO Arena, or both
     const ab = await readJson(req);
@@ -376,7 +508,21 @@ async function handleApi(req, res, route) {
     }
     if (route === '/api/admin/ping') return sendJson(res, 200, { enabled: ADMIN_KEY.trim().length >= 12, version: VERSION });
     if (route === '/api/status') {
-      return sendJson(res, 200, { version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount(), sharedAccounts: sharedOn, serviceKey: String(process.env.SERVICE_KEY || '').trim().length >= 20 });
+      return sendJson(res, 200, { maint: maint.on ? maint.text || 'Maintenance' : '', version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount(), sharedAccounts: sharedOn, serviceKey: String(process.env.SERVICE_KEY || '').trim().length >= 20 });
+    }
+    if (route === '/api/hudlayout' && req.method === 'GET') { await staffReady; return sendJson(res, 200, { ok: true, layout: hudDefault }); }
+    if (route === '/api/suggest' && req.method === 'POST') { // the suggestion box: signed-in or not, a few a hour
+      await staffReady;
+      if (!suggestLimit(clientIp(req))) return sendJson(res, 429, { ok: false, error: 'You have sent a few already. Try again later.' });
+      const b = await readJson(req);
+      const text = String(b.text || '').replace(/[<>]/g, '').trim().slice(0, 300);
+      if (text.length < 5) return sendJson(res, 400, { ok: false, error: 'Write a little more.' });
+      let by = 'guest';
+      const tk = bearer(req);
+      if (tk) { try { const u = await auth.userFromToken(tk); if (u) by = u.username; } catch { /* guest */ } }
+      suggestions.push({ id: crypto.randomBytes(5).toString('hex'), by, text, at: Date.now() }); suggestions = suggestions.slice(-200);
+      await saveKey('cfg:suggestions', suggestions);
+      return sendJson(res, 200, { ok: true });
     }
     if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
     if (route === '/api/assets' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive, anim: animCfg }); }
@@ -641,6 +787,7 @@ async function handleJoin(ws, m) {
     try { user = await auth.userFromToken(m.token); } catch { user = null; }
   }
   if (ranked && !user) { send(ws, { t: 'error', msg: 'Sign in to play ranked.' }); return; }
+  if (maint.on && !(user && (isOwner(user.username) || isDev(user.username)))) { send(ws, { t: 'error', msg: maint.text || 'The game is in maintenance. Try again in a little while.' }); return; }
   if (user && mod.isBanned('user', user.username)) { send(ws, { t: 'error', msg: 'This account is suspended.' }); return; }
   if (user && sharedOn) { // a ban given in MMO Arena (or here) applies in both games
     let why = null;
@@ -782,12 +929,12 @@ async function spectate(ws, m) {
   let who = null;
   if (m.token) { try { const u = await auth.userFromToken(String(m.token)); if (u && (isOwner(u.username) || isDev(u.username))) who = u.username; } catch { /* watch as a normal spectator */ } }
   const live = !!who && can(who, 'watchall');
-  const room = rooms.find((r) => r.rid === m.room && !r.range && (!r.private || live));
+  const room = rooms.find((r) => r.rid === m.room && !r.range && (!r.private || live || (who && r.botmatch === who)));
   if (ws.readyState !== 1 || ws.player || ws.specRoom) return;
   if (!room || room.specs.size >= 20) { send(ws, { t: 'error', msg: 'That game is no longer available.' }); return; }
   ws.spDev = who; ws.spLive = live;
   room.specs.add(ws); ws.specRoom = room;
-  send(ws, { t: 'welcome', spec: true, id: -1, team: 0, mode: room.mode, map: room.mapId, ranked: !!room.ranked, loadout: [], name: 'Spectator', ctl: who ? { pause: can(who, 'matchctl'), end: can(who, 'matchctl'), kick: can(who, 'moderate'), live } : null });
+  send(ws, { t: 'welcome', spec: true, id: -1, team: 0, mode: room.mode, map: room.mapId, ranked: !!room.ranked, loadout: [], name: 'Spectator', ctl: who ? { pause: can(who, 'matchctl'), end: can(who, 'matchctl'), kick: can(who, 'moderate'), takeover: can(who, 'takeover'), live } : null });
 }
 /** Staff controls while watching: pause / resume / end the match, kick a player. Each needs its power. */
 function devControl(ws, m) {
@@ -802,6 +949,14 @@ function devControl(ws, m) {
     for (const p of room.humans()) if (p.ws) stop(p.ws, 'This match was ended by staff.');
     for (const w of [...room.specs]) if (w !== ws) stop(w, 'This match was ended by staff.');
     stop(ws, 'You ended the match.');
+  } else if (m.act === 'takeover' && can(who, 'takeover')) { // play a bot, secretly (its name stays, it still shows as a bot)
+    const p = room.players.find((q) => q.id === m.id && q.isBot && !q.dummy);
+    if (!p || ws.player) return;
+    room.specs.delete(ws); ws.specRoom = null;
+    p.isBot = false; p.tk = who; p.ws = ws; p.uid = null; p.pf = null; p.queue = []; p.lastSeq = 0; p.lastQueued = 0; p.rttMs = null; p.credit = 1e6; p.strikes = {}; p.flagT = {}; p.kicked = false; p.aimLog = []; p.rating = 1000; p.startRating = 1000;
+    ws.player = p; ws.room = room; ws.spDev = null;
+    mod.add({ kind: 'takeover', who, detail: `took over ${p.name} in ${MAPS[room.mapId].name}` });
+    send(ws, { t: 'welcome', id: p.id, team: p.team, mode: room.mode, map: room.mapId, ranked: !!room.ranked, loadout: p.loadout, model: p.model, look: p.look, name: p.name, rating: null, rank: null, range: false, custom: room.custom || null, level: 30, xp: 0, tk: true });
   } else if (m.act === 'kick' && can(who, 'moderate')) {
     const p = room.humans().find((h) => h.id === m.id);
     if (!p || !p.ws) return;

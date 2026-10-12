@@ -5,8 +5,11 @@ export const HUD_ITEMS = [
   ['bl', 'Health'], ['ammo', 'Ammo'], ['spells', 'Skills'], ['ping', 'Ping'], ['rangestats', 'Range stats'],
 ];
 let layout = {};
-try { layout = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { layout = {}; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch { /* ignore */ } };
+let hadOwn = false; // the player made a layout of their own
+try { const raw = localStorage.getItem(KEY); hadOwn = !!raw && raw !== '{}'; layout = JSON.parse(raw || '{}') || {}; } catch { layout = {}; }
+/** The layout staff published for everyone: used until the player makes their own. */
+export function setHudDefault(d) { if (!hadOwn && d && typeof d === 'object') layout = d; }
+const save = () => { hadOwn = true; try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch { /* ignore */ } };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const get = (id) => { const o = layout[id] || {}; return { dx: Number(o.dx) || 0, dy: Number(o.dy) || 0, s: clamp(Number(o.s) || 1, 0.5, 2), hide: !!o.hide }; };
 

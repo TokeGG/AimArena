@@ -6,8 +6,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
-import { setFx } from './rigfx.js';
+import { setFx, fxNum, cleanRig } from './rigfx.js';
 import { bumpAssetVer } from './assets.js';
+import { parseGlb, decode } from './kit.js';
 
 /** The warrior is heavy and braced (MMO's KNIGHT_STYLE). */
 export const KNIGHT_STYLE = { bounce: 0.8, sway: 0.7, lean: 0.75, arms: 0.8, landing: 1.35, tuck: 0.8, cast: 'brace', strike: 'slash' };
@@ -26,7 +27,32 @@ export function loadKnight() {
   if (asset || failed) return Promise.resolve(!!asset);
   if (!loading) {
     loading = fetchModel('/models/warrior.glb')
-      .then((buf) => new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)))
+      .then(async (buf) => {
+        const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
+        // decode the skin ourselves (an image element only needs blob: images): the loader's own decoder fetches a blob: url and a strict page policy can refuse that, which leaves the model plain white
+        try {
+          const { json, bin } = parseGlb(buf);
+          const base = new Map();
+          const texFor = (index) => {
+            const src = json.textures[index].source;
+            if (!base.has(src)) { const im = json.images[src], bv = json.bufferViews[im.bufferView]; base.set(src, decode(bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength), im.mimeType)); }
+            return base.get(src);
+          };
+          const mats = new Map();
+          for (const jm of json.materials || []) { const idx = jm.pbrMetallicRoughness?.baseColorTexture?.index; if (idx !== undefined) mats.set(jm.name, idx); }
+          const pending = [];
+          gltf.scene.traverse((o) => {
+            if (!o.isSkinnedMesh && !o.isMesh) return;
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+              const idx = mats.get(m.name);
+              if (idx === undefined || (m.map && m.map.image && (m.map.image.width || m.map.image.naturalWidth))) continue;
+              pending.push(texFor(idx).then((img) => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; m.map = t; m.color.set(0xffffff); m.needsUpdate = true; }));
+            }
+          });
+          await Promise.all(pending);
+        } catch { /* keep whatever the loader made */ }
+        return gltf;
+      })
       .then((gltf) => {
         let meta;
         gltf.scene.traverse((o) => { if (o.userData?.rig && !meta) meta = o.userData.rig; });
@@ -45,11 +71,21 @@ export function loadKnight() {
   return loading;
 }
 
-/** The dev's animation numbers ({ fx: { running: { lean: 1.2 } } }) reach the animator through rigfx. */
-export function applyKnightAnim(anim) { setFx(anim && anim.fx); }
+let knightCfg = {}; // the dev's body-part edits ({ bones, pose, style }, see rigfx.js cleanRig)
+/** The dev's animation numbers ({ fx: { running: { lean: 1.2 } }, bones, pose, style }) reach the animator through rigfx and buildKnight. */
+export function applyKnightAnim(anim) { setFx(anim && anim.fx); knightCfg = cleanRig(anim); }
+const RAD = Math.PI / 180;
+/** The animator's options and per-bone adjustments from a body-parts config (degrees in, radians out). */
+export function rigOptions(cfg = knightCfg) {
+  const pose = { ...KNIGHT_POSE }; const radian = ['armRest', 'elbow', 'armIn', 'legIn'];
+  for (const [k, v] of Object.entries(cfg.pose || {})) pose[k] = radian.includes(k) ? v * RAD : v;
+  pose.style = { ...KNIGHT_STYLE, ...(cfg.style || {}) };
+  const adjust = cfg.bones && Object.keys(cfg.bones).length ? Object.fromEntries(Object.entries(cfg.bones).map(([b, o]) => [b, { rx: (o.rx || 0) * RAD, ry: (o.ry || 0) * RAD, rz: (o.rz || 0) * RAD, size: o.size ?? 1, px: o.px || 0, py: o.py || 0, pz: o.pz || 0, tw: (o.tw || 0) * RAD }])) : null;
+  return { pose, adjust };
+}
 
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
-export function buildKnight(teamColor) {
+export function buildKnight(teamColor, cfg = knightCfg) {
   if (!asset) return null;
   const src = cloneSkinned(asset.scene);
   const root = new THREE.Group();
@@ -81,15 +117,16 @@ export function buildKnight(teamColor) {
   pivot.add(root);
   const group = new THREE.Group();
   group.add(pivot);
-  const anim = new RigAnimator(bones, KNIGHT_POSE, null);
+  const ro = rigOptions(cfg);
+  const anim = new RigAnimator(bones, ro.pose, ro.adjust);
   anim.hold = RIFLE_HOLD;
-  group.userData = { warrior: true, knight: true, rig: { armR: hand }, scale: k, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   return group;
 }
 
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 /**
- * Pose the knight for this frame. `o`: { x, y, z, yaw, pitch, dead }. Speed, strafe and height above the ground come from how the
+ * Pose the knight for this frame. `o`: { x, y, z, yaw, pitch, dead, crouch }. Speed, strafe and height above the ground come from how the
  * position changed since the last call, so the same call works for other players, bots and the showroom.
  */
 export function poseKnight(model, time, o = {}) {
@@ -111,6 +148,10 @@ export function poseKnight(model, time, o = {}) {
   s.air = Math.max(0, (o.y ?? 0) - s.baseY);
   const move = Math.min(1, spd / 7);
   s.phase += spd * dt * 3.4; // radians of walk cycle per metre
+  // crouching: the knees bend and the body sinks (RigStyle.crouch is the standing-crouch bend in radians), eased in and out
+  s.cr = damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt);
+  u.anim.crK = s.cr;
+  u.anim.style.crouch = (u.crouch0 || 0) + 0.42 * s.cr * fxNum('crouch', 'depth');
   u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead });
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));

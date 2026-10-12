@@ -48,7 +48,15 @@ let nextDecoyId = 1000000;
 
 const SPELL_IDS = Object.keys(SPELLS);
 const MODEL_IDS = Object.keys(MODELS);
-const BOT_NAMES = ['Apollo', 'Athena', 'Ares', 'Hermes', 'Zeus', 'Hera', 'Artemis', 'Hades', 'Nike', 'Eros', 'Atlas', 'Helios'];
+export const DEFAULT_BOT_NAMES = ['Apollo', 'Athena', 'Ares', 'Hermes', 'Zeus', 'Hera', 'Artemis', 'Hades', 'Nike', 'Eros', 'Atlas', 'Helios'];
+let BOT_NAMES = [...DEFAULT_BOT_NAMES];
+/** The names bots play under (the dev panel's Bot names page); an empty or bad list puts the default back. */
+export function setBotNames(list) {
+  const clean = [...new Set((Array.isArray(list) ? list : []).map((n) => String(n).replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 14)).filter((n) => n.length >= 2))].slice(0, 40);
+  BOT_NAMES = clean.length >= 4 ? clean : [...DEFAULT_BOT_NAMES];
+  return BOT_NAMES;
+}
+export const getBotNames = () => BOT_NAMES;
 let nextId = 1;
 let nextZoneId = 1;
 let botNameIdx = 0;
@@ -251,6 +259,7 @@ export class Room {
     if (this.ranked && this.onForfeit && p.uid && this.phase !== 'matchEnd' && this.winner < 0) this.onForfeit(this, p);
     p.uid = null;
     p.pf = null;
+    p.tk = null;
     p.isBot = true;
     p.ws = null;
     p.name = BOT_NAMES[botNameIdx++ % BOT_NAMES.length];
@@ -276,7 +285,7 @@ export class Room {
 
   /** Count a suspicious event; flag it (and eventually ask to kick) when it keeps happening inside a time window. */
   strike(p, kind, windowSec, flagAt, kickAt, detail) {
-    if (p.isBot || this.range) return;
+    if (p.isBot || p.tk || this.range) return; // (p.tk: a dev playing a bot)
     const arr = p.strikes[kind] || (p.strikes[kind] = []);
     const t = this.time;
     arr.push(t);
@@ -929,7 +938,7 @@ export class Room {
       sc: this.scores, rd: this.round, lw: this.lastWinner, w: this.winner, mode: this.mode, ffa: this.ffa ? 1 : 0, kt: this.ffaKills, wr: this.winRounds,
       ...(this.phase === 'matchEnd' ? { rc: this.players.map((p) => ({ id: p.id, sh: p.ms.shots, hi: p.ms.hits, hd: p.ms.heads, dm: Math.round(p.ms.dmg), cs: p.ms.casts, bs: p.ms.best })) } : {}),
       p: this.players.map((p) => ({
-        ...(p.pf ? { pf: p.pf } : {}), id: p.id, tm: p.team, n: p.name, b: p.isBot ? 1 : 0, md: p.model, lk: encodeLook(p.look),
+        ...(p.pf ? { pf: p.pf } : {}), id: p.id, tm: p.team, n: p.name, b: p.isBot || p.tk ? 1 : 0, md: p.model, lk: encodeLook(p.look),
         x: r3(p.x), y: r3(p.y), z: r3(p.z), yaw: r3(p.yaw), pit: r3(p.pitch),
         hp: Math.ceil(p.hp), mh: p.maxHp, a: p.alive ? 1 : 0, sh: p.shieldT > 0 ? 1 : 0,
         sf: (p.rootT > 0 ? 1 : 0) | (p.slowT > 0 ? 2 : 0) | (p.burnT > 0 ? 4 : 0) | (p.bleedT > 0 ? 8 : 0) | (p.crouch ? 16 : 0) | (p.polyT > 0 ? 32 : 0),

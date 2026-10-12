@@ -8,13 +8,14 @@ import { buildRifle } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { poseKnight, applyKnightAnim, loadKnight } from '/knight.js';
 import { Cinema } from '/cinema.js';
+import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
-import { applyHudLayout, editHudLayout } from '/hudlayout.js';
+import { applyHudLayout, editHudLayout, setHudDefault } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.20.0';
+const CLIENT_VERSION = '0.21.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1265,9 +1266,10 @@ function wsHandler(e) {
       $('menu').classList.add('hidden');
       $('hud').classList.remove('hidden');
       $('specbar').classList.remove('hidden');
-      specCtl = m.ctl || null; $('specctl').classList.toggle('hidden', !specCtl); $('specpause').classList.toggle('hidden', !(specCtl && specCtl.pause)); $('specend').classList.toggle('hidden', !(specCtl && specCtl.end)); $('speckick').classList.toggle('hidden', !(specCtl && specCtl.kick));
+      specCtl = m.ctl || null; $('specctl').classList.toggle('hidden', !specCtl); $('specpause').classList.toggle('hidden', !(specCtl && specCtl.pause)); $('spectake').classList.toggle('hidden', !(specCtl && specCtl.takeover)); $('specend').classList.toggle('hidden', !(specCtl && specCtl.end)); $('speckick').classList.toggle('hidden', !(specCtl && specCtl.kick));
       $('scB').classList.toggle('ffa', inFfa); $('scR').classList.toggle('ffa', inFfa);
     } else if (m.t === 'welcome') {
+      if (spec) { spec = false; document.body.classList.remove('spec'); $('specbar').classList.add('hidden'); $('pausedbar').classList.add('hidden'); try { lockPointer(); } catch { /* needs a click */ } }
       myId = m.id; myTeam = m.team; meLoadout = m.loadout; playing = true;
       inFfa = m.mode === 'ffa'; inRange = !!m.range; yawInit = false; showroom.visible = false;
       infAmmo = inRange || !!(m.custom && m.custom.inf);
@@ -1476,7 +1478,7 @@ setInterval(() => {
 }, 30000);
 setTimeout(checkFriends, 1500);
 
-$('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin', tryMap, powers: account.owner ? null : account.powers }); else location.href = '/admin'; };
+$('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin', tryMap, watch: (rid) => startSpectate(rid), powers: account.owner ? null : account.powers }); else location.href = '/admin'; };
 
 
 // ---- profile editor
@@ -1561,6 +1563,7 @@ function specCycle(dir) {
 }
 let specCtl = null, specPaused = false;
 const ctlSend = (act, extra = {}) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'devctl', act, ...extra })); };
+$('spectake').onclick = () => { const p = latest && latest.p ? latest.p.find((q) => q.id === specId) : null; if (!p || !p.b) { toast('Follow a bot first, then press Take over.'); return; } ctlSend('takeover', { id: p.id }); };
 $('specpause').onclick = () => ctlSend(specPaused ? 'resume' : 'pause');
 $('specend').onclick = () => { if (confirm('End this match for everyone in it?')) ctlSend('end'); };
 $('speckick').onclick = () => { const p = latest && latest.p ? latest.p.find((q) => q.id === specId) : null; if (!p || p.b) { toast('Follow a real player first, then press Kick.'); return; } if (confirm(`Remove ${p.n} from this match?`)) ctlSend('kick', { id: p.id }); };
@@ -1817,9 +1820,9 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (!(account && (account.owner || account.dev))) return;
   const open = document.getElementById('devp');
-  if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, powers: account.owner ? null : account.powers }); } return; }
+  if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, watch: (rid) => startSpectate(rid), powers: account.owner ? null : account.powers }); } return; }
   if (e.shiftKey) devTab = devTab === 'dev' ? 'admin' : 'dev';
-  openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, powers: account.owner ? null : account.powers });
+  openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, watch: (rid) => startSpectate(rid), powers: account.owner ? null : account.powers });
 });
 window.addEventListener('keydown', (e) => {
   if (!playing || listening) return;
@@ -1963,6 +1966,10 @@ async function goToGames(ask, text = 'Leave this match and go back to the game s
 }
 $('gamesbtn2').onclick = () => goToGames(true);
 $('gamesmenubtn').onclick = () => goToGames(false);
+$('suggestbtn').onclick = async () => {
+  const text = prompt('Your suggestion for Aim Arena (up to 300 characters):'); if (!text || text.trim().length < 5) return;
+  try { const r = await (await fetch('/api/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify({ text }) })).json(); toast(r.ok ? 'Thanks! The suggestion was sent.' : (r.error || 'Could not send it.')); } catch { toast('Could not send it.'); }
+};
 // Esc in the main menu: close an open page first, otherwise offer the game selection
 addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || playing || listening) return;
@@ -2291,7 +2298,7 @@ function render(dt, now) {
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit });
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16) });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
@@ -2533,13 +2540,14 @@ window.__aim = {
 }
 
 // HUD customization: drag, resize and hide the parts of the in-game HUD
+fetch('/api/hudlayout').then((r) => r.json()).then((j) => { if (j && j.layout) { setHudDefault(j.layout); applyHudLayout(); } }).catch(() => {});
 applyHudLayout();
 $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
 loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
-loadAssets(); loadKnight();
-$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, powers: account && !account.owner ? account.powers : null });
+loadAssets(); loadKnight(); autoWindows();
+$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, watch: (rid) => startSpectate(rid), powers: account && !account.owner ? account.powers : null });
 setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && (account.owner || account.dev))); }, 2000);
 
 // full screen button and F11, like MMO Arena

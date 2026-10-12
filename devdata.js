@@ -26,6 +26,7 @@ export function checkSound(buf) {
 }
 export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
 
+import { cleanRig } from './rigfx.js';
 export function cleanAnim(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
@@ -40,9 +41,10 @@ export function cleanAnim(raw) {
     }
     if (Object.keys(fx).length) out.fx = fx;
   }
+  Object.assign(out, cleanRig(raw)); // bones, pose and style of the rigged warrior
   return out;
 }
-export const FX_BOUNDS = { jump: { legTuck: [0, 2.5], armSwing: [0, 2.5], landingDip: [0, 2.5] }, running: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, idle: { breathing: [0, 2.5] } };
+export const FX_BOUNDS = { walking: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, crouch: { depth: [0, 2.5], stride: [0, 2.5], speed: [0.3, 3] }, jump: { legTuck: [0, 2.5], armSwing: [0, 2.5], landingDip: [0, 2.5] }, running: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, idle: { breathing: [0, 2.5] } };
 
 /** What is in use: { body, gun, sounds }. Models and sounds must exist in `ids` (Map id -> kind). */
 export function cleanActive(raw, ids) {

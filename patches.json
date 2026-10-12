@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.21.0",
+  "date": "2026-10-12",
+  "at": "2026-10-12T05:00:00Z",
+  "title": "Soldier polish",
+  "changes": [
+   "The soldier now has its proper textured look, walks, runs, crouches and jumps with new animations, and faces the right way.",
+   "Windows can be dragged and resized from their corners.",
+   "New Suggest button in the menu to send ideas to the team."
+  ]
+ },
+ {
   "version": "0.20.0",
   "date": "2026-10-12",
   "at": "2026-10-12T02:10:00Z",
