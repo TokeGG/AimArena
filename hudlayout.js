@@ -27,7 +27,7 @@ function norm(o) {
   if (o.hide) r.hide = true;
   const op = num(o.op, 0.1, 1, 1); if (op !== 1) r.op = Math.round(op * 100) / 100;
   const fs = num(o.fs, 0.5, 2.5, 1); if (fs !== 1) r.fs = Math.round(fs * 100) / 100;
-  const w = Math.round(num(o.w, 60, 1200, 0)); if (w) r.w = w;
+  const w = Number(o.w) > 0 ? Math.round(num(o.w, 60, 1200, 0)) : 0; if (w) r.w = w;
   const z = Math.round(num(o.z, -20, 20, 0)); if (z) r.z = z;
   if (HEX.test(o.col || '')) r.col = o.col.toLowerCase();
   if (HEX.test(o.bg || '')) { r.bg = o.bg.toLowerCase(); r.bga = Math.round(num(o.bga, 0, 1, 0.8) * 100) / 100; }
@@ -289,7 +289,7 @@ export function editHudLayout(done) {
       const l = mk('label', pop, label); const r = mk('input', l); r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = val;
       const v = mk('span', l, fmt(val), 'hl-v');
       r.oninput = () => { v.textContent = fmt(Number(r.value)); set(sel, { [key]: off !== undefined && Number(r.value) === off ? 0 : Number(r.value) }); };
-      r.onchange = () => { commit(); };
+      r.onchange = () => { commit(); paintPop(); };
     };
     slider('Opacity', 0.1, 1, 0.05, o.op, 'op', (v) => Math.round(v * 100) + '%');
     slider('Size', 0.4, 3, 0.05, o.s, 's', (v) => v.toFixed(2) + 'x');

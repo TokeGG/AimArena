@@ -60,7 +60,7 @@ export class Stage {
     this.scene.add(new THREE.GridHelper(3.2, 16, 0x4b3f66, 0x2a2238));
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 50); this.camera.position.set(2.4, 1.6, 3.4);
     this.controls = new OrbitControls(this.camera, this.canvas); this.controls.target.set(0, 0.9, 0); this.controls.enableDamping = true; this.controls.autoRotate = true; this.controls.autoRotateSpeed = 1.2; this.controls.enableZoom = false; // the wheel zooms toward the mouse (below)
-    window.__stage = this; this.home = null; this.addRuler(); this.wireZoom();
+    this.home = null; this.addRuler(); this.wireZoom();
     this.controls.addEventListener('start', () => { this.controls.autoRotate = false; });
     this.obj = null; this.tick = null; this.dead = false;
     const loop = (now) => { if (this.dead || !this.canvas.isConnected) { this.dispose(); return; } this.controls.update(); if (this.tick) this.tick(now / 1000); this.renderer.render(this.scene, this.camera); this.raf = requestAnimationFrame(loop); };
@@ -83,7 +83,7 @@ export class Stage {
       const nd = Math.min(12, Math.max(0.5, dist * f)), k = nd / dist;
       const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
       const p = ray.ray.origin.clone().addScaledVector(ray.ray.direction, dist); // the point under the mouse, at the target's depth
-      cam.position.copy(p).addScaledVector(cam.position.clone().sub(p), k); tg.copy(p).addScaledVector(tg.clone().sub(p), k);
+      const c2 = p.clone().addScaledVector(cam.position.clone().sub(p), k), t2 = p.clone().addScaledVector(tg.clone().sub(p), k); cam.position.copy(c2); tg.copy(t2);
       this.controls.update();
     }, { passive: false });
     cv.addEventListener('dblclick', () => this.resetCamera());

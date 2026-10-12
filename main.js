@@ -2694,7 +2694,7 @@ window.__aim = {
 fetch('/api/hudlayout').then((r) => r.json()).then((j) => { if (j && j.layout) { setHudDefault(j.layout); applyHudLayout(); } }).catch(() => {});
 applyHudLayout();
 hudBind({ token: () => token, account: () => account, onStyle: (j) => { Object.assign(hs, DEFAULT_HS, j); applyHudStyle(); }, openPlates: () => openHs() });
-$('hudlbtn').onclick = () => editHudLayout();
+$('hudlbtn').textContent = '\u25A6 HUD editor'; $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
 loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });

@@ -142,7 +142,7 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   const anim = new RigAnimator(bones, ro.pose, ro.adjust);
   pivot.rotation.y = Math.PI; // the file faces +Z, Aim faces -Z. Turned only now: the animator measures the bones in the file's own frame, so "forward" for its swings is the way the body faces
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
-  anim.hold = { ...RIFLE_HOLD, rest: PISTOL_REST, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
+  anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look) dressRigged(group, look, teamColor, key);
   return group;
