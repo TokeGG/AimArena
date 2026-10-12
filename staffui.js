@@ -6,11 +6,12 @@ const input = (type, ph, w) => { const i = $el('input'); i.type = type; if (ph) 
 const sel = (opts) => { const s = document.createElement('select'); for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); } return s; };
 
 export function staffTab(tab, body, k) {
-  const { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload } = k;
+  const { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload, owner } = k;
+  if (tab === 'matches') return matchesTab(body, { api, say, may, tbl, watch, owner });
   if (tab === 'bots') return botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch });
   if (tab === 'requests') return requestsTab(body, { api, say, tbl });
   if (tab === 'server') return serverTab(body, { api, say, may });
-  if (tab === 'accounts') return accountsTab(body, { api, say, may, tbl, reload });
+  if (tab === 'accounts') return accountsTab(body, { api, say, may, tbl, reload, owner });
 }
 
 async function botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch }) {
@@ -92,6 +93,12 @@ async function requestsTab(body, { api, say, tbl }) {
 
 async function serverTab(body, { api, say, may }) {
   if (may('maintain')) {
+    body.appendChild($el('h4', '', 'Announcement'));
+    body.appendChild($el('div', 'dsummary', 'A banner for players, in Aim Arena, MMO Arena, or both.'));
+    const f = $el('div', 'dacts'); const tx = input('text', 'Announcement'); tx.maxLength = 200; tx.style.flex = '1';
+    const to = sel([['aim', 'Aim Arena'], ['mmo', 'MMO Arena'], ['both', 'Both games']]);
+    const go = $el('button', 'dgold', 'Send'); go.onclick = async () => { say('Sending…'); const r = await api('/api/admin/announce', { text: tx.value, target: to.value }); say(r.ok ? 'Announcement sent. ' + (r.note || '') : (r.error || 'Failed.')); if (r.ok) tx.value = ''; };
+    f.append(tx, to, go); body.appendChild(f);
     body.appendChild($el('h4', '', 'Maintenance mode'));
     const m = await api('/api/admin/maintenance', null, 'GET');
     body.appendChild($el('div', 'dsummary', 'While it is on, nobody but staff can start or join a match. Players get your message.'));
@@ -117,7 +124,7 @@ async function serverTab(body, { api, say, may }) {
   if (!body.children.length) body.appendChild($el('div', 'dim', 'You have no server powers.'));
 }
 
-async function accountsTab(body, { api, say, may, tbl, reload }) {
+async function accountsTab(body, { api, say, may, tbl, reload, owner }) {
   body.appendChild($el('h4', '', 'Find an account'));
   const row = $el('div', 'dacts'); const q = input('text', 'account name (empty = top players)'); const go = $el('button', 'dgold', 'Search');
   const out = $el('div'); row.append(q, go); body.append(row, out);
@@ -131,9 +138,35 @@ async function accountsTab(body, { api, say, may, tbl, reload }) {
         const rs = $el('button', 'dsmall', 'Reset stats'); rs.onclick = async () => { if (!confirm(`Reset all of ${u.username}'s stats and rating?`)) return; const x = await api('/api/admin/player', { username: u.username, action: 'reset' }); say(x.ok ? 'Reset.' : (x.error || 'Failed.')); run(); };
         act.append(sr, rs);
       }
+      if (may('moderate') && !u.owner) {
+        const bn = $el('button', 'dsmall', u.banned ? 'Unban' : 'Ban');
+        bn.onclick = async () => {
+          if (u.banned) { const x = await api('/api/admin/unban', { type: 'user', id: u.username }); say(x.ok ? 'Unbanned.' : (x.error || 'Failed.')); return run(); }
+          const reason = prompt(`Reason for banning ${u.username}?`, ''); if (reason === null) return; const hours = Number(prompt('Hours (0 = permanent)', '0')); if (!Number.isFinite(hours)) return;
+          const x = await api('/api/admin/ban', { type: 'user', id: u.username, hours, reason }); say(x.ok ? 'Banned.' : (x.error || 'Failed.')); run();
+        };
+        act.appendChild(bn);
+      }
+      if (owner && !u.owner) { const dv = $el('button', 'dsmall', u.dev ? 'Remove dev' : 'Make dev'); dv.onclick = async () => { const x = await api('/api/admin/dev', { username: u.username, on: !u.dev }); say(x.ok ? (u.dev ? 'No longer a dev.' : 'Now a dev. Set their powers in Permissions.') : (x.error || 'Failed.')); run(); }; act.appendChild(dv); }
       return [u.username + (u.owner ? ' (owner)' : u.dev ? ' (dev)' : '') + (u.banned ? ' — BANNED' : ''), u.rating, u.kills, u.deaths, u.played, u.wins, u.xp, act];
     }), 'No accounts found.'));
   };
   go.onclick = run; q.onkeydown = (e) => { if (e.key === 'Enter') run(); };
   run();
+}
+
+async function matchesTab(body, { api, say, may, tbl, watch, owner }) {
+  const draw = async () => {
+    body.innerHTML = '';
+    const r = await api('/api/admin/matches', null, 'GET');
+    if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
+    const head = $el('div', 'dacts'); const rf = $el('button', 'dsmall', '↻ Refresh'); rf.onclick = draw; head.append($el('h4', '', `Live matches (${r.matches.length})`), rf); body.appendChild(head);
+    body.appendChild(tbl(['Match', 'Map', 'Players', 'Round', 'Watching', ''], r.matches.map((m) => {
+      const act = $el('span');
+      const w = $el('button', 'dsmall', 'Spectate'); w.onclick = () => watch(m.id); act.appendChild(w);
+      if (r.canStop) { const x = $el('button', 'dsmall', 'Stop'); x.onclick = async () => { if (!confirm(`End this ${m.mapName} match for everyone in it?`)) return; const z = await api('/api/admin/match/stop', { id: m.id }); say(z.ok ? 'Match ended.' : (z.error || 'Failed.')); setTimeout(draw, 400); }; act.appendChild(x); }
+      return [`${m.mode === 'ffa' ? 'FFA' : m.mode + 'v' + m.mode}${m.ranked ? ' ranked' : ''}${m.priv ? ' private' : ''}${m.paused ? ' (paused)' : ''}`, m.mapName, m.humans.join(', ') + (m.bots ? ` +${m.bots} bots` : ''), `${m.round ?? ''} ${m.phase || ''}`, m.watching, act];
+    }), 'No live matches.'));
+  };
+  await draw();
 }

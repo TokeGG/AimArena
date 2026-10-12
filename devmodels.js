@@ -60,7 +60,7 @@ export class Stage {
     this.scene.add(new THREE.GridHelper(3.2, 16, 0x4b3f66, 0x2a2238));
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.05, 50); this.camera.position.set(2.4, 1.6, 3.4);
     this.controls = new OrbitControls(this.camera, this.canvas); this.controls.target.set(0, 0.9, 0); this.controls.enableDamping = true; this.controls.autoRotate = true; this.controls.autoRotateSpeed = 1.2; this.controls.enableZoom = false; // the wheel zooms toward the mouse (below)
-    this.home = null; this.addRuler(); this.wireZoom();
+    window.__stage = this; this.home = null; this.addRuler(); this.wireZoom();
     this.controls.addEventListener('start', () => { this.controls.autoRotate = false; });
     this.obj = null; this.tick = null; this.dead = false;
     const loop = (now) => { if (this.dead || !this.canvas.isConnected) { this.dispose(); return; } this.controls.update(); if (this.tick) this.tick(now / 1000); this.renderer.render(this.scene, this.camera); this.raf = requestAnimationFrame(loop); };

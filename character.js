@@ -142,7 +142,7 @@ function paintFinish(ctx, S, mat, c1, rng) {
       const v = rng(); ctx.fillStyle = css(cols[v < 0.4 ? 0 : v < 0.65 ? 1 : v < 0.9 ? 2 : 3]); ctx.fillRect(gx * cell, gy * cell, cell, cell);
     }
   } else { // Standard: plain weave in the main colour, darkened
-    fill(mixRgb(c1, [0, 0, 0], 0.5));
+    fill(mixRgb(c1, [0, 0, 0], 0.3));
     ctx.strokeStyle = css([255, 255, 255], 0.05);
     for (let i = 0; i <= S; i += 4) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke(); }
     speckle(500, 0.06);
@@ -425,12 +425,12 @@ function buildHelm(K, L, st, bare) {
     case 2: // Boonie hat
       cyl('cloth', [0, 0.085, 0.01], 0.108, 0.136, 0.095, { n: 16 });
       dome('cloth', [0, 0.132, 0.01], 0.108, 0.4, PI / 2);
-      cyl('cloth', [0, 0.04, 0.01], 0.21, 0.245, 0.02, { n: 20 });
+      cyl('cloth', [0, 0.04, 0.01], 0.185, 0.215, 0.02, { n: 20 });
       torus('suit', [0, 0.06, 0.01], 0.135, 0.01, { rs: 4, ts: 18, r: [PI / 2, 0, 0] });
       break;
     case 3: // Night-vision goggles
-      torus('suit', [0, 0.02, 0.01], 0.14, 0.012, { rs: 4, ts: 18, r: [PI / 2, 0, 0], s: [1, 1.05, 1] });
       box('trim', [0, 0.05, -0.145], 0.05, 0.05, 0.035);
+      seg('suit', [0, 0.07, -0.13], [0, 0.11, -0.04], 0.012, 0.012, { n: 5 });
       box('trim', [0, 0.0, -0.135], 0.1, 0.03, 0.03);
       cyl('trim', [0.043, -0.003, -0.158], 0.03, 0.036, 0.085, { m: true, n: 10, r: [PI / 2, 0, 0] });
       torus('suit', [0.043, -0.003, -0.2], 0.028, 0.006, { m: true, rs: 4, ts: 10 });

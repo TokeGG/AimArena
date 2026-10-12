@@ -11,7 +11,7 @@ import { createSocial } from './social.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
-import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS } from './devdata.js';
+import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -95,7 +95,7 @@ function applyTune(raw) {
     if (Number.isInteger(cost) && cost >= 1 && cost <= 5 && cost !== BASE_SPELLS[id].cost) { SPELLS[id].cost = cost; e.cost = cost; }
     if (typeof o.name === 'string' && o.name.trim() && o.name.trim().length <= 24 && o.name.trim() !== BASE_SPELLS[id].name) { SPELLS[id].name = o.name.trim(); e.name = SPELLS[id].name; }
     if (typeof o.desc === 'string' && o.desc.trim() && o.desc.trim().length <= 220 && o.desc.trim() !== BASE_SPELLS[id].desc) { SPELLS[id].desc = o.desc.trim(); e.desc = SPELLS[id].desc; }
-    if (typeof o.icon === 'string' && [...o.icon.trim()].length >= 1 && [...o.icon.trim()].length <= 4) { SPELLS[id].icon = o.icon.trim(); e.icon = SPELLS[id].icon; }
+    if (typeof o.icon === 'string' && (UPLOAD_URL.test(o.icon.trim()) || ([...o.icon.trim()].length >= 1 && [...o.icon.trim()].length <= 4 && !o.icon.includes('/')))) { SPELLS[id].icon = o.icon.trim(); e.icon = SPELLS[id].icon; }
     if (Object.keys(e).length) out[id] = e;
   }
   spellTune = out;
@@ -163,14 +163,29 @@ function applyBotLevels(raw) {
 }
 /** A HUD layout as the client stores it: { itemId: { dx, dy, s, hide } }, numbers kept small. */
 function cleanHud(raw) {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const out = {};
-  for (const [id, o] of Object.entries(raw).slice(0, 20)) {
+  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const col = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : undefined);
+  for (const [id, o] of Object.entries(raw).slice(0, 40)) {
     if (!/^[a-z]{2,16}$/.test(id) || !o || typeof o !== 'object') continue;
-    out[id] = { dx: Math.max(-2000, Math.min(2000, Math.round(Number(o.dx) || 0))), dy: Math.max(-2000, Math.min(2000, Math.round(Number(o.dy) || 0))), s: Math.max(0.5, Math.min(2, Number(o.s) || 1)), hide: !!o.hide };
+    const r = {};
+    if (o.dx || o.dy) { r.dx = Math.round(num(o.dx, -3000, 3000, 0)); r.dy = Math.round(num(o.dy, -3000, 3000, 0)); }
+    if (o.s !== undefined && Number(o.s) !== 1) r.s = num(o.s, 0.4, 3, 1);
+    if (o.hide) r.hide = true;
+    if (o.op !== undefined && Number(o.op) !== 1) r.op = num(o.op, 0.1, 1, 1);
+    if (o.fs !== undefined && Number(o.fs) !== 1) r.fs = num(o.fs, 0.5, 2.5, 1);
+    if (o.w) r.w = Math.round(num(o.w, 60, 1200, 0)) || undefined;
+    if (o.z) r.z = Math.round(num(o.z, -20, 20, 0));
+    if (col(o.col)) r.col = col(o.col);
+    if (col(o.bg)) { r.bg = col(o.bg); r.bga = num(o.bga, 0, 1, 0.8); }
+    if (col(o.bd)) { r.bd = col(o.bd); r.bdw = Math.round(num(o.bdw, 0, 8, 1)); }
+    for (const k of Object.keys(r)) if (r[k] === undefined) delete r[k];
+    out[id] = r; // an empty entry means "built-in place" (it overrides the default for this part)
   }
   return Object.keys(out).length ? out : null;
 }
+const hudSaveLimit = makeLimiter(60, 60_000);
 const STAFF_KINDS = new Set(['tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover']);
 const suggestLimit = makeLimiter(3, 3_600_000);
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
@@ -225,14 +240,17 @@ async function handleAdmin(req, res, route) {
   }
   }
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
-    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/asset/, 'models'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
+    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
       [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
       [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
+    if (/^\/api\/admin\/assets?(\/|$)/.test(route) && !can(sessionDev, 'models') && !(can(sessionDev, 'tuning') && route !== '/api/admin/assets/active')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // skill art needs Skills tuning, models and sounds need Models
+    if (/^\/api\/admin\/match(es|\/)/.test(route) && !can(sessionDev, 'matchctl') && !can(sessionDev, 'watchall')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
     const need = (POWER_FOR.find(([re]) => re.test(route)) || [])[1] || '';
     if (need && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
   }
   if (route === '/api/admin/tuning' && req.method === 'POST') { // dev panel: skill cooldowns and costs
     const tb = await readJson(req);
+    if (tb.tune && typeof tb.tune === 'object') for (const o of Object.values(tb.tune)) if (o && typeof o.icon === 'string' && o.icon.startsWith('/uploads/') && !assetItems.some((a) => a.kind === 'image' && o.icon.trim() === `/uploads/${a.id}.${a.ext}`)) delete o.icon;
     applyTune(tb.tune);
     await store.set('cfg:spelltune', JSON.stringify(spellTune));
     mod.add({ kind: 'tuning', who: 'dev panel', detail: `skill tuning saved (${Object.keys(spellTune).length} changed)` });
@@ -359,15 +377,20 @@ async function handleAdmin(req, res, route) {
   if (route === '/api/admin/devs' && req.method === 'GET') return sendJson(res, 200, { ok: true, devs: [...devSet], grants: Object.fromEntries(devGrants) });
   if (route === '/api/admin/asset' && req.method === 'POST') { // upload a .glb model or a sound (base64 in JSON)
     const ub = await readJson(req, 1_300_000);
-    const kind = ub.kind === 'sound' ? 'sound' : 'model';
+    const kind = ub.kind === 'sound' ? 'sound' : ub.kind === 'image' ? 'image' : 'model';
+    if (sessionDev && kind !== 'image' && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    if (sessionDev && kind === 'image' && !can(sessionDev, 'tuning') && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    if (typeof ub.data !== 'string' || ub.data.length > 1_000_000 || !/^[A-Za-z0-9+/=\s]*$/.test(ub.data)) return sendJson(res, 400, { ok: false, error: 'That upload is not valid or too big.' });
     if (assetItems.length >= LIMITS.items) return sendJson(res, 400, { ok: false, error: `Up to ${LIMITS.items} files; delete one first.` });
     let buf; try { buf = Buffer.from(String(ub.data || ''), 'base64'); } catch { buf = null; }
     let type = 'model/gltf-binary';
+    let ext = '';
     if (kind === 'model') { const e = checkModel(buf); if (e) return sendJson(res, 400, { ok: false, error: e }); }
+    else if (kind === 'image') { const c = checkImage(buf); if (c.error) return sendJson(res, 400, { ok: false, error: c.error }); type = c.type; ext = c.ext; }
     else { const c = checkSound(buf); if (c.error) return sendJson(res, 400, { ok: false, error: c.error }); type = c.type; }
-    const id = (kind === 'model' ? 'm' : 's') + crypto.randomBytes(5).toString('hex');
+    const id = (kind === 'model' ? 'm' : kind === 'image' ? 'i' : 's') + crypto.randomBytes(5).toString('hex');
     await store.set(`asset:${id}`, buf.toString('base64'));
-    const item = { id, kind, name: cleanAssetName(ub.name, kind === 'model' ? 'Model' : 'Sound'), type, bytes: buf.length, by: sessionDev || 'owner', t: Date.now() };
+    const item = { id, kind, name: cleanAssetName(ub.name, kind === 'model' ? 'Model' : kind === 'image' ? 'Picture' : 'Sound'), type, bytes: buf.length, by: sessionDev || 'owner', t: Date.now(), ...(ext ? { ext, url: `/uploads/${id}.${ext}` } : {}) };
     assetItems.push(item); await saveAssets();
     mod.add({ kind: 'asset', who: item.by, detail: `uploaded ${kind} "${item.name}" (${Math.round(buf.length / 1024)} KB)` });
     return sendJson(res, 200, { ok: true, item, items: assetItems });
@@ -376,9 +399,11 @@ async function handleAdmin(req, res, route) {
     const db = await readJson(req);
     const i = assetItems.findIndex((a) => a.id === db.id);
     if (i < 0) return sendJson(res, 404, { ok: false, error: 'No such file.' });
+    if (sessionDev && assetItems[i].kind !== 'image' && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
     const [gone] = assetItems.splice(i, 1);
     await store.del(`asset:${gone.id}`).catch(() => {});
     assetActive = cleanActive(assetActive, idKinds()); await saveAssets();
+    if (gone.kind === 'image') { const t = JSON.parse(JSON.stringify(spellTune)); for (const o of Object.values(t)) if (o.icon === `/uploads/${gone.id}.${gone.ext}`) delete o.icon; applyTune(t); await store.set('cfg:spelltune', JSON.stringify(spellTune)); }
     mod.add({ kind: 'asset', who: sessionDev || 'owner', detail: `deleted ${gone.kind} "${gone.name}"` });
     return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive });
   }
@@ -409,6 +434,21 @@ async function handleAdmin(req, res, route) {
     if (!customMaps[db.id]) return sendJson(res, 404, { ok: false, error: 'No such custom map.' });
     const gone = customMaps[db.id]; delete customMaps[db.id]; hideCustomMap(db.id); await saveCustomMaps();
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${gone.name}" deleted` });
+    return sendJson(res, 200, { ok: true });
+  }
+  if (route === '/api/admin/matches' && req.method === 'GET') { // live matches (staff see private ones too)
+    const list = rooms.filter((r) => r.humans().length > 0 && !r.range).map((r) => ({ id: r.rid, mode: r.mode, map: r.mapId, mapName: MAPS[r.mapId].name, ranked: !!r.ranked, priv: !!r.private, phase: r.phase, round: r.round, scores: r.scores, humans: r.humans().map((p) => p.name), bots: r.players.filter((p) => p.isBot).length, watching: r.specs.size, paused: !!r.paused }));
+    return sendJson(res, 200, { ok: true, matches: list, canStop: sessionOwner || !sessionDev || can(sessionDev, 'matchctl') });
+  }
+  if (route === '/api/admin/match/stop' && req.method === 'POST') {
+    if (sessionDev && !can(sessionDev, 'matchctl')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    const mb = await readJson(req);
+    const room = rooms.find((r) => r.rid === mb.id && !r.range);
+    if (!room) return sendJson(res, 404, { ok: false, error: 'That match is already over.' });
+    const stop = (w) => { send(w, { t: 'error', msg: 'This match was ended by staff.' }); setTimeout(() => { try { w.close(); } catch { /* gone */ } }, 100); };
+    for (const p of room.humans()) if (p.ws) stop(p.ws);
+    for (const w of [...room.specs]) stop(w);
+    mod.add({ kind: 'matchctl', who: sessionDev || sessionName || 'admin', detail: `ended ${MAPS[room.mapId].name} from the admin panel` });
     return sendJson(res, 200, { ok: true });
   }
   if (route === '/api/admin/log' && req.method === 'GET') {
@@ -511,6 +551,20 @@ async function handleApi(req, res, route) {
     if (route === '/api/admin/ping') return sendJson(res, 200, { enabled: ADMIN_KEY.trim().length >= 12, version: VERSION });
     if (route === '/api/status') {
       return sendJson(res, 200, { maint: maint.on ? maint.text || 'Maintenance' : '', version: VERSION, persistent: store.kind === 'upstash', storage: store.kind, online: onlineCount(), sharedAccounts: sharedOn, serviceKey: String(process.env.SERVICE_KEY || '').trim().length >= 20 });
+    }
+    if (route === '/api/hudmine') { // a signed-in player's own HUD (layout + look), kept on the account
+      const u = await auth.userFromToken(bearer(req));
+      if (!u) return sendJson(res, 401, { ok: false, error: 'Not signed in' });
+      if (req.method === 'POST') {
+        if (!hudSaveLimit(clientIp(req))) return sendJson(res, 429, { ok: false, error: 'Slow down' });
+        const b = await readJson(req, 16384);
+        const layout = b.layout === null ? null : cleanHud(b.layout) || {};
+        const style = b.style && typeof b.style === 'object' && !Array.isArray(b.style) && JSON.stringify(b.style).length < 3000 ? b.style : null;
+        await store.set(`hud:${u.username.toLowerCase()}`, JSON.stringify({ layout, style }));
+        return sendJson(res, 200, { ok: true });
+      }
+      let h = null; try { h = JSON.parse((await store.get(`hud:${u.username.toLowerCase()}`)) || 'null'); } catch { h = null; }
+      return sendJson(res, 200, { ok: true, layout: h ? h.layout : undefined, style: h ? h.style : undefined, has: !!h });
     }
     if (route === '/api/hudlayout' && req.method === 'GET') { await staffReady; return sendJson(res, 200, { ok: true, layout: hudDefault }); }
     if (route === '/api/suggest' && req.method === 'POST') { // the suggestion box: signed-in or not, a few a hour
@@ -648,6 +702,19 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (route.startsWith('/api/')) { handleApi(req, res, route); return; }
+  const up = /^\/uploads\/(i[0-9a-f]{10})\.(png|webp|jpg)(\?.*)?$/.exec(req.url || '');
+  if (up) { // skill art a dev dropped in: only ids in the asset list, only images, served with their own type
+    (async () => {
+      await tuneReady;
+      const it = assetItems.find((a) => a.id === up[1] && a.kind === 'image' && a.ext === up[2]);
+      const b64 = it ? await store.get(`asset:${it.id}`) : null;
+      if (!it || !b64) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
+      const data = Buffer.from(b64, 'base64');
+      res.writeHead(200, { 'Content-Type': it.type, 'Content-Length': data.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...SEC_HEADERS });
+      res.end(data);
+    })().catch(() => { try { res.writeHead(500, SEC_HEADERS).end('error'); } catch { /* closed */ } });
+    return;
+  }
   const file = resolveFile(req.url || '/');
   if (!file) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
   fs.readFile(file, (err, data) => {
