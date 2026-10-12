@@ -7,13 +7,14 @@ import {
 import { buildRifle } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { poseKnight, applyKnightAnim, loadKnight } from '/knight.js';
+import { Cinema } from '/cinema.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
 import { applyHudLayout, editHudLayout } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.19.0';
+const CLIENT_VERSION = '0.20.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1264,6 +1265,7 @@ function wsHandler(e) {
       $('menu').classList.add('hidden');
       $('hud').classList.remove('hidden');
       $('specbar').classList.remove('hidden');
+      specCtl = m.ctl || null; $('specctl').classList.toggle('hidden', !specCtl); $('specpause').classList.toggle('hidden', !(specCtl && specCtl.pause)); $('specend').classList.toggle('hidden', !(specCtl && specCtl.end)); $('speckick').classList.toggle('hidden', !(specCtl && specCtl.kick));
       $('scB').classList.toggle('ffa', inFfa); $('scR').classList.toggle('ffa', inFfa);
     } else if (m.t === 'welcome') {
       myId = m.id; myTeam = m.team; meLoadout = m.loadout; playing = true;
@@ -1474,7 +1476,7 @@ setInterval(() => {
 }, 30000);
 setTimeout(checkFriends, 1500);
 
-$('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin', tryMap }); else location.href = '/admin'; };
+$('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin', tryMap, powers: account.owner ? null : account.powers }); else location.href = '/admin'; };
 
 
 // ---- profile editor
@@ -1557,6 +1559,19 @@ function specCycle(dir) {
   const i = alive.findIndex((p) => p.id === specId);
   specId = alive[(i + dir + alive.length * 2) % alive.length].id;
 }
+let specCtl = null, specPaused = false;
+const ctlSend = (act, extra = {}) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'devctl', act, ...extra })); };
+$('specpause').onclick = () => ctlSend(specPaused ? 'resume' : 'pause');
+$('specend').onclick = () => { if (confirm('End this match for everyone in it?')) ctlSend('end'); };
+$('speckick').onclick = () => { const p = latest && latest.p ? latest.p.find((q) => q.id === specId) : null; if (!p || p.b) { toast('Follow a real player first, then press Kick.'); return; } if (confirm(`Remove ${p.n} from this match?`)) ctlSend('kick', { id: p.id }); };
+// recorder (F9), clips window: ported from MMO Arena's cinematic tools
+const cinema = new Cinema({
+  canvas,
+  audioStream: () => { const a = audio(); if (!a || !master) return null; if (!audio.dest) { audio.dest = a.createMediaStreamDestination(); master.connect(audio.dest); } return audio.dest.stream; },
+  onChange: () => { $('specrec').textContent = cinema.recording ? `\u23fa ${cinema.recordTime}` : '\u23fa Record'; $('specrec').classList.toggle('on', cinema.recording); },
+});
+$('specrec').onclick = (e) => cinema.toggleRecording(e.shiftKey);
+$('specclips').onclick = () => cinema.openWindow();
 $('specnext').onclick = () => specCycle(1);
 $('specprev').onclick = () => specCycle(-1);
 $('specleave').onclick = () => location.reload();
@@ -1584,7 +1599,7 @@ function startSpectate(roomId) {
   searching = false;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
-    ws.send(JSON.stringify({ t: 'spectate', room: roomId }));
+    ws.send(JSON.stringify({ t: 'spectate', room: roomId, token: token || undefined }));
     setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
   };
   ws.onmessage = wsHandler;
@@ -1593,7 +1608,7 @@ function startSpectate(roomId) {
 async function loadGames() {
   const box = $('gamelist');
   let games = [];
-  try { games = (await (await fetch('/api/games', { cache: 'no-store' })).json()).games || []; } catch { box.innerHTML = '<div class="empty">Could not load games.</div>'; return; }
+  try { games = (await (await fetch('/api/games', { cache: 'no-store', headers: token ? { Authorization: 'Bearer ' + token } : {} })).json()).games || []; } catch { box.innerHTML = '<div class="empty">Could not load games.</div>'; return; }
   if (!games.length) { box.innerHTML = '<div class="empty">No live games right now. Games with real players show up here.</div>'; return; }
   box.innerHTML = '';
   for (const g of games) {
@@ -1601,7 +1616,7 @@ async function loadGames() {
     d.className = 'g';
     const mode = g.mode === 'ffa' ? 'Free for all' : `${g.mode}v${g.mode}`;
     const score = g.mode === 'ffa' ? '' : ` &middot; ${g.sc[0]}-${g.sc[1]}`;
-    d.innerHTML = `<div class="tx"><b>${esc(g.mapName)}</b> &middot; ${mode}${g.ranked ? ' &middot; RANKED' : ''}${score}<small>${esc(g.humans.join(', '))} &middot; ${g.watching} watching</small></div><button>WATCH</button>`;
+    d.innerHTML = `<div class="tx"><b>${esc(g.mapName)}</b>${g.priv ? ' &middot; PRIVATE' : ''} &middot; ${mode}${g.ranked ? ' &middot; RANKED' : ''}${score}<small>${esc(g.humans.join(', '))} &middot; ${g.watching} watching</small></div><button>WATCH</button>`;
     d.querySelector('button').onclick = () => startSpectate(g.id);
     box.appendChild(d);
   }
@@ -1635,6 +1650,7 @@ function onSnapshot(d) {
   snaps.push({ t: now, d });
   if (snaps.length > 110) snaps.shift(); // ~3.5 s of history for the kill-cam
   latest = d; snapAt = now;
+  if (!!d.pz !== specPaused) { specPaused = !!d.pz; $('pausedbar').classList.toggle('hidden', !specPaused); $('specpause').textContent = specPaused ? 'Resume' : 'Pause'; }
   phase = phaseOverride || d.ph; phaseT = d.pt;
 
   const mp = d.byId[myId];
@@ -1801,15 +1817,16 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (!(account && (account.owner || account.dev))) return;
   const open = document.getElementById('devp');
-  if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap }); } return; }
+  if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, powers: account.owner ? null : account.powers }); } return; }
   if (e.shiftKey) devTab = devTab === 'dev' ? 'admin' : 'dev';
-  openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap });
+  openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, powers: account.owner ? null : account.powers });
 });
 window.addEventListener('keydown', (e) => {
   if (!playing || listening) return;
   if (e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
   if (spec) {
+    if (e.code === 'F9') { e.preventDefault(); cinema.toggleRecording(e.shiftKey); return; }
     if (e.code === 'KeyH') { specHud((specHudLvl + 1) % 3); return; }
     if (e.code === 'KeyF') { specFree(!sp2.free); return; }
     if (e.code === 'KeyV') { specThird(!sp2.third); return; }
@@ -2522,7 +2539,7 @@ $('hudlbtn').onclick = () => editHudLayout();
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
 loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
 loadAssets(); loadKnight();
-$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap });
+$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, powers: account && !account.owner ? account.powers : null });
 setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && (account.owner || account.dev))); }, 2000);
 
 // full screen button and F11, like MMO Arena

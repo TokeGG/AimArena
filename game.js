@@ -924,7 +924,7 @@ export class Room {
   // -------------------------------------------------------------- network payloads
   snapshot() {
     return {
-      t: 's', n: this.tick, ph: this.phase, pt: r2(this.phaseT), rt: Math.round(this.roundT * 10) / 10,
+      t: 's', ...(this.paused ? { pz: 1 } : {}), n: this.tick, ph: this.phase, pt: r2(this.phaseT), rt: Math.round(this.roundT * 10) / 10,
       rv: this.phase === 'matchEnd' ? this.humans().filter((h) => h.rematch).length : 0, rh: this.humans().length,
       sc: this.scores, rd: this.round, lw: this.lastWinner, w: this.winner, mode: this.mode, ffa: this.ffa ? 1 : 0, kt: this.ffaKills, wr: this.winRounds,
       ...(this.phase === 'matchEnd' ? { rc: this.players.map((p) => ({ id: p.id, sh: p.ms.shots, hi: p.ms.hits, hd: p.ms.heads, dm: Math.round(p.ms.dmg), cs: p.ms.casts, bs: p.ms.best })) } : {}),

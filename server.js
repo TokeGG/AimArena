@@ -30,7 +30,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'mapview3d.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -63,13 +63,19 @@ const ownerSet = new Set(String(process.env.OWNER_USERS || '').split(',').map((x
 const ownerReady = (async () => { try { const j = await store.get('cfg:owners'); if (j) for (const n of JSON.parse(j)) ownerSet.add(String(n).toLowerCase()); } catch { /* ignore */ } })();
 const isOwner = (name) => ownerSet.has(String(name || '').toLowerCase()) || (sharedOn && SHARED_OWNERS.has(String(name || '').toLowerCase()));
 // Devs: accounts the owner trusts with the dev panel (skills, maps, models, sounds, animation). The owner can do everything they can.
+import { hasPower, cleanGrants, powersOf, DEV_POWER_IDS } from './devpowers.js';
 const devSet = new Set();
+const devGrants = new Map(); // dev name -> grants (see devpowers.js)
+const devPowersReady = (async () => { try { const j = await store.get('cfg:devpowers'); if (j) for (const [n, g] of Object.entries(JSON.parse(j))) devGrants.set(n, cleanGrants(g)); } catch { /* none saved */ } })();
+const saveDevPowers = () => store.set('cfg:devpowers', JSON.stringify(Object.fromEntries(devGrants))).catch(() => {});
+/** Whether this account may use a dev power (the owner always may). */
+const can = (name, id) => isOwner(name) || (isDev(name) && hasPower(devGrants.get(String(name).toLowerCase()), id));
 const devReady = (async () => { try { const j = await store.get('cfg:devs'); if (j) for (const n of JSON.parse(j)) devSet.add(String(n).toLowerCase()); } catch { /* ignore */ } })();
 const isDev = (name) => devSet.has(String(name || '').toLowerCase());
 const saveDevs = () => store.set('cfg:devs', JSON.stringify([...devSet])).catch(() => {});
 const saveOwners = () => store.set('cfg:owners', JSON.stringify([...ownerSet])).catch(() => {});
 /** The profile as sent to its own player: stats plus what they may wear and whether they are the owner. */
-const profileFor = (u) => ({ ...publicProfile(u), owner: isOwner(u.username), dev: isOwner(u.username) || isDev(u.username) });
+const profileFor = (u) => ({ ...publicProfile(u), owner: isOwner(u.username), dev: isOwner(u.username) || isDev(u.username), powers: isOwner(u.username) ? DEV_POWER_IDS : isDev(u.username) ? powersOf(devGrants.get(u.username.toLowerCase())) : [] });
 const wearFor = (u) => resolveProf(u.prof, u, u.grants || [], isOwner(u.username));
 // Skill balance set from the dev panel: cooldown and point cost per skill, kept in the store and applied to the shared SPELLS table
 const BASE_SPELLS = Object.fromEntries(Object.entries(SPELLS).map(([id, sp]) => [id, { cd: sp.cd, cost: sp.cost, name: sp.name, desc: sp.desc }]));
@@ -185,6 +191,10 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 401, { ok: false, error: 'Wrong key' });
   }
   }
+  if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
+    const need = route === '/api/admin/tuning' ? 'tuning' : /^\/api\/admin\/(maps|custommap)/.test(route) ? 'maps' : /^\/api\/admin\/asset/.test(route) ? 'models' : /^\/api\/admin\/(ban|unban)$/.test(route) ? 'moderate' : '';
+    if (need && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+  }
   if (route === '/api/admin/tuning' && req.method === 'POST') { // dev panel: skill cooldowns and costs
     const tb = await readJson(req);
     applyTune(tb.tune);
@@ -207,12 +217,13 @@ async function handleAdmin(req, res, route) {
     const db = await readJson(req);
     const name = String(db.username || '').trim().toLowerCase();
     if (!/^[a-z0-9_ .-]{2,24}$/.test(name)) return sendJson(res, 400, { ok: false, error: 'Type the account name.' });
+    if (db.powers !== undefined) { devGrants.set(name, cleanGrants(db.powers)); await saveDevPowers(); if (db.on === undefined) { mod.add({ kind: 'dev', who: 'admin', detail: `${name}: dev powers changed` }); return sendJson(res, 200, { ok: true, devs: [...devSet], grants: Object.fromEntries(devGrants) }); } }
     if (db.on === false) devSet.delete(name); else { const u = await auth.getUser(name).catch(() => null); if (!u) return sendJson(res, 404, { ok: false, error: 'No account with that name.' }); devSet.add(name); }
     await saveDevs();
     mod.add({ kind: 'dev', who: 'admin', detail: `${name} ${db.on === false ? 'is no longer a dev' : 'is now a dev'}` });
-    return sendJson(res, 200, { ok: true, devs: [...devSet] });
+    return sendJson(res, 200, { ok: true, devs: [...devSet], grants: Object.fromEntries(devGrants) });
   }
-  if (route === '/api/admin/devs' && req.method === 'GET') return sendJson(res, 200, { ok: true, devs: [...devSet] });
+  if (route === '/api/admin/devs' && req.method === 'GET') return sendJson(res, 200, { ok: true, devs: [...devSet], grants: Object.fromEntries(devGrants) });
   if (route === '/api/admin/asset' && req.method === 'POST') { // upload a .glb model or a sound (base64 in JSON)
     const ub = await readJson(req, 1_300_000);
     const kind = ub.kind === 'sound' ? 'sound' : 'model';
@@ -270,7 +281,7 @@ async function handleAdmin(req, res, route) {
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
     const liveRooms = rooms.filter((r) => r.humans().length > 0 && !r.range).length;
-    return sendJson(res, 200, { ok: true, log: mod.list(200), bans: mod.bans(), online, owners: [...ownerSet], devs: [...devSet], rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
+    return sendJson(res, 200, { ok: true, log: mod.list(200), bans: mod.bans(), online, owners: [...ownerSet], devs: [...devSet], devGrants: Object.fromEntries(devGrants), rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
   }
   if (route === '/api/admin/announce' && req.method === 'POST') { // a banner for Aim Arena, MMO Arena, or both
     const ab = await readJson(req);
@@ -348,7 +359,10 @@ function announceHere(text, by) {
 async function handleApi(req, res, route) {
   try {
     if (route === '/api/games' && req.method === 'GET') {
-      const games = rooms.filter((r) => r.humans().length > 0 && !r.range && !r.private).map((r) => ({
+      let all = false;
+      const tk = bearer(req);
+      if (tk) { try { const u = await auth.userFromToken(tk); all = !!u && can(u.username, 'watchall'); } catch { /* a normal list */ } }
+      const games = rooms.filter((r) => r.humans().length > 0 && !r.range && (all || !r.private)).map((r) => ({ priv: !!r.private,
         id: r.rid, mode: r.mode, map: r.mapId, mapName: MAPS[r.mapId].name, ranked: !!r.ranked, ph: r.phase, rd: r.round, sc: r.scores,
         humans: r.humans().map((p) => p.name), size: r.players.length, watching: r.specs.size,
       })).sort((a, b) => b.humans.length - a.humans.length);
@@ -735,11 +749,9 @@ attachWebSocket(server, (ws, req) => {
     } else if (m.t === 'report') {
       handleReport(ws, m);
     } else if (m.t === 'spectate') {
-      if (ws.player || ws.ticket || ws.specRoom) return;
-      const room = rooms.find((r) => r.rid === m.room && !r.range && !r.private);
-      if (!room || room.specs.size >= 20) { send(ws, { t: 'error', msg: 'That game is no longer available.' }); return; }
-      room.specs.add(ws); ws.specRoom = room;
-      send(ws, { t: 'welcome', spec: true, id: -1, team: 0, mode: room.mode, map: room.mapId, ranked: !!room.ranked, loadout: [], name: 'Spectator' });
+      spectate(ws, m).catch((e) => console.error('spectate error', e && e.message));
+    } else if (m.t === 'devctl') {
+      devControl(ws, m);
     } else if (m.t === 'join') {
       handleJoin(ws, m).catch((e) => console.error('join error', e && e.message));
     } else if (m.t === 'cancel') {
@@ -763,6 +775,40 @@ attachWebSocket(server, (ws, req) => {
   });
 }, verifyUpgrade);
 
+
+/** Watch a game. A dev with the "watch any match" power also gets private matches, live (no delay), and match controls. */
+async function spectate(ws, m) {
+  if (ws.player || ws.ticket || ws.specRoom) return;
+  let who = null;
+  if (m.token) { try { const u = await auth.userFromToken(String(m.token)); if (u && (isOwner(u.username) || isDev(u.username))) who = u.username; } catch { /* watch as a normal spectator */ } }
+  const live = !!who && can(who, 'watchall');
+  const room = rooms.find((r) => r.rid === m.room && !r.range && (!r.private || live));
+  if (ws.readyState !== 1 || ws.player || ws.specRoom) return;
+  if (!room || room.specs.size >= 20) { send(ws, { t: 'error', msg: 'That game is no longer available.' }); return; }
+  ws.spDev = who; ws.spLive = live;
+  room.specs.add(ws); ws.specRoom = room;
+  send(ws, { t: 'welcome', spec: true, id: -1, team: 0, mode: room.mode, map: room.mapId, ranked: !!room.ranked, loadout: [], name: 'Spectator', ctl: who ? { pause: can(who, 'matchctl'), end: can(who, 'matchctl'), kick: can(who, 'moderate'), live } : null });
+}
+/** Staff controls while watching: pause / resume / end the match, kick a player. Each needs its power. */
+function devControl(ws, m) {
+  const room = ws.specRoom, who = ws.spDev;
+  if (!room || !who) return;
+  const stop = (w, msg) => { send(w, { t: 'error', msg }); setTimeout(() => { try { w.close(); } catch { /* gone */ } }, 100); };
+  if ((m.act === 'pause' || m.act === 'resume') && can(who, 'matchctl')) {
+    room.paused = m.act === 'pause';
+    mod.add({ kind: 'matchctl', who, detail: `${room.paused ? 'paused' : 'resumed'} ${MAPS[room.mapId].name}` });
+  } else if (m.act === 'end' && can(who, 'matchctl')) {
+    mod.add({ kind: 'matchctl', who, detail: `ended ${MAPS[room.mapId].name}` });
+    for (const p of room.humans()) if (p.ws) stop(p.ws, 'This match was ended by staff.');
+    for (const w of [...room.specs]) if (w !== ws) stop(w, 'This match was ended by staff.');
+    stop(ws, 'You ended the match.');
+  } else if (m.act === 'kick' && can(who, 'moderate')) {
+    const p = room.humans().find((h) => h.id === m.id);
+    if (!p || !p.ws) return;
+    mod.add({ kind: 'kick', who, detail: `kicked ${p.name} from ${MAPS[room.mapId].name}` });
+    stop(p.ws, 'You were removed from the match by staff.');
+  }
+}
 
 // Every 30 s: tell the shared presence records what each signed-in player in a game is doing.
 function describeRoom(room) {
@@ -815,6 +861,7 @@ setInterval(() => {
   let steps = 0;
   while (acc >= DT && steps < 5) {
     for (const room of rooms) {
+      if (room.paused) { room.pauseN = (room.pauseN || 0) + 1; if (room.pauseN % SNAPSHOT_EVERY === 0) broadcast(room); continue; } // frozen, but everyone still hears about it
       room.step();
       if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room);
     }
@@ -850,10 +897,9 @@ function broadcast(room) {
       const buf = room.specBuf || (room.specBuf = []);
       buf.push(JSON.stringify(snap));
       if (buf.length > SPEC_DELAY_SNAPS + 2) buf.shift();
-      if (room.specs.size && buf.length > SPEC_DELAY_SNAPS) {
-        const txt = buf[buf.length - 1 - SPEC_DELAY_SNAPS];
-        for (const w of room.specs) if (w.readyState === 1) w.send(txt);
-      }
+      const liveTxt = buf[buf.length - 1];
+      const lateTxt = buf.length > SPEC_DELAY_SNAPS ? buf[buf.length - 1 - SPEC_DELAY_SNAPS] : null;
+      for (const w of room.specs) if (w.readyState === 1) { const t = w.spLive ? liveTxt : lateTxt; if (t) w.send(t); }
     }
   }
   room.events = [];

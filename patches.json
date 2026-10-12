@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.20.0",
+  "date": "2026-10-12",
+  "at": "2026-10-12T02:10:00Z",
+  "title": "Clips",
+  "changes": [
+   "Watching a match: record clips with F9 (Shift+F9 for the whole screen) and manage them in the new Clips window: watch, rename, trim, download and delete."
+  ]
+ },
+ {
   "version": "0.19.0",
   "date": "2026-10-12",
   "at": "2026-10-12T01:30:00Z",

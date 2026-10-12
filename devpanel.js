@@ -3,6 +3,8 @@
 import { registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS } from '/sim.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
+import { mapView3D } from '/mapview3d.js';
+import { DEV_POWERS, hasPower, withPower } from '/devpowers.js';
 import { loadAssets, state as assetState } from '/assets.js';
 let baseIcons = null;
 
@@ -36,7 +38,8 @@ const ICON_PICKS = ['⚡', '✨', '❤️', '🛡️', '💨', '🔥', '❄️',
 const KINDS = ['cover', 'low', 'shield', 'temple'];
 const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a' };
 
-export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null }) {
+export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null, powers = null }) {
+  const may = (id) => !powers || powers.includes(id); // what the owner left on for this dev (null = everything)
   if (document.getElementById('devp')) return;
   const live = await loadTuning(SPELLS, MAPS, ICON);
   await loadAssets();
@@ -91,7 +94,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   searchRow.append(search, resetPage); editView.appendChild(searchRow);
   const split = $el('div', 'dsplit'); const nav = $el('div', 'dnav'), detail = $el('div', 'ddetail'); split.append(nav, detail); editView.appendChild(split);
 
-  const PAGES = [['What they do', [['skills', 'Skills']]], ['Look', [['icons', 'Icon edit'], ['models', 'Models'], ['anims', 'Animations'], ['sounds', 'Sounds']]], ['World', [['maps', 'Maps']]]];
+  const PAGES = [['What they do', may('tuning') ? [['skills', 'Skills']] : []], ['Look', [['icons', 'Icon edit'], ...(may('models') ? [['models', 'Models'], ['anims', 'Animations'], ['sounds', 'Sounds']] : [])]], ['World', may('maps') ? [['maps', 'Maps']] : []]].filter(([, l]) => l.length);
   let page = 'skills', selected = 'dash', mapSel = Object.keys(MAPS)[0];
   const collapsed = new Set();
   const say = (t) => { note.textContent = t; };
@@ -251,10 +254,17 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const snapSel = document.createElement('select'); for (const v of [0, 0.25, 0.5, 1, 2]) { const o = document.createElement('option'); o.value = v; o.textContent = v ? `Snap ${v} m` : 'No snap'; snapSel.appendChild(o); } snapSel.value = '0.5';
     const exp = $el('button', '', 'Export file'), imp = $el('button', '', 'Import file…');
     const fileIn = document.createElement('input'); fileIn.type = 'file'; fileIn.accept = '.json,application/json'; fileIn.style.display = 'none';
-    bar.append(undo, redo, snapSel, exp, imp, fileIn); detail.appendChild(bar);
+    const view3 = $el('button', '', '3D view'); view3.title = 'See the map in 3D while you edit (drag to turn, wheel to zoom)';
+    bar.append(undo, redo, snapSel, view3, exp, imp, fileIn); detail.appendChild(bar);
     const wrap = $el('div', 'dmapwrap');
     cv = document.createElement('canvas'); cv.width = CV; cv.height = CV; cv.className = 'dmapcv'; cv.style.width = CV + 'px'; cv.style.height = CV + 'px';
     const side = $el('div', 'dmapside'); wrap.append(cv, side); detail.appendChild(wrap);
+    let view = null; // the 3D view takes the canvas's place while it is on
+    view3.onclick = () => {
+      if (view) { view.dispose(); view.canvas.remove(); view = null; cv.style.display = ''; view3.classList.remove('on'); view3.textContent = '3D view'; return; }
+      view = mapView3D(m, () => rows, CV); ctx.stages.push(view); view.canvas.style.width = CV + 'px'; view.canvas.style.height = CV + 'px';
+      cv.style.display = 'none'; wrap.insertBefore(view.canvas, side); view3.classList.add('on'); view3.textContent = '2D view';
+    };
     const acts = $el('div', 'dacts'); detail.appendChild(acts);
     const sn = (v) => (snap ? Math.round(v / snap) * snap : v);
     const X = (x) => PAD + (x + SZ) * SC, Z = (z) => PAD + (z + SZ) * SC, wx = (px) => (px - PAD) / SC - SZ, wz = (py) => (py - PAD) / SC - SZ;
@@ -429,6 +439,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   const ahead = $el('div', 'dahead'); const asum = $el('span', 'dasum', 'Loading…'); const refresh = $el('button', 'dsmall', '↻');
   ahead.append(asum, $el('span', 'dgrow'), refresh); admView.appendChild(ahead);
   const atabs = $el('div', 'databs'); const abody = $el('div', 'dabody'); admView.append(atabs, abody);
+  let permOpen = ''; const permDraft = {}; // which dev is open in Permissions, and unsaved power edits
   const ATABS = [['dashboard', 'Dashboard'], ['players', 'Players'], ['moderation', 'Moderation'], ['announce', 'Announce'], ['permissions', 'Permissions'], ['log', 'Log']];
   let atab = 'dashboard', data = null;
   const esc = (v) => String(v ?? '');
@@ -478,11 +489,30 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       abody.appendChild($el('h4', '', 'Owner'));
       abody.appendChild($el('div', 'dsummary', (data.owners && data.owners.length) ? `Owner: ${data.owners.join(', ')}. The owner account is shared with MMO Arena.` : 'No owner set.'));
       abody.appendChild($el('h4', '', 'Devs'));
-      abody.appendChild($el('div', 'dsummary', 'A dev can use this panel: skills, maps, models, animations and sounds, plus bans. Only the owner makes devs. Same idea as MMO Arena.'));
-      const dl = $el('div', 'dchips'); const devs = data.devs || [];
-      if (!devs.length) dl.appendChild($el('span', 'dim', 'No devs yet.'));
-      for (const n of devs) { const c = $el('span', 'dchip', n + '  '); const x = $el('button', 'dsmall', '✕'); x.title = 'Take dev away'; x.onclick = async () => { const r = await api('/api/admin/dev', { username: n, on: false }); asum.textContent = r.ok ? `${n} is no longer a dev.` : (r.error || 'Failed.'); loadAdmin(); }; c.appendChild(x); dl.appendChild(c); }
-      abody.appendChild(dl);
+      abody.appendChild($el('div', 'dsummary', 'Click a dev to choose exactly what they may do. Powers marked “off unless you give it” stay off until ticked. Only the owner makes devs. Same idea as MMO Arena.'));
+      const devs = data.devs || []; const grantsOf = data.devGrants || {};
+      if (!devs.length) abody.appendChild($el('div', 'dim', 'No devs yet.'));
+      for (const n of devs) {
+        const card = $el('div', 'devperm'); card.style.cssText = 'border:1px solid #3d3352;border-radius:8px;padding:8px 10px;margin:6px 0;background:#15111f';
+        const open = permOpen === n;
+        const hd = $el('div', 'dacts'); const nm = $el('b', '', n); nm.style.cursor = 'pointer'; nm.onclick = () => { permOpen = open ? '' : n; paintAdmin(); };
+        const tk = $el('button', 'dsmall', 'Take dev away'); tk.onclick = async () => { if (!confirm(`Take dev away from ${n}?`)) return; const r = await api('/api/admin/dev', { username: n, on: false }); asum.textContent = r.ok ? `${n} is no longer a dev.` : (r.error || 'Failed.'); if (r.ok) loadAdmin(); };
+        hd.append(nm, $el('span', 'dim', open ? '' : `${DEV_POWERS.filter((d) => hasPower(grantsOf[n], d.id)).length} of ${DEV_POWERS.length} powers`), tk); card.appendChild(hd);
+        if (open) {
+          let g = permDraft[n] || (permDraft[n] = [...(grantsOf[n] || [])]);
+          const grid = $el('div'); grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 14px;margin:8px 0';
+          for (const d of DEV_POWERS) {
+            const l = $el('label', 'chk'); l.style.cssText = 'display:flex;gap:6px;align-items:center;font-size:13px'; l.title = d.hint;
+            const i = $el('input'); i.type = 'checkbox'; i.checked = hasPower(g, d.id);
+            i.onchange = () => { g = withPower(g, d.id, i.checked); permDraft[n] = g; };
+            l.append(i, d.label + (d.on ? '' : ' (off unless you give it)')); grid.appendChild(l);
+          }
+          const sv = $el('button', 'dgold', 'Save powers'); sv.onclick = async () => { const r = await api('/api/admin/dev', { username: n, powers: g }); asum.textContent = r.ok ? `Saved ${n}'s powers.` : (r.error || 'Failed.'); if (r.ok) { delete permDraft[n]; loadAdmin(); } };
+          const dis = $el('button', 'dsmall', 'Discard changes'); dis.onclick = () => { delete permDraft[n]; paintAdmin(); };
+          const bar = $el('div', 'dacts'); bar.append(sv, dis); card.append(grid, bar);
+        }
+        abody.appendChild(card);
+      }
       const df = $el('div', 'dacts'); const dn = $el('input'); dn.type = 'text'; dn.placeholder = 'account name'; const dgo = $el('button', 'dgold', 'Make dev');
       dgo.onclick = async () => { const r = await api('/api/admin/dev', { username: dn.value.trim(), on: true }); asum.textContent = r.ok ? `${dn.value.trim()} is now a dev.` : (r.error || 'Failed.'); if (r.ok) loadAdmin(); };
       df.append(dn, dgo); abody.appendChild(df);
