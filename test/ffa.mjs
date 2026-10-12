@@ -1,7 +1,7 @@
 // Free-for-all deathmatch: bots only, respawns, kill limit / timer, spawn safety.
 import assert from 'node:assert/strict';
 import { Room, FFA_PLAYERS, FFA_KILLS, FFA_TIME } from '../game.js';
-import { WALLS, ARENA, HAZARDS, useMap, ffaSpawn, ffaSpawnCount } from '../sim.js';
+import { WALLS, ARENA, HAZARDS, useMap, ffaSpawn, ffaSpawnCount, wallTop, PLAYER_H, STEP_UP } from '../sim.js';
 
 const room = new Room('ffa', 'necropolis');
 assert.equal(room.players.length, FFA_PLAYERS);
@@ -21,7 +21,9 @@ for (let i = 0; i < 60 * (FFA_TIME + 40) && matchEnds < 1; i++) {
     for (const k of ['x', 'y', 'z', 'hp']) assert.ok(Number.isFinite(p[k]), `NaN ${k}`);
     assert.ok(Math.abs(p.x) <= ARENA && Math.abs(p.z) <= ARENA, 'left the arena');
     if (!p.alive) wasDead.add(p.id); else if (wasDead.delete(p.id)) sawDeadThenAlive = true;
-    if (p.alive && p.y < 0.05) for (const w of WALLS) {
+    if (p.alive) for (const w of WALLS) {
+      // ramps are solid below their slope, walkways only between their underside and top
+      if (w.ramp ? p.y >= wallTop(w, p.x, p.z) - STEP_UP : w.y0 ? p.y + PLAYER_H <= w.y0 + 0.05 || p.y >= w.h - 0.05 : p.y >= 0.05) continue;
       assert.ok(!(p.x > w.minX + 0.05 && p.x < w.maxX - 0.05 && p.z > w.minZ + 0.05 && p.z < w.maxZ - 0.05 && w.h > 1.2), 'player inside a wall');
     }
   }

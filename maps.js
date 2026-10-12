@@ -418,6 +418,12 @@ for (const x of [18, 26, 34, 42]) necroHalf.push([x, -35, 1.6, 1.6, 3]);
 necroHalf.push([28, -39.5, 22, 1.2, 1.0], [44, -26, 1.2, 8, 3], [16, -28, 1.2, 8, 3]);
 // open courtyard (north-east): planters, a dais with a shrine pillar
 necroHalf.push([22, -18, 3, 3, 1.0], [36, -18, 3, 3, 1.0], [29, -26, 6, 6, 1.0], [29, -26, 1.4, 1.4, 3], [30, -13, 6, 1.2, 3]);
+// boulevards between the districts: tall walls and low barricades every ~15 m, plus two watch decks (ramp up, open ground below)
+necroHalf.push([-9, -30, 1.6, 6, 3], [5, -26, 6, 1.2, 1.0], [-27, 6, 1.6, 6, 3], [-24, -6, 6, 1.2, 1.0], [-20, 2, 1.2, 5, 3]);
+necroHalf.push([-41.5, -14, 5, 1.2, 3], [-44, 12, 1.2, 5, 3], [12, -8, 1.2, 5, 3], [38, -8, 5, 1.2, 1.0], [22, -8, 1.6, 1.6, 3]);
+necroHalf.push(deck(-36, 4, 10, 8), ramp(-36, -3.25, 3, 6.5, 'pz'), deck(0, -36, 10, 6), ramp(8.25, -36, 6.5, 3, 'nx'));
+// a screen next to the spawns that could see the most of the map
+necroHalf.push([14, -20, 1.2, 6, 3], [-6, -44, 1.2, 4, 3], [-9, -14, 1.2, 5, 3], [-46, -20, 1.6, 6, 3], [-46, 36, 1.6, 6, 3]);
 const necropolis = {
   id: 'necropolis',
   name: 'Necropolis',
@@ -471,7 +477,7 @@ const ashpit = {
     [-14, -10, 1.2, 5, 3],
     [-18, 17, 1.6, 6, 3],
     [-27, 16, 1.2, 5, 3],
-    [10, 16, 5, 1.2, 3],
+    [6.5, 13, 5, 1.2, 3],
     [14, -24, 5, 1.2, 3],
     // a screen beside every spawn so nobody starts in sight of a neighbour
     [23.5, -27, 1.2, 4, 3],

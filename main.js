@@ -1073,6 +1073,15 @@ const zoneMeshes = new Map();
 const zoneDiscGeo = new THREE.CircleGeometry(1, 40);
 const smokeGeo = new THREE.SphereGeometry(1, 10, 8);
 const zoneEdgeGeo = new THREE.RingGeometry(0.92, 1, 40);
+// Fire Pool flames: MMO's fire flipbook (fx/fire-sheet.webp, 5 x 5 frames of flame on black, drawn additively); the plain cone is used until it has loaded
+let fireSheet = null;
+try { new THREE.TextureLoader().load('/fx/fire-sheet.webp', (t) => { t.colorSpace = THREE.SRGBColorSpace; fireSheet = t; }); } catch { /* cones stay */ }
+const fireSprite = () => {
+  const t = fireSheet.clone(); t.needsUpdate = true; t.repeat.set(0.2, 0.2);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  sp.userData.sprite = true; sp.scale.set(1.1, 1.5, 1);
+  return sp;
+};
 const flameGeo = new THREE.ConeGeometry(0.22, 1, 6);
 const zoneDiscMat = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
 const zoneEdgeMat = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
@@ -1133,7 +1142,7 @@ function syncZones(zn) {
       const flames = [];
       const count = Math.max(4, Math.round(z.r * 3));
       for (let i = 0; i < count; i++) {
-        const f = new THREE.Mesh(flameGeo, flameMat);
+        const f = fireSheet ? fireSprite() : new THREE.Mesh(flameGeo, flameMat);
         const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * z.r * 0.85;
         f.position.set(Math.cos(a) * d, 0.3, Math.sin(a) * d);
         f.userData.phase = Math.random() * 6.28;
@@ -1161,6 +1170,13 @@ function animateZones(now) {
     }
     for (const f of m.userData.flames) {
       const s = 0.7 + 0.5 * Math.sin(now / 90 + f.userData.phase);
+      if (f.userData.sprite) { // flipbook: 25 frames, each flame at its own point in the loop
+        const fr = Math.floor(now / 55 + f.userData.phase * 4) % 25;
+        f.material.map.offset.set((fr % 5) * 0.2, 1 - 0.2 * (Math.floor(fr / 5) + 1));
+        f.scale.set(1.1, 1.3 * s + 0.4, 1);
+        f.position.y = 0.05 + (1.3 * s + 0.4) * 0.5;
+        continue;
+      }
       f.scale.set(1, s, 1);
       f.position.y = 0.05 + s * 0.5;
     }

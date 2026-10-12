@@ -155,8 +155,8 @@ function pop() {
 
 /** Cost to reach every node from `goal` (a node), -1 where there is no way. Pass a maxCost to stop the search early. */
 export function navFieldFrom(goal, maxCost = Infinity) {
-  const dist = new Float32Array(G.NN * 2).fill(-1);
-  const best = new Float32Array(G.NN * 2).fill(Infinity);
+  const dist = new Float64Array(G.NN * 2).fill(-1);
+  const best = new Float64Array(G.NN * 2).fill(Infinity);
   heapLen = 0; best[goal] = 0; push(0, goal);
   while (heapLen) {
     const n = pop(), cost = popCost;

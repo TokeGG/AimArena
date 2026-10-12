@@ -269,7 +269,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     if (!rows.length && m.walls.length) rows = toRows(m.walls);
     if (lookSt && lookSt.id !== mapSel) lookSt = null;
     const curFrom = lookSt ? lookSt.from : (m.custom ? m.from : mapSel), baseMap = MAPS[curFrom] || m;
-    const SZ = baseMap.size, CV = 560, FFA = !!baseMap.ffa;
+    const SZ = baseMap.size, CV = Math.max(380, Math.min(620, (detail.clientWidth || 900) - 280)), FFA = !!baseMap.ffa;
     if (!spSt || spSt.id !== mapSel) spSt = { id: mapSel, team: JSON.parse(JSON.stringify(m.spawns || [])), ffa: JSON.parse(JSON.stringify(m.ffaSpawns || [])) };
     const spList = () => (FFA ? spSt.ffa : spSt.team);
     let snap = 0.5, hist = [JSON.stringify({ rows, sp: spSt })], hi = 0, S = new Set(), drag = null, dirty = false, mode = 'pieces', ssel = -1, mirror = !FFA;
@@ -388,7 +388,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
           if (Gn.up[c] && !f[Gn.NN + c]) { uc++; ux += ix - Gn.half + 0.5; uz += iz - Gn.half + 0.5; }
         }
         if (gc >= 4) auditOut.push({ text: `${gc} m² of floor cannot be walked to from the spawns (closed-off area).`, at: [gx / gc, gz / gc] });
-        if (uc >= 4) auditOut.push({ text: `A ramp or walkway (${uc} m²) cannot be climbed onto: no way up to it.`, at: [ux / uc, uz / uc] });
+        if (uc >= 4) auditOut.push({ text: `A ramp or walkway (${uc} m²) is not reachable on foot: nothing leads up to it, or a ramp is steeper than about 1 m rise per 2 m (bots cannot climb that).`, at: [ux / uc, uz / uc] });
         if (was) useNav(was);
       } catch (e) { /* the audit is a help; never break the editor */ }
       if (!FFA && SZ * 2 > 40) { // sightlines through the middle (eye height) longer than MMO's ~40 m limit

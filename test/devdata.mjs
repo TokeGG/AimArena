@@ -30,7 +30,7 @@ assert.deepEqual(cleanAnim({ stride: 5, nope: 1, speed: 'a' }), { stride: 1.4 })
 const rig = cleanAnim({ bones: { head: { rx: 500, ry: 0, bogus: 1 }, nobone: { rx: 5 } }, pose: { stride: 9, elbow: 6.9 }, style: { float: 0.5 } });
 assert.deepEqual(rig, { bones: { head: { rx: 90 } }, pose: { stride: 1.2 }, style: { float: 0.5 } });
 
-assert.deepEqual(cleanAnim({ hold: { rx: -9, re: -1.0, bogus: 2 } }), { hold: { rx: -2.2 } });
+assert.deepEqual(cleanAnim({ hold: { rx: -9, re: -0.15, bogus: 2 } }), { hold: { rx: -2.2 } });
 // custom maps: validated against the template, registered into the pick lists, hidden when deleted
 assert.ok(cleanCustomMap({ from: 'range', walls: [] }, MAPS).error, 'range cannot be a template');
 assert.ok(cleanCustomMap({ from: 'olympus', walls: [{ minX: 5, maxX: 1, minZ: 0, maxZ: 1, h: 3 }] }, MAPS).error);
@@ -44,9 +44,9 @@ hideCustomMap('c_abc123'); assert.ok(!TEAM_MAP_IDS.includes('c_abc123') && MAPS.
 assert.ok(!registerCustomMap({ id: 'olympus', from: 'olympus', walls: [] }), 'ids must look like c_xxxx');
 
 // the Warrior is the default body
-assert.equal(DEFAULT_MODEL, 'warrior'); assert.ok(MODELS.warrior); assert.equal(DEFAULT_LOOK.model, 'warrior');
-assert.equal(sanitizeLook({ model: 'warrior' }).model, 'warrior');
-assert.equal(sanitizeLook({ model: 'striker' }).model, 'striker', 'old looks still work');
+assert.equal(DEFAULT_MODEL, 'urban'); assert.ok(MODELS.urban); assert.equal(DEFAULT_LOOK.model, 'urban');
+assert.equal(sanitizeLook({ model: 'raider' }).model, 'raider');
+assert.equal(sanitizeLook({ model: 'striker' }).model, 'urban', 'old body names fall back to the default');
 console.log('devdata: ok');
 
 // custom map spawn points: kept inside the arena, capped, yaw wrapped
