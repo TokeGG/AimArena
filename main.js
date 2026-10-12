@@ -1775,6 +1775,17 @@ function pressCode(code) {
   if (code === binds.skill3) castR = true;
   if (code === binds.shoot) shootBuf = 0.14; // short buffer so fast clicks are not lost
 }
+// F2: the dev + admin tools window anywhere (menu, match, watching); Shift+F2 switches tab; owners only
+let devTab = 'dev';
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'F2') return;
+  e.preventDefault();
+  if (!(account && account.owner)) return;
+  const open = document.getElementById('devp');
+  if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab }); } return; }
+  if (e.shiftKey) devTab = devTab === 'dev' ? 'admin' : 'dev';
+  openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab });
+});
 window.addEventListener('keydown', (e) => {
   if (!playing || listening) return;
   if (e.code === 'Tab') e.preventDefault();

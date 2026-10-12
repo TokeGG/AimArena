@@ -500,6 +500,27 @@
   #devp .dcards { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin-bottom:12px; } #devp .dcard2 { border:1px solid rgba(201,162,74,.3); border-radius:8px; padding:10px; background:#121116; }
   #devp .dsec { margin:14px 0 6px; font:700 12px var(--serif); letter-spacing:2px; text-transform:uppercase; color:var(--gold); } #devp .dtwin { font-size:12px; color:#cdbf9a; }
   #devp .dasum { display:flex; gap:10px; align-items:center; margin:2px 0 8px; font-size:13px; color:#cdbf9a; } #devp .databs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; } #devp .dcard2 b { display:block; font:700 22px var(--serif); color:var(--gold); } #devp .dcard2 span, #devp .dcard2 small { color:#8b8372; font-size:11px; } #devp .dabody { flex:1; min-height:0; overflow:auto; } #devp .dacts, #devp .dpage { display:inline-flex; gap:6px; }
+  /* MMO Arena's staff panel palette: dark violet card, violet tabs and tiles */
+  #devp { background:rgba(8,6,12,.82); }
+  #devp .dcard { width:min(1000px,100%); height:min(760px,calc(100vh - 32px)); background:#141219; border:1px solid #7a4bb0; border-radius:14px; box-shadow:0 10px 40px rgba(0,0,0,.8); color:#e9e4f2; padding:0; overflow:hidden; }
+  #devp .dtop { padding:12px 16px; margin:0; border-bottom:1px solid #2c2638; gap:4px; }
+  #devp .dview { padding:0 16px 14px; }
+  #devp .dtoptab { background:none; border:1px solid transparent; border-radius:8px; color:#b9aed0; font:700 13px var(--serif); letter-spacing:1px; text-transform:none; padding:7px 14px; }
+  #devp .dtoptab.on { background:#1f1a2a; border-color:#3d3352; color:#fff; }
+  #devp button { background:#1d1b20; border:1px solid var(--gold-d2); color:#e9dcc0; border-radius:6px; font:12px/1.2 system-ui,sans-serif; padding:6px 10px; }
+  #devp button:hover { border-color:var(--gold); } #devp button.on { color:#2b1d03; background:linear-gradient(#f6d374,#d3a232); border-color:#ffd24a; }
+  #devp .dtoptab { background:none; } #devp .dtoptab.on { background:#1f1a2a; color:#fff; border-color:#3d3352; }
+  #devp .dgold { background:linear-gradient(#f0c260,#b0781c); color:#2a1900; border-color:#5c3d08; font-weight:700; }
+  #devp input, #devp select, #devp textarea { background:#0f0d16; color:#fff; border:1px solid #3d3550; border-radius:6px; }
+  #devp .dnav, #devp .ddetail { background:#1a1722; border:1px solid #2c2638; border-radius:8px; }
+  #devp .dnavitem { border-radius:6px; background:transparent; border-color:transparent; } #devp .dnavitem.on { background:#2a2238; border-color:#7a4bb0; color:#fff; }
+  #devp .dgroup, #devp .dsec, #devp th { color:#e2c7ff; font-family:system-ui,sans-serif; letter-spacing:1px; }
+  #devp .dtitle { color:#fff; } #devp .dstep { color:#a99cc4; }
+  #devp .dchip { border-color:#3d3352; color:#cfc4e6; } #devp .dcard2 { background:#1d1828; border:1px solid #33294a; border-radius:10px; } #devp .dcard2 b { color:#fff; font-family:system-ui,sans-serif; }
+  #devp .dwas, #devp .dhint, #devp .dim, #devp .dnavitem small, #devp .dcard2 span, #devp .dcard2 small, #devp .dflabel, #devp .dsideRow, #devp .dtwin, #devp .dasum { color:#a99cc4; }
+  #devp td, #devp .dfield { border-color:#2c2638; } #devp .dnote { color:#e0b341; }
+  #devp .dmapcv { background:#0f0d16; border:1px solid #3d3352; }
+  @media (max-width:700px) { #devp .dcard { height:100vh; border-radius:0; border:0; } }
 
   /* ---------- MMO Arena look for the in-game HUD, pages and buttons (v0.14) ---------- */
   .sc, #mid, #roster, #bl, #ammo { background:var(--panel2); border:2px solid var(--gold-d2); border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,220,150,.08); }
