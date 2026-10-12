@@ -5,7 +5,16 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolveProf, profMeets, xpForLevel, PROF_TITLES, cleanProfPick } from '../sim.js';
+import { resolveProf, profMeets, xpForLevel, PROF_TITLES, PROF_STYLES, cleanProfPick } from '../sim.js';
+{ // special name styles: locked until their level, open to the owner, junk ignored
+  const st = PROF_STYLES.find((x) => x.id === 'fire');
+  assert.equal(resolveProf({ ns: 'fire' }, { xp: 0 }).ns, '');
+  assert.equal(resolveProf({ ns: 'fire' }, { xp: xpForLevel(st.req.lv) }).ns, 'fire');
+  assert.equal(resolveProf({ ns: 'fire' }, { xp: 0 }, [], true).ns, 'fire', 'the owner has every style');
+  assert.equal(resolveProf({ title: 'veteran' }, { xp: 0 }, [], true).t !== undefined, true);
+  assert.equal(resolveProf({ ns: 'nope' }, { xp: 1e9 }).ns, '');
+  assert.equal(cleanProfPick({ ns: '<b>' }).ns, '');
+}
 
 // ---- rules
 const fresh = { xp: 0, kills: 0, mwins: 0, rating: 1000 };
@@ -59,7 +68,7 @@ try {
   ws.send(JSON.stringify({ t: 'join', name: 'x', mode: 2, map: 'olympus', queue: 'quick', loadout: ['dash', 'heal', 'shield'], model: 'striker', token: a.token }));
   for (let i = 0; i < 50 && !got.some((m) => m.t === 's' && m.p.some((q) => q.pf)); i++) await new Promise((r2) => setTimeout(r2, 100));
   const snap = got.find((m) => m.t === 's' && m.p.some((q) => q.pf));
-  assert.ok(snap, 'snapshot carries the owner\'s look'); assert.deepEqual(snap.p.find((q) => q.pf).pf, ['\u{1F451}', 'Creator', '#ffd54a', '#00ffcc']);
+  assert.ok(snap, 'snapshot carries the owner\'s look'); assert.deepEqual(snap.p.find((q) => q.pf).pf, ['\u{1F451}', 'Creator', '#ffd54a', '#00ffcc', '']);
   ws.close();
   // leaderboard rows carry pf only for resolved values
   const t2 = await adm('/api/admin/ungrant', { username: 'Pal', gid });

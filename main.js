@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, MODELS, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
-  PROF_TITLES, PROF_ICONS, PROF_COLORS, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
+  PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, VERSION, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
@@ -15,7 +15,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.24.1';
+const CLIENT_VERSION = '0.24.2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -318,6 +318,7 @@ const DEFAULT_HS = {
   dOn: true, dSize: 20, dHead: 28, dColor: '#ffffff', dHeadColor: '#ffd54a', dOutline: true, dStyle: 'rise', dTime: 800,
   bOn: true, bScale: 1, bName: true, bNum: false, bMode: 'team', bAlly: '#4ade80', bEnemy: '#ff5436', bOpacity: 1, bThick: 12,
   mScale: 1, mMode: 'health', mColor: '#4ade80', mNum: true,
+  pShow: 'all', pWidth: 'normal', pText: 'md', pHp: 'none', pIcon: true, pTitle: true, pNameCol: 'team',
 };
 const hs = { ...DEFAULT_HS };
 let hsVer = 0; // bumps whenever the style changes so cached name plates are redrawn
@@ -334,6 +335,8 @@ let hsVer = 0; // bumps whenever the style changes so cached name plates are red
     if (['rise', 'pop', 'still'].includes(saved.dStyle)) hs.dStyle = saved.dStyle;
     if (['team', 'health', 'custom'].includes(saved.bMode)) hs.bMode = saved.bMode;
     if (['health', 'solid'].includes(saved.mMode)) hs.mMode = saved.mMode;
+    for (const [k, ok] of [['pShow', ['all', 'enemies', 'allies', 'off']], ['pWidth', ['narrow', 'normal', 'wide', 'xwide']], ['pText', ['sm', 'md', 'lg']], ['pHp', ['none', 'percent', 'value']], ['pNameCol', ['team', 'player']]]) hs[k] = ok.includes(saved[k]) ? saved[k] : DEFAULT_HS[k];
+    if (saved.pHp === undefined && saved.bNum) hs.pHp = 'value'; // the old "Health number" switch
     hs.dSize = clamp(hs.dSize, 12, 44); hs.dHead = clamp(hs.dHead, 12, 56); hs.dTime = clamp(hs.dTime, 300, 2000);
     hs.bScale = clamp(hs.bScale, 0.5, 1.8); hs.bOpacity = clamp(hs.bOpacity, 0.2, 1); hs.bThick = clamp(hs.bThick, 6, 20); hs.mScale = clamp(hs.mScale, 0.6, 1.5);
   }
@@ -343,27 +346,60 @@ function plateColor(ally, frac) {
   if (hs.bMode === 'custom') return ally ? hs.bAlly : hs.bEnemy;
   return ally ? '#4ade80' : '#ff5436';
 }
-/** Paint a name plate (name + health bar) onto a 256x72 canvas. Used by every player plate and by the style preview. */
-function paintPlate(cv, name, hp, mh, ally) {
-  const g = cv.getContext('2d');
-  const frac = clamp(hp / (mh || 100), 0, 1), th = Math.round(hs.bThick);
-  g.clearRect(0, 0, 256, 72);
+const PLATE_W = 384, PLATE_H = 96;
+const PLATE_BAR = { narrow: 150, normal: 220, wide: 290, xwide: 360 };
+const PLATE_TEXT = { sm: 22, md: 28, lg: 36 };
+/** Fill style of a name for a special style: a gradient across the text, or the plain colour. */
+function nameFill(g, text, cx, color, ns) {
+  const st = PROF_STYLES.find((x) => x.id === ns);
+  if (!st || !st.stops) return color;
+  const w = g.measureText(text).width / 2, gr = g.createLinearGradient(cx - w, 0, cx + w, 0);
+  st.stops.forEach((c, i) => gr.addColorStop(st.stops.length === 1 ? 0 : i / (st.stops.length - 1), c));
+  return gr;
+}
+/** Draw text centred at (cx, y) with the outline / glow of a name style. */
+function paintName(g, text, cx, y, color, ns) {
+  g.save();
+  g.lineJoin = 'round';
+  if (ns === 'outline') { g.lineWidth = 8; g.strokeStyle = '#000'; g.strokeText(text, cx, y); g.lineWidth = 4; g.strokeStyle = '#e2b84a'; g.strokeText(text, cx, y); }
+  else { g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(text, cx, y); }
+  if (ns === 'glow') { g.shadowColor = color; g.shadowBlur = 14; }
+  g.fillStyle = nameFill(g, text, cx, color, ns);
+  g.fillText(text, cx, y);
+  g.restore();
+}
+/** Paint a name plate (icon + name, title, health bar) onto a 384x96 canvas. Used by every player plate and by the style preview. */
+function paintPlate(cv, name, hp, mh, ally, pf) {
+  const g = cv.getContext('2d'), o = pfObj(pf) || {};
+  const frac = clamp(hp / (mh || 100), 0, 1), th = Math.round(hs.bThick), bw = PLATE_BAR[hs.pWidth] || 220, fs = PLATE_TEXT[hs.pText] || 28;
+  g.clearRect(0, 0, PLATE_W, PLATE_H);
   g.globalAlpha = hs.bOpacity;
   g.textAlign = 'center';
-  const barY = hs.bName ? 40 : 28;
+  const teamCol = ally ? '#4ade80' : '#ff7a62';
+  const nameCol = hs.pNameCol === 'player' && HEX.test(o.nc || '') ? o.nc : teamCol;
+  const title = hs.pTitle && o.t ? o.t : '';
+  let y = 0;
   if (hs.bName) {
-    g.font = 'bold 30px system-ui, sans-serif';
-    g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)';
-    g.fillStyle = ally ? '#4ade80' : '#ff7a62';
-    g.strokeText(name, 128, 30); g.fillText(name, 128, 30);
+    g.font = `bold ${fs}px system-ui, sans-serif`;
+    y += fs;
+    paintName(g, (hs.pIcon && o.i ? `${o.i} ` : '') + name, PLATE_W / 2, y, nameCol, hs.pNameCol === 'player' ? o.ns : '');
+    y += 4;
   }
-  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(28, barY, 200, th + 4);
+  if (title && hs.bName) {
+    const ts = Math.round(fs * 0.58);
+    g.font = `bold ${ts}px system-ui, sans-serif`;
+    g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = HEX.test(o.tc || '') ? o.tc : '#fff';
+    y += ts; g.strokeText(title.toUpperCase(), PLATE_W / 2, y); g.fillText(title.toUpperCase(), PLATE_W / 2, y); y += 4;
+  }
+  const barY = Math.min(y + 4, PLATE_H - th - 6), bx = (PLATE_W - bw) / 2;
+  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(bx - 2, barY, bw + 4, th + 4);
   g.fillStyle = plateColor(ally, frac);
-  g.fillRect(30, barY + 2, 196 * frac, th);
-  if (hs.bNum) {
+  g.fillRect(bx, barY + 2, bw * frac, th);
+  if (hs.pHp !== 'none') {
     g.font = `bold ${Math.max(10, th)}px system-ui, sans-serif`;
     g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.85)'; g.fillStyle = '#fff';
-    g.strokeText(String(Math.ceil(hp)), 128, barY + th); g.fillText(String(Math.ceil(hp)), 128, barY + th);
+    const t = hs.pHp === 'percent' ? `${Math.round(frac * 100)}%` : String(Math.ceil(hp));
+    g.strokeText(t, PLATE_W / 2, barY + th); g.fillText(t, PLATE_W / 2, barY + th);
   }
   g.globalAlpha = 1;
 }
@@ -376,10 +412,11 @@ function applyHudStyle() {
   if (!$('hs').classList.contains('hidden')) renderHsPreview();
 }
 function renderHsPreview() {
-  const cv = $('hsplate'); cv.width = 256; cv.height = 72;
-  paintPlate(cv, 'Enemy', 70, 100, false);
-  const cv2 = $('hsplate2'); cv2.width = 256; cv2.height = 72;
-  paintPlate(cv2, 'Teammate', 40, 100, true);
+  const sample = { i: '\u{1F525}', t: 'Veteran', tc: '#ffd54a', nc: '#5fd8f0', ns: 'fire' };
+  const cv = $('hsplate'); cv.width = PLATE_W; cv.height = PLATE_H;
+  paintPlate(cv, 'Enemy', 70, 100, false, sample);
+  const cv2 = $('hsplate2'); cv2.width = PLATE_W; cv2.height = PLATE_H;
+  paintPlate(cv2, 'Teammate', 40, 100, true, sample);
   const n = $('hsnum'), nh = $('hsnumh');
   for (const [el, head] of [[n, false], [nh, true]]) {
     el.style.fontSize = `${head ? hs.dHead : hs.dSize}px`;
@@ -421,7 +458,14 @@ function renderHsList() {
   row('Bar thickness', slider('bThick', 6, 20, 1));
   row('Opacity', slider('bOpacity', 0.2, 1, 0.05));
   row('Names', onoff('bName'));
-  row('Health number', onoff('bNum'));
+  row('Health text', seg([['none', 'Hidden'], ['percent', 'Percent'], ['value', 'Value']], 'pHp'));
+  head('Nameplates over heads');
+  row('Show for', seg([['all', 'Everyone'], ['enemies', 'Enemies'], ['allies', 'Allies'], ['off', 'Nobody']], 'pShow'));
+  row('Width', seg([['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide'], ['xwide', 'Extra wide']], 'pWidth'));
+  row('Name size', seg([['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']], 'pText'));
+  row('Name colour', seg([['team', 'Ally / enemy'], ['player', "Player's own"]], 'pNameCol'));
+  row('Icon', onoff('pIcon'));
+  row('Title', onoff('pTitle'));
   row('Bar colour', seg([['team', 'Team'], ['health', 'By health'], ['custom', 'Custom']], 'bMode'));
   if (hs.bMode === 'custom') { row('Teammate colour', colour('bAlly')); row('Enemy colour', colour('bEnemy')); }
   head('Your health bar');
@@ -448,13 +492,17 @@ async function apiPost(path, body) {
 
 // ------------------------------------------------------------------ titles, icons and name colours (profile)
 const HEX = /^#[0-9a-f]{6}$/i;
-const pfObj = (pf) => (Array.isArray(pf) ? { i: pf[0], t: pf[1], tc: pf[2], nc: pf[3] } : pf && typeof pf === 'object' ? pf : null);
+const pfObj = (pf) => (Array.isArray(pf) ? { i: pf[0], t: pf[1], tc: pf[2], nc: pf[3], ns: pf[4] } : pf && typeof pf === 'object' ? pf : null);
 /** Icon + coloured name + title, as HTML. `name` is plain text; `base` is the colour used when the player picked none. */
 function pfHtml(pf, name, base = '') {
   const o = pfObj(pf) || {};
   const nc = HEX.test(o.nc || '') ? o.nc : base;
   const tc = HEX.test(o.tc || '') ? o.tc : '#ffffff';
-  return `${o.i ? `<span class="pfi">${esc(o.i)}</span> ` : ''}<span${nc ? ` style="color:${nc}"` : ''}>${esc(name)}</span>${o.t ? ` <em class="pft" style="color:${tc}">${esc(o.t)}</em>` : ''}`;
+  const st = PROF_STYLES.find((x) => x.id === o.ns);
+  let ncls = '', nsty = nc ? `color:${nc}` : '';
+  if (st && st.stops) { ncls = st.id === 'rainbow' ? 'ns-grad ns-anim' : 'ns-grad'; nsty = `background-image:linear-gradient(90deg,${st.stops.join(',')})`; }
+  else if (st) { ncls = `ns-${st.id}`; nsty += `;--c:${nc || base || '#fff'}`; }
+  return `${o.i ? `<span class="pfi">${esc(o.i)}</span> ` : ''}<span${ncls ? ` class="${ncls}"` : ''}${nsty ? ` style="${nsty}"` : ''}>${esc(name)}</span>${o.t ? ` <em class="pft" style="color:${tc}">${esc(o.t)}</em>` : ''}`;
 }
 const wear = (a) => resolveProf(a.prof, a, a.grants || [], !!a.owner);
 function renderAcct() {
@@ -918,12 +966,12 @@ function makeEntity(pd) {
   group.add(root);
 
   const cv = document.createElement('canvas');
-  cv.width = 256; cv.height = 72;
+  cv.width = PLATE_W; cv.height = PLATE_H;
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true }));
-  sprite.scale.set(2.2, 0.62, 1);
-  sprite.position.y = 2.25;
+  sprite.scale.set(2.6, 0.65, 1);
+  sprite.position.y = 2.3;
   sprite.renderOrder = 10;
   group.add(sprite);
   const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
@@ -948,11 +996,11 @@ function setPreview(look) {
 }
 
 function drawTag(ent, pd, ally) {
-  const label = (pd.pf && pd.pf[0] ? `${pd.pf[0]} ` : '') + pd.n;
-  const key = `${label}|${pd.hp}|${pd.mh}|${ally}|${hsVer}`;
+  const label = pd.n;
+  const key = `${label}|${pd.hp}|${pd.mh}|${ally}|${hsVer}|${pd.pf ? pd.pf.join('~') : ''}`;
   if (key === ent.key) return;
   ent.key = key;
-  paintPlate(ent.cv, label, pd.hp, pd.mh, ally);
+  paintPlate(ent.cv, label, pd.hp, pd.mh, ally, pd.pf);
   ent.tex.needsUpdate = true;
 }
 
@@ -1485,7 +1533,7 @@ $('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) o
 let peDraft = null;
 function openProfEditor() {
   if (!account) return;
-  peDraft = { title: '', icon: '', color: '', ct: '', cc: '#ffd54a', ci: '', cn: '#ffffff', ...(account.prof || {}) };
+  peDraft = { title: '', icon: '', color: '', ns: '', ct: '', cc: '#ffd54a', ci: '', cn: '#ffffff', ...(account.prof || {}) };
   if (!HEX.test(peDraft.cc || '')) peDraft.cc = '#ffd54a';
   if (!HEX.test(peDraft.cn || '')) peDraft.cn = '#ffffff';
   renderProfEditor();
@@ -1511,16 +1559,20 @@ function renderProfEditor() {
   btn(g, 'None', !d.title, false, '', () => { d.title = ''; });
   if (owner) btn(g, `<span style="color:${OWNER_TITLE.color}">${OWNER_TITLE.name}</span>`, d.title === 'owner', false, '', () => { d.title = 'owner'; });
   for (const x of grants) if (x.text) btn(g, `<span style="color:${esc(x.color)}">${esc(x.text)}</span><small>awarded</small>`, d.title === `g:${x.id}`, false, '', () => { d.title = `g:${x.id}`; });
-  for (const t of PROF_TITLES) { const ok = profMeets(t.req, a); btn(g, `<span style="color:${t.color}">${esc(t.name)}</span>`, d.title === t.id, !ok, profReqText(t.req), () => { d.title = t.id; }); }
+  for (const t of PROF_TITLES) { const ok = owner || profMeets(t.req, a); btn(g, `<span style="color:${t.color}">${esc(t.name)}</span>`, d.title === t.id, !ok, profReqText(t.req), () => { d.title = t.id; }); }
   // icon
   g = sect('Icon');
   btn(g, 'None', !d.icon, false, '', () => { d.icon = ''; });
   for (const x of grants) if (x.icon) btn(g, `<span class="pfi">${esc(x.icon)}</span><small>awarded</small>`, d.icon === `g:${x.id}`, false, '', () => { d.icon = `g:${x.id}`; });
-  for (const ic of PROF_ICONS) { const ok = profMeets(ic.req, a); btn(g, `<span class="pfi">${ic.ch}</span>`, d.icon === ic.id, !ok, profReqText(ic.req), () => { d.icon = ic.id; }); }
+  for (const ic of PROF_ICONS) { const ok = owner || profMeets(ic.req, a); btn(g, `<span class="pfi">${ic.ch}</span>`, d.icon === ic.id, !ok, profReqText(ic.req), () => { d.icon = ic.id; }); }
   // name colour
   g = sect('Name colour');
   btn(g, 'Default', !d.color, false, '', () => { d.color = ''; });
-  for (const c of PROF_COLORS) { const ok = profMeets(c.req, a); btn(g, `<span style="color:${c.hex}">${c.name}</span>`, d.color === c.id, !ok, profReqText(c.req), () => { d.color = c.id; }); }
+  for (const c of PROF_COLORS) { const ok = owner || profMeets(c.req, a); btn(g, `<span style="color:${c.hex}">${c.name}</span>`, d.color === c.id, !ok, profReqText(c.req), () => { d.color = c.id; }); }
+  // special style
+  g = sect('Name style');
+  btn(g, 'None', !d.ns, false, '', () => { d.ns = ''; });
+  for (const x of PROF_STYLES) { const ok = owner || profMeets(x.req, a); btn(g, pfHtml({ ns: x.id, nc: d.color ? '' : '' }, x.name, '#ffffff'), d.ns === x.id, !ok, profReqText(x.req), () => { d.ns = x.id; }); }
   // owner: anything you like
   if (owner) {
     const h3 = document.createElement('h3'); h3.textContent = 'Owner: your own'; h3.style.margin = '16px 0 6px'; box.appendChild(h3);
@@ -2317,10 +2369,10 @@ function render(dt, now) {
     const crouching = !!(pd.sf & 16);
     ent.cy += ((crouching ? (animCfg.crouch || 0.78) : 1) - ent.cy) * Math.min(1, dt * 14);
     ent.group.scale.set(1, ent.cy, 1);
-    ent.sprite.scale.set(2.2 * hs.bScale, (0.62 * hs.bScale) / ent.cy, 1);
-    ent.sprite.visible = hs.bOn;
+    ent.sprite.scale.set(2.6 * hs.bScale, (0.65 * hs.bScale) / ent.cy, 1);
     ent.eye = crouching ? 1.25 : EYE_H;
     const ally = !inFfa && pd.tm === myTeam;
+    ent.sprite.visible = hs.bOn && hs.pShow !== 'off' && !(hs.pShow === 'enemies' && ally) && !(hs.pShow === 'allies' && !ally);
     drawTag(ent, pd, ally);
     // teammates' plates show through walls; an enemy's plate is only visible while you can actually see the enemy
     const seeThrough = ally || marked;

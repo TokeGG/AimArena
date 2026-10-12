@@ -805,7 +805,7 @@ async function handleJoin(ws, m) {
     mode, map, ranked, team, rating, since: 0, bots,
     place(room) {
       const w = user ? wearFor(user) : null;
-      const p = room.addHuman(ws, name, loadout, model, { team, look, uid: user ? user.username : null, rating, pf: w && (w.i || w.t || w.nc) ? [w.i, w.t, w.tc, w.nc] : null });
+      const p = room.addHuman(ws, name, loadout, model, { team, look, uid: user ? user.username : null, rating, pf: w && (w.i || w.t || w.nc || w.ns) ? [w.i, w.t, w.tc, w.nc, w.ns] : null });
       if (p) { p.xp = user ? user.xp || 0 : 0; p.rivals = user && user.rivals ? JSON.parse(JSON.stringify(user.rivals)) : {}; p.rvDelta = {}; }
       if (!p) return false;
       ws.player = p; ws.room = room; ws.ticket = null;

@@ -390,7 +390,7 @@
   @media (max-width:700px) { .tiles { grid-template-columns:1fr; } .hub { grid-template-columns:repeat(3,1fr); } }
 
   #hsprev { display:flex; align-items:center; justify-content:center; gap:14px; flex-wrap:wrap; padding:10px; background:rgba(0,0,0,.4); border-radius:10px; margin-bottom:8px; }
-  #hsprev canvas { position:static; inset:auto; width:170px; height:48px; }
+  #hsprev canvas { position:static; inset:auto; width:170px; height:auto; }
   #praclist select, #hslist select { padding:6px 8px; border-radius:8px; background:#241a0e; color:#f1e8d2; border:1px solid rgba(226,184,74,.35); font:inherit; }
   #hsprev .hsn { display:flex; gap:16px; font-weight:800; align-items:center; } #hsprev .hsn span { text-shadow:0 2px 4px #000; }
   #hslist h3 { color:var(--gold); }
@@ -419,6 +419,11 @@
 
   /* PROFILE: titles, icons, colours */
   .pfi { display:inline-block; font-style:normal; }
+  .ns-glow { text-shadow:0 0 6px var(--c),0 0 14px var(--c); }
+  .ns-outline { text-shadow:0 0 2px #000,0 0 3px #e2b84a,0 0 5px #e2b84a; }
+  .ns-grad { -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; }
+  .ns-anim { background-size:200% 100%; animation:nsflow 3s linear infinite; }
+  @keyframes nsflow { to { background-position:200% 0; } }
   .pft { font-style:normal; font-size:.78em; font-weight:700; letter-spacing:.06em; text-transform:uppercase; opacity:.95; margin-left:2px; }
   #peprev { font-size:22px; font-weight:800; padding:12px; margin-bottom:6px; text-align:center; background:rgba(0,0,0,.4); border-radius:10px; }
   .pegrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:6px; }
@@ -839,8 +844,8 @@
 
 <div id="hs" class="modal hidden">
   <div class="card" style="width:min(560px,96vw)">
-    <h2>Damage numbers &amp; health bars</h2>
-    <div id="hsprev"><canvas id="hsplate" width="256" height="72"></canvas><canvas id="hsplate2" width="256" height="72"></canvas><div class="hsn"><span id="hsnum">47</span><span id="hsnumh">94</span></div></div>
+    <h2>Damage numbers, health bars &amp; nameplates</h2>
+    <div id="hsprev"><canvas id="hsplate" width="384" height="96"></canvas><canvas id="hsplate2" width="384" height="96"></canvas><div class="hsn"><span id="hsnum">47</span><span id="hsnumh">94</span></div></div>
     <div id="hslist"></div>
     <div class="row" style="margin-top:14px"><button id="hsreset">Reset to default</button><button id="hsclose" class="playbtn" style="font-size:15px">DONE</button></div>
   </div>

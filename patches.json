@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.24.2",
+  "date": "2026-10-12",
+  "at": "2026-10-12T10:00:00Z",
+  "title": "Nameplates",
+  "changes": [
+   "New Nameplates section in HUD settings: show them for everyone, enemies or allies, pick the width and name size, and choose health text (none, percent or value).",
+   "Nameplates can show a player's icon, title and own name colour.",
+   "New special name styles (Glow, Outline, Gold, Fire, Frost, Rainbow) unlock by level and show on plates, the scoreboard and menus."
+  ]
+ },
+ {
   "version": "0.24.1",
   "date": "2026-10-12",
   "at": "2026-10-12T09:00:00Z",

@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.24.1'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.24.2'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -445,10 +445,20 @@ export const PROF_COLORS = [
   { id: 'red', hex: '#ff5a4a', name: 'Red', req: { lv: 21 } },
   { id: 'gold', hex: '#e2b84a', name: 'Gold', req: { lv: 25 } },
 ];
+/** Special name styles (the extra look of a name on plates, the scoreboard and the menu). Gradients are listed as css stops. */
+export const PROF_STYLES = [
+  { id: 'glow', name: 'Glow', req: { lv: 4 } },
+  { id: 'outline', name: 'Outline', req: { lv: 8 } },
+  { id: 'gold', name: 'Gold', req: { lv: 12 }, stops: ['#fff3b0', '#e2b84a', '#a8761a'] },
+  { id: 'fire', name: 'Fire', req: { lv: 16 }, stops: ['#fff176', '#ff9a3c', '#e8382a'] },
+  { id: 'frost', name: 'Frost', req: { lv: 20 }, stops: ['#ffffff', '#8fdcff', '#4a8fe8'] },
+  { id: 'rainbow', name: 'Rainbow', req: { lv: 25 }, stops: ['#ff5a4a', '#ffe14d', '#7be07b', '#5fd8f0', '#b58bff'] },
+];
 export const OWNER_TITLE = { name: 'OWNER', color: '#ffd54a' };
 
 /** Does an account (stats = { xp, kills, mwins, rating }) meet a requirement? */
-export function profMeets(req, s) {
+export function profMeets(req, s) { return profMeetsBase(req, s); }
+function profMeetsBase(req, s) {
   s = s || {};
   if (req.lv) return levelFor(s.xp || 0) >= req.lv;
   if (req.kills) return (s.kills || 0) >= req.kills;
@@ -472,7 +482,7 @@ export const cleanProfIcon = (t) => Array.from(cleanText(t, 16)).slice(0, 3).joi
 export function cleanProfPick(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const id = (v) => (typeof v === 'string' && /^[a-z0-9:_-]{1,24}$/i.test(v) ? v : '');
-  return { title: id(r.title), icon: id(r.icon), color: id(r.color), ct: cleanText(r.ct, 20), cc: isHex(r.cc) ? r.cc : '', ci: cleanProfIcon(r.ci), cn: isHex(r.cn) ? r.cn : '' };
+  return { title: id(r.title), icon: id(r.icon), color: id(r.color), ct: cleanText(r.ct, 20), cc: isHex(r.cc) ? r.cc : '', ci: cleanProfIcon(r.ci), cn: isHex(r.cn) ? r.cn : '', ns: id(r.ns) };
 }
 
 /**
@@ -482,7 +492,8 @@ export function cleanProfPick(raw) {
  */
 export function resolveProf(pick, s, grants = [], owner = false) {
   const p = cleanProfPick(pick);
-  const out = { i: '', t: '', tc: '', nc: '' };
+  const out = { i: '', t: '', tc: '', nc: '', ns: '' };
+  const profMeets = (req, st) => owner || profMeetsBase(req, st); // the owner has every title, icon, colour and style open
   if (p.title === 'owner' && owner) { out.t = OWNER_TITLE.name; out.tc = OWNER_TITLE.color; }
   else if (p.title === 'custom' && owner && p.ct) { out.t = p.ct; out.tc = p.cc || OWNER_TITLE.color; }
   else if (p.title.startsWith('g:')) { const g = grants.find((x) => `g:${x.id}` === p.title); if (g) { out.t = cleanText(g.text, 20); out.tc = isHex(g.color) ? g.color : '#ffffff'; } }
@@ -492,5 +503,6 @@ export function resolveProf(pick, s, grants = [], owner = false) {
   else { const ic = PROF_ICONS.find((x) => x.id === p.icon); if (ic && profMeets(ic.req, s)) out.i = ic.ch; }
   if (p.color === 'custom' && owner && p.cn) out.nc = p.cn;
   else { const c = PROF_COLORS.find((x) => x.id === p.color); if (c && profMeets(c.req, s)) out.nc = c.hex; }
+  if (p.ns) { const st = PROF_STYLES.find((x) => x.id === p.ns); if (st && profMeets(st.req, s)) out.ns = st.id; }
   return out;
 }
