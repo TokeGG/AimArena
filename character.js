@@ -48,7 +48,7 @@ function normLook(look) {
 /** String that changes whenever the look changes. */
 export function lookKey(look) {
   const l = normLook(look);
-  return `${DETAIL}|${l.model}|${l.helm}|${l.shoulder}|${l.back}|${l.mat}|${l.c1}|${l.c2}|${l.glow}`;
+  return `${DETAIL}|${look && look.model}|${l.model}|${l.helm}|${l.shoulder}|${l.back}|${l.mat}|${l.c1}|${l.c2}|${l.glow}`;
 }
 
 // ---------------------------------------------------------------- colour + PRNG utils

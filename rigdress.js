@@ -14,7 +14,8 @@ function measure(kn, key) {
   const bones = kn.userData.bones;
   const v = new THREE.Vector3();
   const f = { headHalf: 0.125, backZ: 0.125, shoulderHalf: 0.235 };
-  let backZ = -Infinity, headHalf = 0;
+  let backZ = -Infinity;
+  const hx = [];
   kn.traverse((m) => {
     if (!m.isSkinnedMesh || /axe/i.test(m.name)) return;
     const si = m.geometry.getAttribute('skinIndex'), sw = m.geometry.getAttribute('skinWeight'), n = m.geometry.getAttribute('position').count;
@@ -25,11 +26,11 @@ function measure(kn, key) {
       const nm = bone.name;
       if (nm !== 'chest' && nm !== 'spine' && nm !== 'head') continue;
       m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld);
-      if (nm === 'head') headHalf = Math.max(headHalf, Math.abs(v.x));
+      if (nm === 'head') hx.push(Math.abs(v.x));
       else backZ = Math.max(backZ, v.z);
     }
   });
-  if (headHalf > 0) f.headHalf = headHalf;
+  if (hx.length) { hx.sort((a, b) => a - b); f.headHalf = hx[Math.floor(hx.length * 0.9)]; } // 90th percentile: ignores an antenna or a strap sticking out
   if (Number.isFinite(backZ)) f.backZ = backZ;
   const wl = bones.upperarm_l.getWorldPosition(new THREE.Vector3()), wr = bones.upperarm_r.getWorldPosition(new THREE.Vector3());
   f.shoulderHalf = Math.abs(wl.x - wr.x) / 2;
@@ -107,8 +108,8 @@ export function dressRigged(kn, look, teamColor, key) {
   if (look.helm > 0 && bones.head) {
     const hc = u.meta && u.meta.headCenter ? u.meta.headCenter : [0, 2, 0];
     const at = new THREE.Vector3(-hc[0] * u.scale, hc[1] * u.scale, -hc[2] * u.scale); // the file faces +Z: the pivot turns it half way
-    const s = clamp((f.headHalf / 0.125) * 1.02, 1.0, 1.3) * FIT;
-    carry(kn, bones.head, parts.helm, place(new THREE.Vector3(0, 1.585, 0), at, s, s, s));
+    const sx = clamp((f.headHalf / 0.125) * 1.1, 0.8, 1.3) * FIT; // the soldiers' heads are narrower than the stand-in's, but as deep
+    carry(kn, bones.head, parts.helm, place(new THREE.Vector3(0, 1.585, 0), at, sx, FIT, FIT));
   }
   // shoulders: replace the body's own pauldrons, spread to its own shoulder width
   if (look.shoulder > 0 && bones.chest) {

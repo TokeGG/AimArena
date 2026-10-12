@@ -306,8 +306,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       detail.appendChild(lookBar);
     }
     const wrap = $el('div', 'dmapwrap');
-    cv = document.createElement('canvas'); cv.width = CV; cv.height = CV; cv.className = 'dmapcv'; cv.style.width = CV + 'px'; cv.style.height = CV + 'px'; cv.tabIndex = 0; cv.style.outline = 'none';
-    const side = $el('div', 'dmapside'); wrap.append(cv, side); detail.appendChild(wrap);
+    const cvL = document.createElement('canvas'); cv = cvL; cvL.width = CV; cvL.height = CV; cvL.className = 'dmapcv'; cvL.style.width = CV + 'px'; cvL.style.height = CV + 'px'; cvL.tabIndex = 0; cvL.style.outline = 'none';
+    const side = $el('div', 'dmapside'); wrap.append(cvL, side); detail.appendChild(wrap);
     detail.appendChild($el('div', 'dmaphelp', ''));
     detail.lastChild.innerHTML = '<b>Wheel</b> zoom at the mouse · <b>right / middle drag</b> or <b>Space+drag</b> pan · <b>Shift+click</b> add to selection, <b>Shift+drag</b> box select · <b>Del</b> delete · <b>Arrows</b> nudge (Shift: 2 m) · <b>D</b> duplicate · <b>R</b> turn a ramp · <b>M</b> mirror · <b>Ctrl+A</b> all · <b>Ctrl+Z / Ctrl+Y</b> undo / redo · <b>Esc</b> deselect · <b>0</b> fit · drop a map .json here to open it';
     let view = null; // the 3D view sits under the editor while it is on
@@ -423,7 +423,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     };
     const blocking = (p) => p.text.includes('Too many') || /^Piece \d+: /.test(p.text);
     const draw = () => {
-      const g = cv.getContext('2d'); g.clearRect(0, 0, CV, CV);
+      const g = cvL.getContext('2d'); g.clearRect(0, 0, CV, CV);
       g.fillStyle = '#0e0d12'; g.fillRect(0, 0, CV, CV);
       const s = sc(), minor = s >= 9 ? 1 : 5;
       g.lineWidth = 1;
@@ -466,17 +466,17 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]; if (Math.abs(x - r.cx) <= r.w / 2 && Math.abs(z - r.cz) <= r.d / 2) return { i, handle: null }; }
       return null;
     };
-    const pos = (e) => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * CV / b.width, (e.clientY - b.top) * CV / b.height]; };
+    const pos = (e) => { const b = cvL.getBoundingClientRect(); return [(e.clientX - b.left) * CV / b.width, (e.clientY - b.top) * CV / b.height]; };
     const newRow = (x0, z0, x1, z1) => ({ kind: PIECES[tool][1], cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, w: Math.abs(x1 - x0), d: Math.abs(z1 - z0), h: PIECES[tool][2], ...(PIECES[tool][5] || {}) });
-    cv.oncontextmenu = (e) => e.preventDefault();
-    cv.onwheel = (e) => { // zoom toward the mouse
+    cvL.oncontextmenu = (e) => e.preventDefault();
+    cvL.onwheel = (e) => { // zoom toward the mouse
       e.preventDefault(); const [px, py] = pos(e), bx = wx(px), bz = wz(py);
       zoom = Math.max(0.6, Math.min(14, zoom * Math.exp(-e.deltaY * 0.0015)));
       cx0 = bx - (px - CV / 2) / sc(); cz0 = bz - (py - CV / 2) / sc(); draw();
     };
-    cv.onpointerdown = (e) => {
-      const [px, py] = pos(e); cv.setPointerCapture(e.pointerId); cv.focus();
-      if (e.button === 1 || e.button === 2 || spaceDown) { drag = { kind: 'pan', px, py, cx0, cz0 }; cv.style.cursor = 'grabbing'; return; }
+    cvL.onpointerdown = (e) => {
+      const [px, py] = pos(e); cvL.setPointerCapture(e.pointerId); cvL.focus();
+      if (e.button === 1 || e.button === 2 || spaceDown) { drag = { kind: 'pan', px, py, cx0, cz0 }; cvL.style.cursor = 'grabbing'; return; }
       if (mode === 'spawns') {
         if (!m.custom) { say('Spawn points can be edited on your own maps: press “Copy to my maps” first.'); return; }
         const list = spList(); let hi2 = -1; list.forEach((sp, i) => { if (Math.hypot(X(sp.x) - px, Z(sp.z) - py) < 11) hi2 = i; });
@@ -493,9 +493,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       else { S = new Set(); const sx = sn(x), sz = sn(z); drag = { kind: 'new', x0: sx, z0: sz, r: newRow(sx, sz, sx, sz) }; }
       refresh(true);
     };
-    cv.onpointermove = (e) => {
+    cvL.onpointermove = (e) => {
       const [px, py] = pos(e), x = wx(px), z = wz(py); hover = [x, z];
-      if (!drag) { const h = mode === 'pieces' ? hit(px, py) : null; cv.style.cursor = spaceDown ? 'grab' : h ? (h.handle ? ((h.handle[0] && h.handle[1]) ? (h.handle[0] === h.handle[1] ? 'nwse-resize' : 'nesw-resize') : h.handle[0] ? 'ew-resize' : 'ns-resize') : 'move') : 'crosshair'; draw(); return; }
+      if (!drag) { const h = mode === 'pieces' ? hit(px, py) : null; cvL.style.cursor = spaceDown ? 'grab' : h ? (h.handle ? ((h.handle[0] && h.handle[1]) ? (h.handle[0] === h.handle[1] ? 'nwse-resize' : 'nesw-resize') : h.handle[0] ? 'ew-resize' : 'ns-resize') : 'move') : 'crosshair'; draw(); return; }
       if (drag.kind === 'pan') { cx0 = drag.cx0 - (px - drag.px) / sc(); cz0 = drag.cz0 - (py - drag.py) / sc(); draw(); return; }
       if (drag.kind === 'spawn') { const sp = spList()[ssel]; if (sp && !drag.added) { sp.x = Math.max(-SZ, Math.min(SZ, sn(x - drag.ox))); sp.z = Math.max(-SZ, Math.min(SZ, sn(z - drag.oz))); drag.moved = true; view && view.refresh(); draw(); } return; }
       if (drag.kind === 'marq') { drag.x1 = x; drag.z1 = z; const a = Math.min(drag.x0, x), b = Math.max(drag.x0, x), c = Math.min(drag.z0, z), d = Math.max(drag.z0, z); S = new Set(drag.add); rows.forEach((r, i) => { if (r.cx + r.w / 2 >= a && r.cx - r.w / 2 <= b && r.cz + r.d / 2 >= c && r.cz - r.d / 2 <= d) S.add(i); }); draw(); return; }
@@ -510,8 +510,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       } else if (drag.kind === 'new') { drag.r = newRow(drag.x0, drag.z0, sn(x), sn(z)); }
       view && view.refresh(); draw();
     };
-    cv.onpointerup = () => {
-      if (!drag) return; const d = drag; drag = null; cv.style.cursor = 'crosshair';
+    cvL.onpointerup = () => {
+      if (!drag) return; const d = drag; drag = null; cvL.style.cursor = 'crosshair';
       if (d.kind === 'pan') return;
       if (d.kind === 'marq') { refresh(true); return; }
       if (d.kind === 'spawn') { if (d.added) commit('Spawn point added.'); else if (d.moved) commit(); else refresh(true); return; }
@@ -629,10 +629,10 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     wrap.addEventListener('dragleave', () => wrap.classList.remove('dropping'));
     wrap.addEventListener('drop', async (e) => { e.preventDefault(); wrap.classList.remove('dropping'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) { if (f.size > 400000) return say('That file is too big to be a map.'); importText(await f.text()); } });
     const key = (e) => {
-      if (!document.getElementById('devp') || !cv.isConnected) { removeEventListener('keydown', key); removeEventListener('keyup', keyUp); return; }
+      if (!document.getElementById('devp') || !cvL.isConnected) { removeEventListener('keydown', key); removeEventListener('keyup', keyUp); return; }
       if (/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (e.code === 'Space') { spaceDown = true; cv.style.cursor = 'grab'; if (e.target === cv || e.target === document.body) e.preventDefault(); return; }
+      if (e.code === 'Space') { spaceDown = true; cvL.style.cursor = 'grab'; if (e.target === cvL || e.target === document.body) e.preventDefault(); return; }
       if (mod && e.code === 'KeyZ') { e.preventDefault(); (e.shiftKey ? redo : undo).click(); }
       else if (mod && e.code === 'KeyY') { e.preventDefault(); redo.click(); }
       else if (mod && e.code === 'KeyA') { e.preventDefault(); if (mode === 'pieces') { S = new Set(rows.map((_, i) => i)); refresh(true); } }
@@ -646,7 +646,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       else if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.code === 'Minus' || e.code === 'NumpadSubtract') { zoom = Math.max(0.6, Math.min(14, zoom * (/Equal|Add/.test(e.code) ? 1.25 : 0.8))); draw(); }
       else if (e.code.startsWith('Arrow') && S.size && mode === 'pieces') { e.preventDefault(); const st = e.shiftKey ? 2 : snap || 0.5; nudge(e.code === 'ArrowLeft' ? -st : e.code === 'ArrowRight' ? st : 0, e.code === 'ArrowUp' ? -st : e.code === 'ArrowDown' ? st : 0); }
     };
-    const keyUp = (e) => { if (e.code === 'Space') { spaceDown = false; cv.style.cursor = 'crosshair'; } };
+    const keyUp = (e) => { if (e.code === 'Space') { spaceDown = false; cvL.style.cursor = 'crosshair'; } };
     addEventListener('keydown', key); addEventListener('keyup', keyUp);
     refresh();
   };

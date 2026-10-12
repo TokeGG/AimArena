@@ -1491,7 +1491,9 @@ async function showPatches() {
   } catch { const e = box.querySelector('.empty'); if (e) e.textContent = pnWhich === 'aim' ? 'Could not load the patch notes.' : 'MMO Arena did not answer. It may be asleep; try again in a minute.'; }
 }
 $('patchbtn').onclick = () => { $('pn').classList.remove('hidden'); pnWhich = 'aim'; showPatches(); };
-$('pnclose').onclick = () => $('pn').classList.add('hidden');
+$('pnclose').onclick = $('pnx').onclick = () => $('pn').classList.add('hidden');
+$('pn').addEventListener('click', (e) => { if (e.target === $('pn')) $('pn').classList.add('hidden'); }); // a click on the dim area closes it too
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('pn').classList.contains('hidden')) { $('pn').classList.add('hidden'); e.stopPropagation(); } }, true);
 
 // ------------------------------------------------------------------ announcements (from an admin of either game)
 let announceSeen = Number(store.get('announceSeen', 0)) || 0, announceHide = 0;

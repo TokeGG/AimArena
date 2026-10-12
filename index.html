@@ -326,6 +326,7 @@
   .hub button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; padding:14px 6px; font-size:12px; font-weight:700; letter-spacing:.04em; border-radius:12px; background:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.025)); }
   .hub button i { font-style:normal; font-size:22px; line-height:1; }
   #adminbtn { opacity:.6; }
+  .pnx { position:sticky; top:0; float:right; z-index:2; width:34px; height:34px; padding:0; border-radius:50%; font-size:16px; line-height:1; cursor:pointer; }
   #pnlist .pn { margin:10px 0; padding:10px 12px; border:1px solid rgba(226,184,74,.2); border-radius:10px; background:rgba(255,255,255,.03); }
   #pnlist .pn h3 { margin:0 0 4px; font-size:14px; color:var(--gold); }
   #pnlist .pn h3 small { color:#a99a78; font-weight:400; margin-left:6px; }
@@ -749,6 +750,7 @@
 
 <div id="pn" class="modal hidden">
   <div class="card">
+    <button id="pnx" class="pnx" type="button" aria-label="Close patch notes" title="Close (Esc)">&#10005;</button>
     <h2>PATCH NOTES</h2>
     <div id="pnlist"></div>
     <div class="row" style="margin-top:12px"><button id="pnclose">Close</button></div>
