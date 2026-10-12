@@ -1,5 +1,7 @@
 # Aim Arena
 
+
+**[Wiki: every skill, map and unlock](WIKI.md)**, generated from the game data by `node scripts/gen-wiki.mjs` (run it after changing skills, maps, looks or levels; `npm test` fails while it is stale).
 A fast arena shooter that runs in your browser. 2v2, 3v3 or free-for-all, three skills of your choice, bots to fill empty slots, ranked matches and a leaderboard. Nothing to download or install.
 
 ## Play now
