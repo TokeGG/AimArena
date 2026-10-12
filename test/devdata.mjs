@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { checkModel, checkSound, cleanActive, cleanAnim, cleanCustomMap, LIMITS, SOUND_EVENTS } from '../devdata.js';
+import { checkImage, checkModel, checkSound, cleanActive, cleanAnim, cleanCustomMap, LIMITS, SOUND_EVENTS } from '../devdata.js';
 import { MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap } from '../sim.js';
 import { sanitizeLook, MODELS, DEFAULT_MODEL, DEFAULT_LOOK } from '../sim.js';
 
@@ -53,4 +53,12 @@ console.log('devdata: ok');
 {
   const c = cleanCustomMap({ from: TEAM_MAP_IDS[0], walls: [], spawns: [{ x: 1, z: 2, yaw: -1 }, { x: 999, z: 0 }, { x: 'a', z: 1 }] }, MAPS);
   assert.equal(c.spawns.length, 1); assert.ok(c.spawns[0].yaw >= 0 && c.spawns[0].yaw < 2 * Math.PI);
+}
+{ // skill art uploads: magic bytes and size
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(40)]);
+  assert.equal(checkImage(png).ext, 'png');
+  assert.equal(checkImage(Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBP'), Buffer.alloc(40)])).ext, 'webp');
+  assert.equal(checkImage(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(40)])).ext, 'jpg');
+  assert.ok(checkImage(Buffer.from('GIF89a' + 'x'.repeat(40))).error);
+  assert.ok(checkImage(Buffer.concat([png, Buffer.alloc(LIMITS.imageBytes)])).error);
 }

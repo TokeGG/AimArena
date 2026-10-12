@@ -160,7 +160,7 @@ async function matchesTab(body, { api, say, may, tbl, watch, owner }) {
     body.innerHTML = '';
     const r = await api('/api/admin/matches', null, 'GET');
     if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
-    const head = $el('div', 'dacts'); const rf = $el('button', 'dsmall', '↻ Refresh'); rf.onclick = draw; head.append($el('h4', '', `Live matches (${r.matches.length})`), rf); body.appendChild(head);
+    const head = $el('div', 'dacts'); const rf = $el('button', 'dsmall', '↻ Refresh'); rf.style.alignSelf = 'center'; rf.onclick = draw; head.append($el('h4', '', `Live matches (${r.matches.length})`), rf); body.appendChild(head);
     body.appendChild(tbl(['Match', 'Map', 'Players', 'Round', 'Watching', ''], r.matches.map((m) => {
       const act = $el('span');
       const w = $el('button', 'dsmall', 'Spectate'); w.onclick = () => watch(m.id); act.appendChild(w);
