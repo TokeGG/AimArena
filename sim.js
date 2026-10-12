@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.24.4'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.24.5'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -13,21 +13,21 @@ export const HEAD_Y = 1.45; // hits above this height (relative to feet) are hea
 export const CROUCH_H = 1.4;
 export const CROUCH_EYE = 1.25;
 export const CROUCH_HEAD_Y = 1.1;
-export const CROUCH_SPEED = 0.75;
+export let CROUCH_SPEED = 0.75;
 export const eyeH = (p) => (p.crouch ? CROUCH_EYE : EYE_H);
 export const HIT_R = 0.5; // hitscan hit radius (slightly generous)
-export const MOVE_SPEED = 7;
-export const JUMP_V = 7.5;
-export const GRAVITY = 22;
+export let MOVE_SPEED = 7;
+export let JUMP_V = 7.5;
+export let GRAVITY = 22;
 export const MAX_HP = 150;
 
-export const FIRE_INTERVAL = 0.5; // one shot every half second
-export const AMMO_START = 15;     // rounds at the start of every round / life
-export const AMMO_KILL = 5;       // bonus rounds for a kill
-export const AMMO_MAX = 30;       // cap
-export const BODY_DMG = 22;
-export const HEAD_DMG = 45;
-export const RANGE = 100;
+export let FIRE_INTERVAL = 0.5; // one shot every half second
+export let AMMO_START = 15;     // rounds at the start of every round / life
+export let AMMO_KILL = 5;       // bonus rounds for a kill
+export let AMMO_MAX = 30;       // cap
+export let BODY_DMG = 22;
+export let HEAD_DMG = 45;
+export let RANGE = 100;
 
 export const SPELLS = {
   dash: { name: 'Dash', cd: 5, cost: 1, desc: 'Burst of speed in your move direction.' },
@@ -71,7 +71,7 @@ export const MODELS = {
 export const DEFAULT_MODEL = 'warrior';
 
 // Status tuning (shared so the client HUD and server agree)
-export const SLOW_FACTOR = 0.55;
+export let SLOW_FACTOR = 0.55;
 
 // ---------------------------------------------------------------- map
 // Map layouts live in maps.js. The sim works on ONE "current" map at a time (WALLS / HAZARDS):
@@ -505,5 +505,38 @@ export function resolveProf(pick, s, grants = [], owner = false) {
   if (p.color === 'custom' && owner && p.cn) out.nc = p.cn;
   else { const c = PROF_COLORS.find((x) => x.id === p.color); if (c && profMeets(c.req, s)) out.nc = c.hex; }
   if (p.ns) { const st = PROF_STYLES.find((x) => x.id === p.ns); if (st && profMeets(st.req, s)) out.ns = st.id; }
+  return out;
+}
+
+
+// ---- Game options: global rules the dev panel can change on the fly (the imports above are live bindings, so every module sees the new value)
+export const RULES_INFO = [
+  { key: 'MOVE_SPEED', label: 'Run speed', group: 'Movement', min: 3, max: 14, step: 0.5, hint: 'Metres per second.' },
+  { key: 'CROUCH_SPEED', label: 'Crouch speed', group: 'Movement', min: 0.2, max: 1, step: 0.05, hint: 'Share of run speed while crouched.' },
+  { key: 'JUMP_V', label: 'Jump power', group: 'Movement', min: 3, max: 14, step: 0.5, hint: 'Upward speed when jumping.' },
+  { key: 'GRAVITY', label: 'Gravity', group: 'Movement', min: 8, max: 50, step: 1, hint: 'Downward pull in metres per second squared.' },
+  { key: 'SLOW_FACTOR', label: 'Slow strength', group: 'Movement', min: 0.1, max: 1, step: 0.05, hint: 'Share of speed kept while slowed.' },
+  { key: 'FIRE_INTERVAL', label: 'Seconds between shots', group: 'Weapon', min: 0.1, max: 2, step: 0.05, hint: 'Lower is faster.' },
+  { key: 'BODY_DMG', label: 'Body damage', group: 'Weapon', min: 1, max: 150, step: 1, hint: 'Per body shot.' },
+  { key: 'HEAD_DMG', label: 'Head damage', group: 'Weapon', min: 1, max: 300, step: 1, hint: 'Per headshot.' },
+  { key: 'RANGE', label: 'Range', group: 'Weapon', min: 20, max: 300, step: 5, hint: 'How far a shot reaches, in metres.' },
+  { key: 'AMMO_START', label: 'Starting ammo', group: 'Ammo', min: 1, max: 60, step: 1, hint: 'Rounds at the start of every round or life.' },
+  { key: 'AMMO_KILL', label: 'Ammo per kill', group: 'Ammo', min: 0, max: 30, step: 1, hint: 'Bonus rounds for a kill.' },
+  { key: 'AMMO_MAX', label: 'Ammo cap', group: 'Ammo', min: 1, max: 99, step: 1, hint: 'Most rounds you can hold.' },
+];
+export const BASE_RULES = { MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, AMMO_START, AMMO_KILL, AMMO_MAX };
+const RULE_SET = {
+  MOVE_SPEED: (v) => { MOVE_SPEED = v; for (const m of Object.values(MODELS)) m.speed = v; }, CROUCH_SPEED: (v) => (CROUCH_SPEED = v), JUMP_V: (v) => (JUMP_V = v), GRAVITY: (v) => (GRAVITY = v), SLOW_FACTOR: (v) => (SLOW_FACTOR = v),
+  FIRE_INTERVAL: (v) => (FIRE_INTERVAL = v), BODY_DMG: (v) => (BODY_DMG = v), HEAD_DMG: (v) => (HEAD_DMG = v), RANGE: (v) => (RANGE = v),
+  AMMO_START: (v) => (AMMO_START = v), AMMO_KILL: (v) => (AMMO_KILL = v), AMMO_MAX: (v) => (AMMO_MAX = v),
+};
+/** Put every rule back to the built-in value, then apply the valid entries of `raw`. Returns the changed ones. */
+export function applyRules(raw) {
+  const out = {};
+  for (const i of RULES_INFO) {
+    RULE_SET[i.key](BASE_RULES[i.key]);
+    const v = raw && typeof raw === 'object' ? Number(raw[i.key]) : NaN;
+    if (Number.isFinite(v) && v >= i.min && v <= i.max && v !== BASE_RULES[i.key]) { RULE_SET[i.key](v); out[i.key] = v; }
+  }
   return out;
 }

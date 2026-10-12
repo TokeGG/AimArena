@@ -1,6 +1,6 @@
 // Staff panel (owner only), laid out like MMO Arena's: Dev | Admin tabs, a step row of pages, a searchable list on the left and the
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
-import { registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS, cleanWallPiece } from '/sim.js';
+import { applyRules, registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS, cleanWallPiece } from '/sim.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
@@ -16,6 +16,7 @@ export async function loadTuning(SPELLS, MAPS, ICON) {
     if (!j || !j.ok) return null;
     for (const def of Object.values(j.custom || {})) registerCustomMap(def);
     if (MAPS) for (const [id, walls] of Object.entries(j.maps || {})) if (MAPS[id]) { MAPS[id].walls.length = 0; MAPS[id].walls.push(...walls); }
+    if (j.rules) applyRules(j.rules);
     for (const [id, o] of Object.entries(j.tune || {})) {
       if (!SPELLS[id]) continue;
       if (o.cd) SPELLS[id].cd = o.cd;
@@ -105,7 +106,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   searchRow.append(search, resetPage); editView.appendChild(searchRow);
   const split = $el('div', 'dsplit'); const nav = $el('div', 'dnav'), detail = $el('div', 'ddetail'); split.append(nav, detail); editView.appendChild(split);
 
-  const PAGES = [['What they do', may('tuning') ? [['skills', 'Skills']] : []], ['Look', [['icons', 'Icon edit'], ...(may('models') ? [['models', 'Models'], ['anims', 'Animations'], ['sounds', 'Sounds']] : [])]], ['World', may('maps') ? [['maps', 'Maps']] : []]].filter(([, l]) => l.length);
+  const PAGES = [['What they do', may('tuning') ? [['skills', 'Skills']] : []], ['Look', [['icons', 'Icon edit'], ...(may('models') ? [['models', 'Models'], ['anims', 'Animations'], ['sounds', 'Sounds']] : [])]], ['Rules', may('tuning') ? [['options', 'Game options']] : []], ['World', may('maps') ? [['maps', 'Maps']] : []]].filter(([, l]) => l.length);
   let page = 'skills', selected = 'dash', mapSel = Object.keys(MAPS)[0];
   const collapsed = new Set();
   const say = (t) => { note.textContent = t; };
@@ -459,13 +460,36 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     refresh();
   };
 
+  // Game options: the global rules (speeds, damage, ammo ...); applied live to the next round for everyone
+  const optionsPage = async () => {
+    nav.innerHTML = ''; detail.innerHTML = '';
+    nav.appendChild($el('div', 'dim', 'Rules that apply to every match.'));
+    const j = await (await fetch('/api/tuning', { cache: 'no-store' })).json().catch(() => null);
+    if (!j || !j.ok || !j.rulesInfo) { detail.textContent = 'Could not load the options.'; return; }
+    const cur = { ...j.rulesBase, ...(j.rules || {}) };
+    let group = '';
+    for (const i of j.rulesInfo) {
+      if (i.group !== group) { group = i.group; detail.appendChild($el('div', 'dsec', group)); }
+      const row = $el('label', 'dsideRow', i.label), inp = document.createElement('input');
+      inp.type = 'number'; inp.min = i.min; inp.max = i.max; inp.step = i.step; inp.value = cur[i.key]; inp.title = `${i.hint} Original: ${j.rulesBase[i.key]}`;
+      inp.oninput = () => { const v = Number(inp.value); if (Number.isFinite(v)) cur[i.key] = v; row.classList.toggle('chg', cur[i.key] !== j.rulesBase[i.key]); };
+      row.classList.toggle('chg', cur[i.key] !== j.rulesBase[i.key]); row.append(inp, $el('small', 'dim', ' ' + i.hint));
+      detail.appendChild(row);
+    }
+    const bar = $el('div', 'dsidebtns'), apply = $el('button', 'dgold', 'Apply to the game'), orig = $el('button', '', 'Back to original');
+    apply.onclick = async () => { const r = await api('/api/admin/rules', { rules: cur }); if (!r.ok) return say(r.error || 'Could not save.'); applyRules(r.rules); say(`Applied (${Object.keys(r.rules).length} changed). New rounds use these numbers.`); };
+    orig.onclick = async () => { if (!confirm('Put every game option back to the original?')) return; const r = await api('/api/admin/rules', { rules: {} }); if (!r.ok) return say(r.error || 'Could not reset.'); applyRules({}); say('Back to the original.'); optionsPage(); };
+    bar.append(apply, orig); detail.appendChild(bar);
+  };
+
   const paint = () => {
     paintSteps(); refreshCount();
     for (const s of ctx.stages.splice(0)) s.dispose();
     const assetPage = page === 'models' || page === 'anims' || page === 'sounds';
-    resetPage.style.display = page === 'maps' || assetPage ? 'none' : '';
-    searchRow.style.display = assetPage ? 'none' : '';
-    if (assetPage) { ctx.api = api; ctx.say = say; ctx.paint = paint; ctx.refreshCount = refreshCount; ({ models: modelsPage, anims: animPage, sounds: soundsPage })[page]({ nav, detail, ctx }); }
+    resetPage.style.display = page === 'maps' || page === 'options' || assetPage ? 'none' : '';
+    searchRow.style.display = assetPage || page === 'options' ? 'none' : '';
+    if (page === 'options') optionsPage();
+    else if (assetPage) { ctx.api = api; ctx.say = say; ctx.paint = paint; ctx.refreshCount = refreshCount; ({ models: modelsPage, anims: animPage, sounds: soundsPage })[page]({ nav, detail, ctx }); }
     else if (page === 'maps') { mapNav(); mapDetail(); } else { skillNav(); if (page === 'icons') iconDetail(); else skillDetail(); }
   };
   search.oninput = () => { if (page === 'maps') mapNav(); else skillNav(); };
