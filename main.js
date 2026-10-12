@@ -10,7 +10,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.14.0';
+const CLIENT_VERSION = '0.15.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2430,6 +2430,13 @@ setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && account.
 function toggleFullscreen() {
   try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch { /* not allowed here */ }
 }
-$('fsbtn').onclick = toggleFullscreen;
+// the round icon buttons forward to the buttons they stand for
+for (const b of document.querySelectorAll('.hdr-btn[data-target]')) {
+  b.onclick = () => { if (b.dataset.target === 'fsbtn') toggleFullscreen(); else $(b.dataset.target).click(); };
+}
+
 addEventListener('keydown', (e) => { if (e.code === 'F11') { e.preventDefault(); toggleFullscreen(); } });
-setInterval(() => { $('fsbtn').style.display = playing ? 'none' : ''; }, 1000);
+setInterval(() => {
+  $('hdr').style.display = playing ? 'none' : '';
+  for (const t of ['frbtn', 'devbtn']) { const bt = $('h_' + (t === 'frbtn' ? 'friends' : 'dev')); if (bt) bt.classList.toggle('hidden', $(t).classList.contains('hidden')); }
+}, 500);

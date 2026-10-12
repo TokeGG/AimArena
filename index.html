@@ -492,6 +492,51 @@
   .playbtn { font-family:var(--serif); border-radius:8px; }
   input[type=text], input[type=password], select { border-color:var(--gold-d2); background:#15141a; }
   #fsbtn { position:fixed; z-index:25; top:12px; right:14px; width:34px; height:34px; padding:0; display:flex; align-items:center; justify-content:center; border-radius:8px; font-size:16px; }
+
+  /* ---------- MMO Arena main menu (v0.15): logo, Character panel, MATCH panel, round icon buttons ---------- */
+  #side #logo { font:700 52px var(--serif); letter-spacing:12px; text-indent:12px; text-transform:uppercase; background:linear-gradient(#fff6d0,#f0b84a 52%,#8a5a12); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 3px 10px rgba(0,0,0,.85)); margin:0; }
+  #side #logo span { color:transparent; }
+  #side #logo::after { content:''; display:block; width:260px; height:2px; margin:8px auto 0; background:linear-gradient(90deg,transparent,var(--gold),transparent); }
+  .mmh { margin:0 0 10px; font:700 16px var(--serif); letter-spacing:3px; color:#c9a24a; text-transform:uppercase; }
+  .mmmh { font:700 14px var(--serif); letter-spacing:3px; color:#c9a24a; margin-bottom:2px; }
+  .mmmatch { display:flex; flex-direction:column; gap:12px; padding:18px; border-radius:14px; }
+  .mmmatch .sec, .mmmatch .guestonly { margin:0; }
+  .mmmatch #nameblock { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 14px; border:1px solid #3a352c; border-radius:10px; background:#15141a; }
+  .mmmatch #nameblock::before { content:'NAME'; font-size:11px; color:#8b8372; letter-spacing:1px; }
+  .mmmatch #nameblock h3 { display:none; }
+  .mmmatch #nameblock input { flex:1; min-width:0; text-align:right; border:0; background:transparent; box-shadow:none; color:#e9dcc0; font:700 14px var(--serif); padding:6px 0; }
+  .mmseg { display:flex; padding:4px; gap:4px; border-radius:10px; background:#0d0e12; }
+  .mmseg .modes { display:flex; gap:4px; width:100%; }
+  .mmseg button { flex:1; height:38px; padding:0; border:0; border-radius:7px; background:none; color:#a79d88; font:700 13px var(--serif); box-shadow:none; }
+  .mmseg button:hover { background:#1d1b20; }
+  .mmseg button.on { background:#3a352c; color:#fff; box-shadow:none; }
+  .mmsec { margin:4px 0 4px; font:700 10px var(--serif); letter-spacing:2px; text-transform:uppercase; color:#8b8372; }
+  .mmmatch .duo { gap:10px; }
+  .mmmatch .teams button { border-radius:8px; }
+  .mmmatch #mapbtn { border:1px dashed #6b5a35; border-radius:10px; background:#15141a; padding:8px 14px; }
+  .mmmatch #mapbtn:hover { transform:none; border-color:var(--gold); }
+  .mmmatch #foot { background:none; padding:0; position:static; margin:auto 0 0; width:100%; display:flex; flex-direction:column; gap:10px; }
+  .mmmatch #foot .row { flex-direction:column-reverse; gap:10px; }
+  .mmmatch #foot .playbtn { width:100%; height:50px; padding:0; border-radius:12px; font:700 16px var(--serif); letter-spacing:3px; text-transform:uppercase; color:#fff; border:1px solid #14161c; background:linear-gradient(#3d4252,#262a35); box-shadow:none; text-shadow:0 1px 2px #000; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .mmmatch #foot .playbtn small { font:600 10px system-ui,sans-serif; letter-spacing:1px; opacity:.75; text-transform:none; margin-top:1px; }
+  .mmmatch #foot .playbtn.alt { height:62px; font-size:22px; background:linear-gradient(#f0c260,#b0781c); border-color:#5c3d08; color:#2a1900; text-shadow:0 1px 0 rgba(255,255,255,.35); box-shadow:0 0 16px rgba(240,184,74,.35); }
+  .mmmatch #foot .playbtn:hover { filter:brightness(1.2); }
+  .mmesc { margin-top:12px; text-align:center; font-size:11px; color:#8b8372; } .mmesc b { color:#cfc6b2; }
+  .mmleft .tiles { margin-top:6px; }
+  .mmgrid { grid-template-columns:minmax(300px,360px) 1fr minmax(320px,380px); }
+  /* the round icon buttons (same as MMO Arena's top bar) */
+  .hdr-icons { position:fixed; z-index:25; top:12px; right:16px; display:flex; gap:10px; justify-content:flex-end; }
+  .hdr-btn { position:relative; width:42px; height:42px; padding:0; border-radius:50%; border:1px solid #6b5a35; background:#1d1b20; color:#f0c260; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.5); }
+  .hdr-btn.hidden { display:none; }
+  .hdr-btn[data-icon="profile"] { --hc:#f0c260; } .hdr-btn[data-icon="friends"] { --hc:#6fdc8c; } .hdr-btn[data-icon="patches"] { --hc:#7fb6ff; }
+  .hdr-btn[data-icon="watch"] { --hc:#ff7a6a; } .hdr-btn[data-icon="leaderboard"] { --hc:#ffd84a; } .hdr-btn[data-icon="daily"] { --hc:#ff9f5a; }
+  .hdr-btn[data-icon="practice"] { --hc:#ff6a8a; } .hdr-btn[data-icon="admin"] { --hc:#c38bff; } .hdr-btn[data-icon="dev"] { --hc:#9ad0ff; }
+  .hdr-btn[data-icon="fullscreen"] { --hc:#8fe3e0; } .hdr-btn[data-icon="games"] { --hc:#cfd6e6; }
+  .hdr-btn[data-icon] { color:var(--hc); border-color:color-mix(in srgb, var(--hc) 55%, #1d1b20); background:radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--hc) 34%, #1d1b20), #1a171c 75%); }
+  .hdr-btn[data-icon] svg { fill:color-mix(in srgb, var(--hc) 40%, transparent); filter:drop-shadow(0 0 3px color-mix(in srgb, var(--hc) 60%, transparent)); }
+  .hdr-btn[data-icon]:hover { border-color:var(--hc); box-shadow:0 0 14px color-mix(in srgb, var(--hc) 45%, transparent); background:radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--hc) 34%, #1d1b20), #1a171c 75%); }
+  @media (max-width:1000px) { .mmgrid { grid-template-columns:1fr 1fr; } .hdr-icons { flex-wrap:wrap; justify-content:center; gap:6px; left:10px; right:10px; } .hdr-btn { width:38px; height:38px; } #side #logo { margin-top:84px; } }
+  @media (max-width:700px) { .mmgrid { grid-template-columns:1fr; } #side #logo { font-size:32px; letter-spacing:6px; } }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
@@ -524,7 +569,7 @@
 </div>
 
 <div id="announcebar" class="hidden"></div>
-<button id="fsbtn" title="Full screen (F11)">&#9974;</button>
+<div id="hdr" class="hdr-icons"><button type="button" class="hdr-btn" id="h_profbtn" data-icon="profile" data-target="profbtn" title="Profile" aria-label="Profile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></button><button type="button" class="hdr-btn" id="h_frbtn" data-icon="friends" data-target="frbtn" title="Friends" aria-label="Friends"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.8"/><path d="M17 14a5.5 5.5 0 0 1 4.5 6"/></svg></button><button type="button" class="hdr-btn" id="h_patchbtn" data-icon="patches" data-target="patchbtn" title="Patch notes" aria-label="Patch notes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a3 3 0 0 1 0 6H9"/><path d="M6 3a3 3 0 0 0 0 6v9a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3V9"/></svg></button><button type="button" class="hdr-btn" id="h_watchbtn" data-icon="watch" data-target="watchbtn" title="Watch live" aria-label="Watch live"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button><button type="button" class="hdr-btn" id="h_lbbtn" data-icon="leaderboard" data-target="lbbtn" title="Leaderboard" aria-label="Leaderboard"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg></button><button type="button" class="hdr-btn" id="h_dailybtn" data-icon="daily" data-target="dailybtn" title="Daily challenges" aria-label="Daily challenges"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button><button type="button" class="hdr-btn" id="h_rangebtn" data-icon="practice" data-target="rangebtn" title="Practice range" aria-label="Practice range"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg></button><button type="button" class="hdr-btn" id="h_adminbtn" data-icon="admin" data-target="adminbtn" title="Admin" aria-label="Admin"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></button><button type="button" class="hdr-btn" id="h_devbtn" data-icon="dev" data-target="devbtn" title="Dev panel" aria-label="Dev panel"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5 5L3 18l3 3 6.7-6.7a4 4 0 0 0 5-5l-2.5 2.5-2.2-.5-.5-2.2z"/></svg></button><button type="button" class="hdr-btn" id="h_fsbtn" data-icon="fullscreen" data-target="fsbtn" title="Full screen (F11)" aria-label="Full screen (F11)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="hdr-btn" id="h_gamesmenubtn" data-icon="games" data-target="gamesmenubtn" title="All games" aria-label="All games"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button></div>
 <div id="menu">
   <div id="side">
     <h1 id="logo" class="title">AIM <span>ARENA</span></h1>
@@ -532,45 +577,43 @@
     <div id="verwarn" class="hidden"></div>
 
     <div class="mmgrid">
-<div class="mmpanel mmleft">
+<section class="mmpanel mmleft">
+<h2 class="mmh">Character</h2>
 <div id="acct"></div>
     <div id="persist" class="hidden">Accounts are only saved temporarily until the server database is connected.</div>
-
-    <section class="sec compact">
-      <div class="guestonly" id="nameblock"><h3>Name</h3>
+<div class="tiles">
+<button class="tile" id="skillbtn"><span class="tt"><small>Skills</small><b id="skillsum"></b></span><em>&rsaquo;</em></button>
+<button class="tile" id="customizebtn"><span class="tt"><small>Character</small><b id="charsum"></b></span><em>&rsaquo;</em></button>
+<button class="tile" id="optbtn"><span class="tt"><small>Options</small><b>Graphics, sound, controls</b></span><em>&rsaquo;</em></button>
+</div>
+<div class="mmesc">Press <b>Esc</b> to go back to the game selection</div>
+</section>
+<div class="mmmid"></div>
+<section class="mmpanel mmright mmmatch">
+<div class="mmmh">MATCH</div>
+<div class="guestonly" id="nameblock"><h3>Name</h3>
       <input id="name" type="text" maxlength="14" autocomplete="off"></div>
-      <h3>Mode</h3>
-      <div class="row modes"><button id="m2">2 v 2</button><button id="m3">3 v 3</button><button id="mffa">Free-for-all</button></div>
-      <div id="ffa-note" class="hidden">8 players, every player for themselves. Respawn after 3s. First to 20 kills (or best score after 5 minutes) wins. Not ranked.</div>
-      <div class="duo">
-        <div id="teamblock"><h3>Team</h3>
+<div class="mmseg">
+      <div class="row modes"><button id="m2">2 v 2</button><button id="m3">3 v 3</button><button id="mffa">Free-for-all</button></div></div>
+<div id="ffa-note" class="hidden">8 players, every player for themselves. Respawn after 3s. First to 20 kills (or best score after 5 minutes) wins. Not ranked.</div>
+<div class="duo">
+        <div id="teamblock"><h3 class="mmsec">Team</h3>
         <div class="row teams" id="teampick">
           <button data-team="-1">Auto</button><button data-team="0">Blue</button><button data-team="1">Red</button>
         </div></div>
-        <div id="botblock"><h3>Bots</h3>
+        <div id="botblock"><h3 class="mmsec">Bot skill</h3>
         <select id="botlvl"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option><option value="insane">Insane</option></select></div>
       </div>
-    </section>
-
-    <div class="tiles">
-      <button class="tile" id="mapbtn"><span class="tsw" id="mapsw"></span><span class="tt"><small>Map</small><b id="mapname"></b></span><em>&rsaquo;</em></button>
-      <button class="tile" id="skillbtn"><span class="tt"><small>Skills</small><b id="skillsum"></b></span><em>&rsaquo;</em></button>
-      <button class="tile" id="customizebtn"><span class="tt"><small>Character</small><b id="charsum"></b></span><em>&rsaquo;</em></button>
-      <button class="tile" id="optbtn"><span class="tt"><small>Options</small><b>Graphics, sound, controls</b></span><em>&rsaquo;</em></button>
-    </div>
-
-    </div>
-<div class="mmmid">
+<button class="tile" id="mapbtn"><span class="tsw" id="mapsw"></span><span class="tt"><small>Map</small><b id="mapname"></b></span><em>&rsaquo;</em></button>
 <div id="foot">
       <div class="row">
         <button id="quick" class="playbtn">QUICK PLAY<small>jump straight in</small></button>
         <button id="ranked" class="playbtn alt">RANKED<small id="rankedsub">sign in to play</small></button>
       </div>
     </div>
-    </div>
-<div class="mmpanel mmright">
-<h3 class="mmsec">Menu</h3>
-<div class="hub">
+<div id="ver"></div>
+</section>
+<div style="display:none" id="hubhidden"><div class="hub">
       <button id="watchbtn"><i>&#128065;</i>Watch live</button>
       <button id="lbbtn"><i>&#127942;</i>Leaderboard</button>
       <button id="profbtn"><i>&#128100;</i>Profile</button>
@@ -581,9 +624,7 @@
       <button id="adminbtn"><i>&#128737;</i>Admin</button>
       <button id="devbtn" class="hidden"><i>&#128295;</i>Dev panel</button>
       <button id="gamesmenubtn"><i>&#9638;</i>All games</button>
-    </div>
-    <div id="ver"></div>
-</div>
+    </div></div>
 </div>
     </div>
     <div id="mapview" class="subview hidden">

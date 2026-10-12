@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.15.0",
+  "date": "2026-10-12",
+  "title": "MMO Arena main menu",
+  "changes": [
+   "The main menu now matches MMO Arena: a Character panel on the left, a Match panel on the right, and round icon buttons along the top for profile, friends, patch notes, watch live, leaderboard, daily challenges, practice, full screen and all games."
+  ]
+ },
+ {
   "version": "0.14.0",
   "date": "2026-10-12",
   "title": "MMO Arena look",
