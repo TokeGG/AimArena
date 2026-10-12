@@ -39,7 +39,7 @@ let dressGen = 0; // bumped per arena so a late texture pack skips an arena that
 let SNOW, EMBER, MOSS;
 function applyTheme(t, mapId) {
   THEME = t;
-  STYLE = STYLE_BY_MAP[mapId] || 'marble';
+  STYLE = STYLE_BY_MAP[mapId] || STYLE_BY_MAP[MAPS[mapId]?.from] || 'marble'; // custom maps wear the look of the map they were made from
   for (const x of texList) x.dispose();
   texList = [];
   SURF = makeSurfaceSet(STYLE, t, t.floor, 512);
@@ -594,7 +594,7 @@ export function buildShowroom(parent) {
 // Characters are built in character.js (detailed, customizable, same hitbox for everyone).
 export function buildModel(look, teamColor) {
   if (RIGGED_LOOKS.includes(look.model)) {
-    const k = buildKnight(teamColor, undefined, look.model); // MMO's rigged bodies, once their files have loaded
+    const k = buildKnight(teamColor, undefined, look.model, look); // MMO's rigged bodies, once their files have loaded
     if (k) return k;
     loadKnight(look.model);
     if (look.model === 'warrior') return buildWarrior(teamColor, { outlines: characterDetail() > 0.7 });

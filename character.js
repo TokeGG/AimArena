@@ -733,6 +733,32 @@ export function buildCharacter(look, teamColor) {
   return group;
 }
 
+/**
+ * The helm, shoulders and back item of a look as three separate groups (character space: feet at the origin, facing -Z), built on the
+ * Striker's proportions whatever the model, for dressing the rigged bodies (rigdress.js). Materials are shared between the groups.
+ */
+export function buildCosmeticParts(look, teamColor) {
+  const L = normLook(look);
+  const st = STYLES.striker;
+  const mats = makeMaterials(L, teamColor, getTextures(L));
+  const out = { mats };
+  for (const [name, fn] of [['helm', buildHelm], ['shoulders', buildShoulders], ['back', buildBack]]) {
+    const K = new Kit();
+    fn(K, L, st);
+    const g = new THREE.Group();
+    g.name = `cosmetic:${name}`;
+    for (const slot of SLOT_ORDER) {
+      const list = K.lists[slot];
+      if (!list || !list.length) continue;
+      const mesh = new THREE.Mesh(mergeGeometries(list), mats[slot]);
+      mesh.castShadow = true;
+      g.add(mesh);
+    }
+    out[name] = g;
+  }
+  return out;
+}
+
 /** Dispose geometries and materials made by buildCharacter (cached textures are shared and kept). */
 export function disposeCharacter(group) {
   if (!group || !group.traverse) return;

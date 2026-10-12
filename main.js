@@ -15,7 +15,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.24.0';
+const CLIENT_VERSION = '0.24.1';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -599,7 +599,7 @@ function renderPicker(ids, st, onChange) {
 }
 
 // ------------------------------------------------------------------ progression
-const myLevel = () => (account ? levelFor(account.xp || 0) : 1);
+const myLevel = () => (account ? (account.owner ? MAX_LEVEL : levelFor(account.xp || 0)) : 1); // the owner has every look unlocked
 /** The look you actually wear: your saved choice, minus anything you have not unlocked yet. */
 const effLook = () => clampLook(cfg.look, myLevel());
 

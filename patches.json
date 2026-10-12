@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.24.1",
+  "date": "2026-10-12",
+  "at": "2026-10-12T09:00:00Z",
+  "title": "Cosmetics on the new bodies",
+  "changes": [
+   "Armour looks and colours now fit Vanguard, Phantom and Warden bodies.",
+   "Custom maps now use the textures of the map they were copied from."
+  ]
+ },
+ {
   "version": "0.24.0",
   "date": "2026-10-12",
   "at": "2026-10-12T08:00:00Z",

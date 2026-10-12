@@ -8,6 +8,7 @@ import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
 import { setFx, fxNum, cleanRig, HOLD_FIELDS } from './rigfx.js';
 import { bumpAssetVer } from './assets.js';
+import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
 
 /** The warrior is heavy and braced (MMO's KNIGHT_STYLE). */
@@ -100,7 +101,7 @@ export function rigOptions(cfg = {}, key = 'warrior') {
 }
 
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
-export function buildKnight(teamColor, cfg, key = 'warrior') {
+export function buildKnight(teamColor, cfg, key = 'warrior', look = null) {
   cfg = cfg || knightCfgs[key] || {};
   const asset = assets[key];
   if (!asset) return null;
@@ -140,7 +141,8 @@ export function buildKnight(teamColor, cfg, key = 'warrior') {
   const anim = new RigAnimator(bones, ro.pose, ro.adjust);
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
   anim.hold = { ...RIFLE_HOLD, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
-  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  if (look) dressRigged(group, look, teamColor, key);
   return group;
 }
 
