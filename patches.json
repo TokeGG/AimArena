@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.14.0",
+  "date": "2026-10-12",
+  "title": "MMO Arena look",
+  "changes": [
+   "The in-game HUD, pages and buttons now use MMO Arena's gold-framed look.",
+   "New full screen button in the menu (F11 also works)."
+  ]
+ },
+ {
   "version": "0.13.2",
   "date": "2026-10-12",
   "title": "Shared account setup",

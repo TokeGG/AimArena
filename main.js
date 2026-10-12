@@ -10,7 +10,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.13.2';
+const CLIENT_VERSION = '0.14.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2425,3 +2425,11 @@ $('hudlbtn').onclick = () => editHudLayout();
 loadTuning(SPELLS);
 $('devbtn').onclick = () => openDevPanel({ SPELLS, token: () => token });
 setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && account.owner)); }, 2000);
+
+// full screen button and F11, like MMO Arena
+function toggleFullscreen() {
+  try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch { /* not allowed here */ }
+}
+$('fsbtn').onclick = toggleFullscreen;
+addEventListener('keydown', (e) => { if (e.code === 'F11') { e.preventDefault(); toggleFullscreen(); } });
+setInterval(() => { $('fsbtn').style.display = playing ? 'none' : ''; }, 1000);
