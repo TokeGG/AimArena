@@ -2,6 +2,7 @@
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
 import { registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS } from '/sim.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
+import { applyKnightAnim } from '/knight.js';
 import { loadAssets, state as assetState } from '/assets.js';
 let baseIcons = null;
 
@@ -35,7 +36,7 @@ const ICON_PICKS = ['⚡', '✨', '❤️', '🛡️', '💨', '🔥', '❄️',
 const KINDS = ['cover', 'low', 'shield', 'temple'];
 const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a' };
 
-export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
+export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null }) {
   if (document.getElementById('devp')) return;
   const live = await loadTuning(SPELLS, MAPS, ICON);
   await loadAssets();
@@ -76,7 +77,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
     play: async (id, vol) => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') await actx.resume(); await previewSound(id, vol, actx); } catch { /* no audio */ } },
   };
   let actx = null;
-  const assetDiff = () => { let n = 0; if (JSON.stringify(draftA.active.body) !== JSON.stringify(saved.active.body)) n++; if (JSON.stringify(draftA.active.gun) !== JSON.stringify(saved.active.gun)) n++; for (const ev of new Set([...Object.keys(draftA.active.sounds), ...Object.keys(saved.active.sounds)])) if (JSON.stringify(draftA.active.sounds[ev]) !== JSON.stringify(saved.active.sounds[ev])) n++; for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (draftA.anim[k] !== saved.anim[k]) n++; return n; };
+  const assetDiff = () => { let n = 0; if (JSON.stringify(draftA.active.body) !== JSON.stringify(saved.active.body)) n++; if (JSON.stringify(draftA.active.gun) !== JSON.stringify(saved.active.gun)) n++; for (const ev of new Set([...Object.keys(draftA.active.sounds), ...Object.keys(saved.active.sounds)])) if (JSON.stringify(draftA.active.sounds[ev]) !== JSON.stringify(saved.active.sounds[ev])) n++; for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (JSON.stringify(draftA.anim[k]) !== JSON.stringify(saved.anim[k])) n++; return n; };
   const pending = () => { let n = assetDiff(); for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) n++; return n; };
 
   const bar = $el('div', 'dbar');
@@ -355,7 +356,14 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
       MAPS[mapSel].walls.length = 0; MAPS[mapSel].walls.push(...r.walls); if (live.maps) delete live.maps[mapSel];
       rows = toRows(MAPS[mapSel].walls); say('Back to the original.'); paint();
     };
-    bar.append(save, copyBtn, reset); 
+    const tryBtn = $el('button', '', 'Save & try it'); tryBtn.title = 'Saves the map, then starts a practice match on it with bots (the same as MMO)';
+    tryBtn.onclick = async () => {
+      if (problems().some((p) => p.includes('Too many'))) return say('Fix the problems first.');
+      if (!tryMap) return say('Trying maps is not available here.');
+      await save.onclick();
+      if (/^Saved/.test(note.textContent)) { document.getElementById('devp')?.remove(); tryMap(mapSel); }
+    };
+    bar.append(save, tryBtn, copyBtn, reset); 
     exp.onclick = () => { const blob = new Blob([JSON.stringify({ aimArenaMap: 1, id: mapSel, name: m.name, walls: toWalls() }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${mapSel}-map.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
     imp.onclick = () => fileIn.click();
     fileIn.onchange = async () => { try { const j = JSON.parse(await fileIn.files[0].text()); if (!j || !Array.isArray(j.walls)) throw 0; rows = toRows(j.walls.map((w) => ({ kind: w.kind || 'cover', minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3 }))); sel = -1; commit('Imported. Press Save map to keep it.'); } catch { say('That file is not a map from this editor.'); } fileIn.value = ''; };
@@ -500,6 +508,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
   };
   tDev.onclick = () => showTop('dev'); tAdm.onclick = () => showTop('admin');
   root.addEventListener('mousedown', (e) => { if (e.target === root) root.remove(); });
+  { const obs = new MutationObserver(() => { if (!root.isConnected) { applyKnightAnim(saved.anim); obs.disconnect(); } }); obs.observe(document.body, { childList: true }); } // unsaved animation tests do not stay on after the panel closes
   addEventListener('keydown', function esc2(e) { if (e.code === 'Escape' && document.getElementById('devp')) { root.remove(); } if (!document.getElementById('devp')) removeEventListener('keydown', esc2); });
   document.body.appendChild(root);
   paint(); showTop(tab === 'admin' ? 'admin' : 'dev');

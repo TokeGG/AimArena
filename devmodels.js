@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildWarrior, poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { buildRifle } from '/weapon.js';
+import { buildKnight, loadKnight, poseKnight, applyKnightAnim, knightReady } from '/knight.js';
+import { FX_INFO } from '/rigfx.js';
 import { previewModel, preloadModel, previewSound, state as live } from '/assets.js';
 
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -57,6 +59,28 @@ async function upload(api, kind, file, say) {
   say(`Uploaded “${r.item.name}”.`); return r;
 }
 
+
+/** Drop files on an element to upload them: .glb files become models, audio files become sounds. `onFile(file, kind)` does the upload. */
+function dropZone(elm, onFile, note) {
+  elm._dropFile = onFile; // the page repaints into the same element: only the newest handler runs, listeners are added once
+  const had = elm._dropWired; elm._dropWired = true;
+  const tip = el('div', 'dropnote', note); tip.style.cssText = 'display:none;position:absolute;inset:6px;border:3px dashed #b58cff;border-radius:12px;background:rgba(40,28,70,.85);align-items:center;justify-content:center;font-size:20px;color:#eadcff;z-index:5;pointer-events:none';
+  elm.style.position = elm.style.position || 'relative'; elm.appendChild(tip);
+  let depth = 0;
+  if (had) { elm._tip && elm._tip.remove(); elm._tip = tip; return; }
+  elm._tip = tip;
+  const on = (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); return true; } return false; };
+  elm.addEventListener('dragenter', (e) => { if (on(e)) { depth++; elm._tip.style.display = 'flex'; } });
+  elm.addEventListener('dragover', (e) => { on(e); });
+  elm.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) elm._tip.style.display = 'none'; });
+  elm.addEventListener('drop', (e) => {
+    if (!on(e)) return; depth = 0; elm._tip.style.display = 'none';
+    for (const f of e.dataTransfer.files) elm._dropFile(f, /\.glb$/i.test(f.name) || f.type === 'model/gltf-binary' ? 'model' : /\.(wav|mp3|ogg)$/i.test(f.name) || f.type.startsWith('audio/') ? 'sound' : null);
+  });
+  // pasting a copied file works too
+  elm.addEventListener('paste', (e) => { for (const f of e.clipboardData ? e.clipboardData.files : []) elm._dropFile(f, /\.glb$/i.test(f.name) ? 'model' : f.type.startsWith('audio/') ? 'sound' : null); });
+}
+
 // =============================================================== models page
 export function modelsPage({ nav, detail, ctx }) {
   const { draft, items, api, say, paint, refreshCount } = ctx;
@@ -96,11 +120,20 @@ export function modelsPage({ nav, detail, ctx }) {
   const showCurrent = async () => {
     const g = new THREE.Group();
     if (a) { const src = await preloadModel(a.id); const m = src ? previewModel(a, slot) : null; if (m) g.add(m); else say('That file could not be read as a model.'); }
-    else if (slot === 'body') { const w = buildWarrior(0x25437d, { outlines: true }); poseWarrior(w, 0, 0, { ...DEFAULT_ANIM }, { holdingGun: false }); g.add(w); }
+    else if (slot === 'body') {
+      const kn = buildKnight(0x25437d);
+      if (kn) { stage.tick = (t) => poseKnight(kn, t, { x: 0, y: 0, z: 0, yaw: 0, speed: 0 }); g.add(kn); }
+      else { loadKnight().then((ok) => { if (ok && !stage.dead) showCurrent(); }); const w = buildWarrior(0x25437d, { outlines: true }); poseWarrior(w, 0, 0, { ...DEFAULT_ANIM }, { holdingGun: false }); g.add(w); }
+    }
     else { const r = buildRifle(0, '#35e0ff', {}); r.scale.setScalar(1); r.position.y = 0.9; g.add(r); }
     stage.show(g, slot === 'body' ? [0, 0.9, 0] : [0, 0.9, 0], slot === 'body' ? [2.4, 1.6, 3.4] : [1.4, 1.3, 1.8]);
   };
   showCurrent();
+  dropZone(detail, async (f, kind) => {
+    if (kind !== 'model') return say(kind === 'sound' ? 'That is a sound: drop it on the Sounds page.' : 'Drop a .glb model file.');
+    const r = await upload(api, 'model', f, say); if (!r) return;
+    ctx.setItems(r.items); draft.active[slot] = { id: r.item.id, scale: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }; paint();
+  }, 'Drop a .glb to use it as the ' + (slot === 'body' ? 'player body' : 'gun'));
 
   const pick = el('select'); const o0 = el('option', '', slot === 'body' ? 'Built-in Warrior' : 'Built-in AK'); o0.value = ''; pick.appendChild(o0);
   for (const f of files) { const o = el('option', '', f.name); o.value = f.id; pick.appendChild(o); }
@@ -124,28 +157,77 @@ export function modelsPage({ nav, detail, ctx }) {
 }
 
 // =============================================================== animations page
+/** The rigged warrior's run, jump and idle numbers (1 = as the model moves by default); the preview below plays them live. */
+const FX_GROUPS = ['running', 'jump', 'idle'];
 export function animPage({ nav, detail, ctx }) {
   const { draft, refreshCount } = ctx;
-  nav.innerHTML = ''; nav.appendChild(el('div', 'dgroup', '▼ Warrior'));
-  for (const [id, [name]] of Object.entries(ANIM_LABELS)) { const b = el('button', 'dnavitem' + (ctx.animSel === id ? ' on' : ''), name); b.firstChild.replaceWith(el('span', 'dnavname', name)); if (draft.anim[id] !== undefined && draft.anim[id] !== ctx.saved.anim[id]) b.classList.add('chg'); b.onclick = () => { ctx.animSel = id; ctx.paint(); }; nav.appendChild(b); }
+  draft.anim.fx = draft.anim.fx || {};
+  nav.innerHTML = ''; nav.appendChild(el('div', 'dgroup', '▼ Rigged warrior'));
+  for (const g of FX_GROUPS) {
+    const b = el('button', 'dnavitem' + ((ctx.fxSel || 'running') === g ? ' on' : ''));
+    b.append(el('span', 'dnavic', g === 'running' ? '🏃' : g === 'jump' ? '⤴' : '🧍'), el('span', 'dnavname', FX_INFO[g].title));
+    if (JSON.stringify(draft.anim.fx[g] || {}) !== JSON.stringify((ctx.saved.anim.fx || {})[g] || {})) b.classList.add('chg');
+    b.onclick = () => { ctx.fxSel = g; ctx.paint(); }; nav.appendChild(b);
+  }
+  nav.appendChild(el('div', 'dgroup', '▼ Stand-in knight (while the model loads)'));
+  for (const [id, [name]] of Object.entries(ANIM_LABELS)) {
+    const b = el('button', 'dnavitem' + (ctx.fxSel === id ? ' on' : '')); b.append(el('span', 'dnavname', name));
+    if (draft.anim[id] !== undefined && draft.anim[id] !== ctx.saved.anim[id]) b.classList.add('chg');
+    b.onclick = () => { ctx.fxSel = id; ctx.paint(); }; nav.appendChild(b);
+  }
+  const sel = ctx.fxSel || 'running';
   detail.innerHTML = '';
-  const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', 'Warrior animation'));
+  const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', FX_GROUPS.includes(sel) ? FX_INFO[sel].title : 'Stand-in knight'));
   const rs = el('button', 'dsmall', '↺ Defaults'); rs.onclick = () => { draft.anim = {}; ctx.paint(); }; head.appendChild(rs); detail.appendChild(head);
-  detail.appendChild(el('div', 'dsummary', 'The knight’s walk, run and gun hold, played live below. Changes show at once; “Keep for everyone” makes them live. Only the built-in Warrior uses these.'));
+  detail.appendChild(el('div', 'dsummary', 'The warrior everyone sees is MMO’s rigged model. Pick Idle / Walk / Run / Jump below and move a slider: the preview updates as you drag. “Keep for everyone” makes it live.'));
   const split = el('div', 'dmapwrap'); const left = el('div'); const stage = new Stage(380); left.appendChild(stage.canvas);
-  const modes = el('div', 'dmapbar'); let speed = 5;
+  const modes = el('div', 'dmapbar'); let speed = 7, jumpAt = -9;
   for (const [label, v] of [['Idle', 0], ['Walk', 3], ['Run', 7]]) { const b = el('button', label === 'Run' ? 'on' : '', label); b.onclick = () => { speed = v; for (const x of modes.children) x.classList.remove('on'); b.classList.add('on'); }; modes.appendChild(b); }
-  speed = 7; left.appendChild(modes);
+  const jb = el('button', '', 'Jump'); jb.title = 'Plays one jump and landing'; modes.appendChild(jb);
+  left.appendChild(modes); left.appendChild(el('div', 'dim', 'Drag to turn · wheel to zoom'));
   const right = el('div', 'dmapside'); split.append(left, right); detail.appendChild(split); ctx.stages.push(stage);
-  const w = buildWarrior(0x25437d, { outlines: true }); const g = new THREE.Group(); g.add(w);
-  const rifle = buildRifle(0, '#35e0ff', {}); rifle.scale.setScalar(0.82);
-  rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.52, 0.03);
-  w.userData.rig.armR.add(rifle);
-  stage.show(g, [0, 0.9, 0], [2.4, 1.4, 3.2]);
-  stage.tick = (t) => poseWarrior(w, t, speed, { ...DEFAULT_ANIM, ...draft.anim }, {});
-  const cur = (k) => (draft.anim[k] !== undefined ? draft.anim[k] : DEFAULT_ANIM[k]);
-  const holder = {}; for (const k of Object.keys(ANIM_LABELS)) Object.defineProperty(holder, k, { get: () => cur(k), set: (v) => { draft.anim[k] = v; }, enumerable: true });
-  for (const [k, [label, hint]] of Object.entries(ANIM_LABELS)) right.appendChild(num(label, holder, k, ANIM_RANGE[k], refreshCount, `${hint} · default ${DEFAULT_ANIM[k]}`));
+
+  const live = () => { applyKnightAnim(draft.anim); };
+  live();
+  const mount = () => {
+    const kn = buildKnight(0x25437d); const g = new THREE.Group();
+    if (kn) {
+      const rifle = buildRifle(0, '#35e0ff', {}); const k = kn.userData.scale;
+      rifle.scale.setScalar(0.82 / k);
+      rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.62, 0.05);
+      kn.userData.rig.armR.add(rifle);
+      g.add(kn);
+      stage.tick = (t) => {
+        const jt = t - jumpAt; const y = jt >= 0 && jt < 0.75 ? 1.1 * Math.sin(Math.PI * jt / 0.75) : 0;
+        poseKnight(kn, t, { x: 0, y, z: 0, yaw: 0, speed, pitch: 0 });
+      };
+    } else {
+      const w = buildWarrior(0x25437d, { outlines: true }); g.add(w);
+      const rifle = buildRifle(0, '#35e0ff', {}); rifle.scale.setScalar(0.82);
+      rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.52, 0.03);
+      w.userData.rig.armR.add(rifle);
+      stage.tick = (t) => poseWarrior(w, t, speed, { ...DEFAULT_ANIM, ...draft.anim }, {});
+    }
+    stage.show(g, [0, 0.9, 0], [2.4, 1.4, 3.2]);
+    jb.onclick = () => { jumpAt = performance.now() / 1000; };
+  };
+  mount();
+  if (!knightReady()) loadKnight().then((ok) => { if (ok && !stage.dead) mount(); });
+  if (!knightReady()) right.appendChild(el('div', 'dim', 'The rigged model is still loading (or could not load): the stand-in knight is shown.'));
+
+  if (FX_GROUPS.includes(sel)) {
+    const info = FX_INFO[sel]; const store = (draft.anim.fx[sel] = draft.anim.fx[sel] || {});
+    for (const [key, f] of Object.entries(info.fields)) {
+      const holder = {}; Object.defineProperty(holder, key, { get: () => (store[key] !== undefined ? store[key] : 1), set: (v) => { store[key] = v; }, enumerable: true });
+      right.appendChild(num(f.label, holder, key, [f.min, f.max, 0.05], () => { live(); refreshCount(); }, `${f.hint} · default 1`));
+    }
+  } else {
+    const cur = (k) => (draft.anim[k] !== undefined ? draft.anim[k] : DEFAULT_ANIM[k]);
+    const holder = {}; for (const k of Object.keys(ANIM_LABELS)) Object.defineProperty(holder, k, { get: () => cur(k), set: (v) => { draft.anim[k] = v; }, enumerable: true });
+    const [label, hint] = ANIM_LABELS[sel];
+    right.appendChild(num(label, holder, sel, ANIM_RANGE[sel], refreshCount, `${hint} · default ${DEFAULT_ANIM[sel]}`));
+    right.appendChild(el('div', 'dim', 'These only move the simple stand-in knight that shows while the real model loads.'));
+  }
 }
 
 // =============================================================== sounds page
@@ -183,6 +265,11 @@ export function soundsPage({ nav, detail, ctx }) {
   const up = el('label', 'dupload'); up.textContent = '⬆ Upload a sound…'; const inp = el('input'); inp.type = 'file'; inp.accept = '.wav,.mp3,.ogg,audio/*'; inp.style.display = 'none'; up.appendChild(inp);
   inp.onchange = async () => { const r = await upload(api, 'sound', inp.files[0], say); inp.value = ''; if (!r) return; ctx.setItems(r.items); draft.active.sounds[ev] = { id: r.item.id, vol: 1 }; paint(); };
   detail.appendChild(up);
+  dropZone(detail, async (f, kind) => {
+    if (kind !== 'sound') return say(kind === 'model' ? 'That is a model: drop it on the Models page.' : 'Drop a .wav, .mp3 or .ogg file.');
+    const r = await upload(api, 'sound', f, say); if (!r) return;
+    ctx.setItems(r.items); draft.active.sounds[ev] = { id: r.item.id, vol: 1 }; paint();
+  }, 'Drop a sound to use it for ' + name);
   detail.appendChild(el('div', 'dim', `.wav, .mp3 or .ogg, up to ${ctx.limits.soundBytes / 1024} KB. Short sounds work best. Press “Keep for everyone” at the top to make it live.`));
 }
 export { previewSound, live };

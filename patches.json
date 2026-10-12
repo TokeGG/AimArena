@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.19.0",
+  "date": "2026-10-12",
+  "at": "2026-10-12T01:30:00Z",
+  "title": "The real Warrior",
+  "changes": [
+   "The Warrior is now MMO Arena's real rigged model: it runs, strafes, jumps and lands with proper body movement and holds the rifle with both hands.",
+   "The arenas now use the same stone, brick, ice and basalt textures as MMO Arena.",
+   "Map editor: a new Save & try it button starts a practice match with bots on your map.",
+   "Animations page: tune how the Warrior runs, jumps and stands while you watch it in 3D, and drag a model or sound file onto the panel to upload it."
+  ]
+ },
+ {
   "version": "0.18.0",
   "date": "2026-10-12",
   "title": "The Warrior",

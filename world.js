@@ -3,8 +3,10 @@
 import * as THREE from 'three';
 import { MAPS, DEFAULT_MAP } from './sim.js';
 import { makeSurfaceSet, TILE } from './textures.js';
+import { dressMaterial } from './kit.js';
 import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './character.js';
 import { buildWarrior } from './warrior.js';
+import { buildKnight, loadKnight } from './knight.js';
 export { lookKey, setCharacterDetail };
 
 export const TEAM_COLOR = [0x3b82ff, 0xff5436];
@@ -33,6 +35,7 @@ function texMat(surf, roughness, metalness, bumpScale = 1.4) {
   return new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex(surf.color), bumpMap: tex(surf.bump, true, false), bumpScale, roughness, metalness });
 }
 let SURF = null;
+let dressGen = 0; // bumped per arena so a late texture pack skips an arena that is already gone
 let SNOW, EMBER, MOSS;
 function applyTheme(t, mapId) {
   THEME = t;
@@ -49,6 +52,9 @@ function applyTheme(t, mapId) {
   MOSS = mat(0x3f6a45, 0.95);
   GOLD_MAT = mat(t.gold, 0.35, 0.6);
   GOLD_MAT.emissive = new THREE.Color(mix(t.gold, 0x000000, 0.8));
+  const gen = ++dressGen, cur = () => gen === dressGen, keep = (c) => texList.push(c);
+  dressMaterial(MARBLE, STYLE, 'wall', 1, cur, keep); dressMaterial(MARBLE_DARK, STYLE, 'wallDark', 1, cur, keep);
+  dressMaterial(SAND, STYLE, 'sand', 1, cur, keep); dressMaterial(SAND_DARK, STYLE, 'sandDark', 1, cur, keep);
   flameMats[0].color.setHex(t.torch);
   flameMats[1].color.setHex(mix(t.torch, 0xffffff, 0.5));
 }
@@ -363,6 +369,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
     em.repeat.set(reps, reps);
     floorMat.emissiveMap = em; floorMat.emissive = new THREE.Color(0xffffff); floorMat.emissiveIntensity = 0.9;
   }
+  { const g = dressGen; if (!SURF.floor.emissive) dressMaterial(floorMat, STYLE, 'floor', reps, () => g === dressGen, (c) => texList.push(c)); }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, ARENA * 2), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -555,6 +562,11 @@ export function buildShowroom(parent) {
 // ------------------------------------------------------------------ player models
 // Characters are built in character.js (detailed, customizable, same hitbox for everyone).
 export function buildModel(look, teamColor) {
-  if (look.model === 'warrior') return buildWarrior(teamColor, { outlines: characterDetail() > 0.7 });
+  if (look.model === 'warrior') {
+    const k = buildKnight(teamColor); // MMO's rigged warrior, once its file has loaded
+    if (k) return k;
+    loadKnight();
+    return buildWarrior(teamColor, { outlines: characterDetail() > 0.7 });
+  }
   return buildCharacter(look, teamColor);
 }

@@ -6,13 +6,14 @@ import {
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
+import { poseKnight, applyKnightAnim, loadKnight } from '/knight.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
 import { applyHudLayout, editHudLayout } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.18.0';
+const CLIENT_VERSION = '0.19.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -885,9 +886,10 @@ function makeEntity(pd) {
   const g = customGun(false) || buildRifle(lk.gun, lk.glow, { shadow: true });
   if (model.userData.warrior) { // the knight holds the rifle in its right hand (the arm raises it, see poseWarrior)
     const hand = model.userData.rig.armR;
-    g.scale.setScalar(0.82);
+    const real = model.userData.knight; // the rigged knight's hand group: grip at (0,-0.62,0.05), inside the model's scale
+    g.scale.setScalar(real ? 0.82 / model.userData.scale : 0.82);
     g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)));
-    g.position.set(0, -0.52, 0.03);
+    g.position.set(0, real ? -0.62 : -0.52, real ? 0.05 : 0.03);
     hand.add(g);
   } else {
     g.scale.setScalar(0.72);
@@ -1472,7 +1474,7 @@ setInterval(() => {
 }, 30000);
 setTimeout(checkFriends, 1500);
 
-$('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin' }); else location.href = '/admin'; };
+$('adminbtn').onclick = () => { if (account && (account.owner || account.dev)) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin', tryMap }); else location.href = '/admin'; };
 
 
 // ---- profile editor
@@ -1799,9 +1801,9 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (!(account && (account.owner || account.dev))) return;
   const open = document.getElementById('devp');
-  if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab }); } return; }
+  if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap }); } return; }
   if (e.shiftKey) devTab = devTab === 'dev' ? 'admin' : 'dev';
-  openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab });
+  openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap });
 });
 window.addEventListener('keydown', (e) => {
   if (!playing || listening) return;
@@ -1918,6 +1920,12 @@ function renderPracList() {
   row('Skills', seg([[true, 'On'], [false, 'Off']], 'skills'));
   row('Headshots only', seg([[false, 'Off'], [true, 'On']], 'hs'));
   row('Ammo', seg([[false, 'Normal'], [true, 'Infinite']], 'inf'));
+}
+/** Dev panel "Save & try it": a practice match with bots on that map, as the map editor in MMO does. */
+function tryMap(id) {
+  if (!MAPS[id]) return;
+  cust.mode = FFA_MAP_IDS.includes(id) ? 'ffa' : 2; cust.map = id; store.set('custom', cust);
+  startGame('custom');
 }
 $('rangebtn').onclick = () => { renderPracList(); $('prac').classList.remove('hidden'); };
 $('pracclose').onclick = () => $('prac').classList.add('hidden');
@@ -2215,7 +2223,7 @@ function frame(now) {
 
 function render(dt, now) {
   if (assetVer !== seenAssetVer) { // a dev's model, sound or animation arrived: rebuild what uses it
-    seenAssetVer = assetVer; animCfg = { ...DEFAULT_ANIM, ...assetState.anim };
+    seenAssetVer = assetVer; animCfg = { ...DEFAULT_ANIM, ...assetState.anim }; applyKnightAnim(assetState.anim);
     setViewGun(effLook());
     if (!playing) setPreview(effLook());
   }
@@ -2233,7 +2241,8 @@ function render(dt, now) {
     if (preview) {
       preview.group.visible = true;
       preview.group.rotation.y = Math.PI + t * 0.7;
-      if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
+      if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 });
+      else if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
       preview.group.position.y = SHOWROOM.y;
       preview.group.position.z = SHOWROOM.z;
     }
@@ -2265,7 +2274,8 @@ function render(dt, now) {
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit });
+    else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
     if (pd.dcy) { ent.sprite.visible = false; ent.group.rotation.y = s.yaw; ent.group.scale.set(1, 1, 1); ent.shield.visible = false; for (const k in ent.auras) ent.auras[k].visible = false; ent.root.visible = false; continue; }
@@ -2511,8 +2521,8 @@ $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
 loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
-loadAssets();
-$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev' });
+loadAssets(); loadKnight();
+$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap });
 setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && (account.owner || account.dev))); }, 2000);
 
 // full screen button and F11, like MMO Arena

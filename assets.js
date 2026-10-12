@@ -15,6 +15,7 @@ const raw = new Map(); // sound id -> ArrayBuffer (decoded once an AudioContext 
 
 const loader = new GLTFLoader();
 const bump = () => { assetVer++; };
+export const bumpAssetVer = bump;
 
 async function loadModel(id) {
   if (models.has(id) || loading.has(id)) return;

@@ -31,8 +31,18 @@ export function cleanAnim(raw) {
   if (!raw || typeof raw !== 'object') return out;
   for (const [k, [lo, hi]] of Object.entries(ANIM_KEYS)) if (raw[k] !== undefined && raw[k] !== null) out[k] = num(raw[k], lo, hi, undefined);
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+  // the rigged warrior's numbers: { fx: { running: { lean: 1.2 } } }, each kept inside its bounds (the same ones rigfx.js uses)
+  if (raw.fx && typeof raw.fx === 'object') {
+    const fx = {};
+    for (const [g, info] of Object.entries(FX_BOUNDS)) for (const [k, [lo, hi]] of Object.entries(info)) {
+      const v = raw.fx[g] && raw.fx[g][k];
+      if (typeof v === 'number' && Number.isFinite(v)) (fx[g] ??= {})[k] = Math.min(hi, Math.max(lo, v));
+    }
+    if (Object.keys(fx).length) out.fx = fx;
+  }
   return out;
 }
+export const FX_BOUNDS = { jump: { legTuck: [0, 2.5], armSwing: [0, 2.5], landingDip: [0, 2.5] }, running: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, idle: { breathing: [0, 2.5] } };
 
 /** What is in use: { body, gun, sounds }. Models and sounds must exist in `ids` (Map id -> kind). */
 export function cleanActive(raw, ids) {
