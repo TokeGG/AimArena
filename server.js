@@ -27,6 +27,7 @@ const MIME = {
   '.json': 'application/json',
   '.ico': 'image/x-icon',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
@@ -38,6 +39,7 @@ function resolveFile(urlPath) {
   if (p === '/') p = '/index.html';
   const name = p.slice(1);
   if (/^models\/(arenas\/)?[a-z0-9-]+\.pak$/.test(name)) return path.join(__dirname, name); // model and texture packs
+  if (/^(icons|fx)\/[a-z0-9-]+\.webp$/.test(name)) return path.join(__dirname, name); // skill art and effect sheets
   return STATIC_FILES.has(name) ? path.join(__dirname, name) : null;
 }
 
@@ -652,7 +654,7 @@ const server = http.createServer((req, res) => {
     if (err) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-      'Cache-Control': file.endsWith('.pak') ? 'public, max-age=3600' : 'no-cache',
+      'Cache-Control': /\.(pak|webp)$/.test(file) ? 'public, max-age=3600' : 'no-cache',
       ...SEC_HEADERS,
     });
     res.end(data);

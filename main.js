@@ -586,6 +586,9 @@ const ICON = {
   blink: '✨', grapple: '\u{1FA9D}', smoke: '☁️', decoy: '\u{1F465}',
   slowtrap: '\u{1FAA4}', mark: '\u{1F3AF}', gravity: '\u{1F300}', polymorph: '\u{1F411}', overcharge: '⚡',
 };
+// Skill art (from MMO Arena's spell icons); an icon the dev panel changed shows as its text instead
+const ICON_BASE = { ...ICON };
+const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : esc(ICON[id] || ''));
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 /** The 3 keybind slots as a fixed-size array (null = empty). Removing a skill leaves its slot empty, so the next pick drops back into it. */
@@ -612,7 +615,7 @@ function renderPicker(ids, st, onChange) {
     const d = document.createElement('div');
     if (id) {
       d.className = 'slot filled';
-      d.innerHTML = `<span class="k">${esc(slotLabel(i))}</span><span class="x">&#10005;</span><div class="ic">${ICON[id]}</div><div class="nm">${SPELLS[id].name}</div>`;
+      d.innerHTML = `<span class="k">${esc(slotLabel(i))}</span><span class="x">&#10005;</span><div class="ic">${iconHtml(id)}</div><div class="nm">${SPELLS[id].name}</div>`;
       d.onclick = () => { const a = slotArr(st); a[i] = null; setSlots(st, a); onChange('skills'); };
     } else {
       d.className = 'slot';
@@ -633,7 +636,7 @@ function renderPicker(ids, st, onChange) {
     const tooCostly = slot < 0 && used + s.cost > LOADOUT_BUDGET;
     const b = document.createElement('button');
     b.className = 'spellcard' + (slot >= 0 ? ' on' : '') + (tooCostly ? ' costly' : '');
-    b.innerHTML = `${slot >= 0 ? `<span class="badge">${esc(slotLabel(slot))}</span>` : ''}<span class="ic">${ICON[id]}</span><span><b>${s.name} <em class="cost">${s.cost} pt${s.cost > 1 ? 's' : ''}</em></b><small>${s.desc} (${s.cd}s)</small></span>`;
+    b.innerHTML = `${slot >= 0 ? `<span class="badge">${esc(slotLabel(slot))}</span>` : ''}<span class="ic">${iconHtml(id)}</span><span><b>${s.name} <em class="cost">${s.cost} pt${s.cost > 1 ? 's' : ''}</em></b><small>${s.desc} (${s.cd}s)</small></span>`;
     b.onclick = () => {
       const a = slotArr(st);
       if (slot >= 0) a[slot] = null;
@@ -1266,7 +1269,7 @@ function buildSpellHud() {
   meLoadout.forEach((id, i) => {
     const d = document.createElement('div');
     d.className = 'spell';
-    d.innerHTML = `<div class="rdy">READY</div><div class="key">${esc(slotLabel(i))}</div><div class="ic">${ICON[id]}</div><div class="nm">${SPELLS[id].name}</div><div class="cdo"></div><div class="cdt"></div>`;
+    d.innerHTML = `<div class="rdy">READY</div><div class="key">${esc(slotLabel(i))}</div><div class="ic">${iconHtml(id)}</div><div class="nm">${SPELLS[id].name}</div><div class="cdo"></div><div class="cdt"></div>`;
     box.appendChild(d);
   });
 }
