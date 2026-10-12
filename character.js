@@ -142,7 +142,7 @@ function paintFinish(ctx, S, mat, c1, rng) {
       const v = rng(); ctx.fillStyle = css(cols[v < 0.4 ? 0 : v < 0.65 ? 1 : v < 0.9 ? 2 : 3]); ctx.fillRect(gx * cell, gy * cell, cell, cell);
     }
   } else { // Standard: plain weave in the main colour, darkened
-    fill(mixRgb(c1, [0, 0, 0], 0.3));
+    fill(mixRgb(c1, [0, 0, 0], 0.55));
     ctx.strokeStyle = css([255, 255, 255], 0.05);
     for (let i = 0; i <= S; i += 4) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke(); }
     speckle(500, 0.06);
@@ -240,8 +240,9 @@ function mx(p, r, s) {
 const vec3 = (v) => (Array.isArray(v) ? v : [v, v, v]);
 
 class Kit {
-  constructor() { this.lists = {}; }
+  constructor() { this.lists = {}; this.only = 0; } // only = -1 / 1 keeps just the parts on that side of x = 0 (for items carried by one arm)
   push(slot, geo, m) {
+    if (this.only && Math.sign(m.elements[12]) !== this.only) { geo.dispose(); return; }
     geo.applyMatrix4(m);
     (this.lists[slot] || (this.lists[slot] = [])).push(geo);
   }
@@ -607,6 +608,8 @@ function makeMaterials(L, teamColor, textures) {
   };
 }
 
+/** Shoulder options that ride on the upper arms (plates, tabs, patches); the others stay on the chest. */
+const SHOULDER_ON_ARM = [1, 3, 5];
 const SLOT_ORDER = ['armor', 'cloth', 'suit', 'trim', 'glow', 'team', 'skin'];
 
 /** Build the soldier. `look` as returned by sanitizeLook; `teamColor` is 0xrrggbb. */
@@ -638,13 +641,17 @@ export function buildCharacter(look, teamColor) {
  * The helm, shoulders and back item of a look as three separate groups (character space: feet at the origin, facing -Z), built on the
  * Striker's proportions whatever the model, for dressing the rigged bodies (rigdress.js). Materials are shared between the groups.
  */
+export const shoulderOnArm = (i) => SHOULDER_ON_ARM.includes(i);
 export function buildCosmeticParts(look, teamColor) {
   const L = normLook(look);
   const st = STYLES.striker;
   const mats = makeMaterials(L, teamColor, getTextures(L));
   const out = { mats };
-  for (const [name, fn] of [['helm', buildHelm], ['shoulders', buildShoulders], ['back', buildBack]]) {
+  const jobs = [['helm', buildHelm, 0], ['shoulders', buildShoulders, 0], ['back', buildBack, 0], ['armNeg', buildShoulders, -1], ['armPos', buildShoulders, 1]];
+  for (const [name, fn, only] of jobs) {
+    if ((name === 'armNeg' || name === 'armPos') && !SHOULDER_ON_ARM.includes(L.shoulder)) continue;
     const K = new Kit();
+    K.only = only;
     fn(K, L, st);
     const g = new THREE.Group();
     g.name = `cosmetic:${name}`;

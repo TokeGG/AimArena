@@ -2,7 +2,7 @@
 // procedural soldiers wear, fitted to each body from its own measurements and carried by its bones. An option other than the first
 // replaces the body's own helm / pauldrons / back piece; the armour finish and main colour tint the body's own skin.
 import * as THREE from 'three';
-import { buildCosmeticParts, finishTexture } from './character.js';
+import { buildCosmeticParts, finishTexture, shoulderOnArm } from './character.js';
 
 const FIT = 1.85 / 1.8; // the rigged bodies stand 1.85 m, the procedural ones 1.8 m
 const fits = {}; // look key → measurements of the body at rest
@@ -120,7 +120,11 @@ export function dressRigged(kn, look, teamColor, key) {
     const wl = bones.upperarm_l.getWorldPosition(new THREE.Vector3()), wr = bones.upperarm_r.getWorldPosition(new THREE.Vector3());
     const at = wl.clone().add(wr).multiplyScalar(0.5);
     const sx = clamp(f.shoulderHalf / 0.235, 0.9, 1.4);
-    carry(kn, bones.chest, parts.shoulders, place(new THREE.Vector3(0, 1.405, 0), at, sx * FIT, FIT, FIT));
+    const m = place(new THREE.Vector3(0, 1.405, 0), at, sx * FIT, FIT, FIT);
+    if (shoulderOnArm(look.shoulder)) { // plates, tabs and patches ride on the upper arms; each half goes to the arm on its side
+      const neg = wl.x < wr.x ? bones.upperarm_l : bones.upperarm_r, pos = neg === bones.upperarm_l ? bones.upperarm_r : bones.upperarm_l;
+      carry(kn, neg, parts.armNeg, m); carry(kn, pos, parts.armPos, m);
+    } else carry(kn, bones.chest, parts.shoulders, m);
   }
   // back item: replaces the body's own back piece, set behind the body's own chest
   if (look.back > 0 && bones.chest) {
