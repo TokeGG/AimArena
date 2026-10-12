@@ -204,34 +204,102 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
     detail.innerHTML = '';
     const m = MAPS[mapSel]; if (!m) return;
     if (!rows.length && m.walls.length) rows = toRows(m.walls);
+    const SZ = m.size, CV = 520, PAD = 14, SC = (CV - PAD * 2) / (2 * SZ);
+    let snap = 0.5, hist = [JSON.stringify(rows)], hi = 0, sel = -1, drag = null, dirty = false;
     const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', m.name)); detail.appendChild(head);
-    detail.appendChild($el('div', 'dsummary', `${m.tagline || ''} · size ${m.size * 2} m · ${m.ffa ? 'free-for-all' : 'teams'}. Blue and red dots are the team spawns. Maps are symmetric: a twin is the same wall on the opposite side.`));
+    detail.appendChild($el('div', 'dsummary', `${m.tagline || ''} · ${SZ * 2} m wide · ${m.ffa ? 'free-for-all' : 'teams'}. Drag on empty ground to draw a piece, drag a piece to move it, drag its corner to resize.`));
+    // header bar (like MMO's editor): undo / redo / snap / export / import
+    const bar = $el('div', 'dmapbar');
+    const undo = $el('button', '', '↶ Undo'), redo = $el('button', '', '↷ Redo');
+    const snapSel = document.createElement('select'); for (const v of [0, 0.25, 0.5, 1, 2]) { const o = document.createElement('option'); o.value = v; o.textContent = v ? `Snap ${v} m` : 'No snap'; snapSel.appendChild(o); } snapSel.value = '0.5';
+    const exp = $el('button', '', 'Export file'), imp = $el('button', '', 'Import file…');
+    const fileIn = document.createElement('input'); fileIn.type = 'file'; fileIn.accept = '.json,application/json'; fileIn.style.display = 'none';
+    bar.append(undo, redo, snapSel, exp, imp, fileIn); detail.appendChild(bar);
     const wrap = $el('div', 'dmapwrap');
-    cv = document.createElement('canvas'); cv.width = 320; cv.height = 320; cv.className = 'dmapcv';
-    const tbl = $el('div', 'dwalls'); wrap.append(cv, tbl); detail.appendChild(wrap);
-    const paintRows = () => {
-      tbl.innerHTML = '';
-      const t = document.createElement('table'); t.innerHTML = '<tr><th>#</th><th>Kind</th><th>X</th><th>Z</th><th>Wide</th><th>Deep</th><th>High</th><th></th></tr>';
+    cv = document.createElement('canvas'); cv.width = CV; cv.height = CV; cv.className = 'dmapcv'; cv.style.width = CV + 'px'; cv.style.height = CV + 'px';
+    const side = $el('div', 'dmapside'); wrap.append(cv, side); detail.appendChild(wrap);
+    const acts = $el('div', 'dacts'); detail.appendChild(acts);
+    const sn = (v) => (snap ? Math.round(v / snap) * snap : v);
+    const X = (x) => PAD + (x + SZ) * SC, Z = (z) => PAD + (z + SZ) * SC, wx = (px) => (px - PAD) / SC - SZ, wz = (py) => (py - PAD) / SC - SZ;
+    const clampR = (r) => { r.w = Math.max(0.5, Math.min(2 * SZ, r.w)); r.d = Math.max(0.5, Math.min(2 * SZ, r.d)); r.cx = Math.max(-SZ - 2, Math.min(SZ + 2, r.cx)); r.cz = Math.max(-SZ - 2, Math.min(SZ + 2, r.cz)); };
+    const commit = (why) => { hist = hist.slice(0, hi + 1); hist.push(JSON.stringify(rows)); if (hist.length > 80) hist.shift(); hi = hist.length - 1; dirty = true; if (why) say(why); refresh(); };
+    const restore = () => { rows = JSON.parse(hist[hi]); if (sel >= rows.length) sel = -1; dirty = true; refresh(); };
+    undo.onclick = () => { if (hi > 0) { hi--; restore(); } }; redo.onclick = () => { if (hi < hist.length - 1) { hi++; restore(); } };
+    snapSel.onchange = () => { snap = Number(snapSel.value); };
+    const problems = () => {
+      const out = [];
       rows.forEach((r, i) => {
-        const tr = document.createElement('tr'); tr.appendChild($el('td', '', String(i + 1)));
-        const ks = document.createElement('select'); for (const k of KINDS) { const o = document.createElement('option'); o.value = k; o.textContent = k; ks.appendChild(o); }
-        ks.value = r.kind; ks.onchange = () => { r.kind = ks.value; drawMap(); }; const ck = document.createElement('td'); ck.appendChild(ks); tr.appendChild(ck);
-        for (const [key, mn, mx, st] of [['cx', -80, 80, 0.5], ['cz', -80, 80, 0.5], ['w', 0.5, 80, 0.5], ['d', 0.5, 80, 0.5], ['h', 0.4, 8, 0.25]]) {
-          const td = document.createElement('td'); const inp = document.createElement('input'); inp.type = 'number'; inp.min = mn; inp.max = mx; inp.step = st; inp.value = r[key];
-          inp.oninput = () => { const n = Number(inp.value); if (Number.isFinite(n)) { r[key] = n; drawMap(); } }; inp.onfocus = () => { focus = i; drawMap(); };
-          td.appendChild(inp); tr.appendChild(td);
-        }
-        const del = document.createElement('td'); const x = $el('button', '', '✕'); x.onclick = () => { rows.splice(i, 1); focus = -1; paintRows(); drawMap(); }; del.appendChild(x); tr.appendChild(del);
-        t.appendChild(tr);
+        if (Math.abs(r.cx) + r.w / 2 > SZ + 4 || Math.abs(r.cz) + r.d / 2 > SZ + 4) out.push(`Piece ${i + 1} sticks out of the arena.`);
+        for (const sp of [...(m.spawns || []), ...(m.spawns || []).map((s) => ({ x: -s.x, z: -s.z })), ...(m.ffaSpawns || [])]) if (Math.abs(sp.x - r.cx) < r.w / 2 + 0.6 && Math.abs(sp.z - r.cz) < r.d / 2 + 0.6) { out.push(`Piece ${i + 1} covers a spawn point.`); break; }
       });
-      tbl.appendChild(t);
+      if (rows.length > 120) out.push('Too many pieces (120 at most).');
+      return out;
     };
-    const acts = $el('div', 'dacts');
-    const twin = $el('label', 'dtwin'); const tw = document.createElement('input'); tw.type = 'checkbox'; tw.checked = true; twin.append(tw, ' twin');
-    const add = $el('button', '', '+ Wall'), save = $el('button', 'dgold', 'Save map'), reset = $el('button', '', 'Reset map');
-    add.onclick = () => { rows.push({ kind: 'cover', cx: 0, cz: 0, w: 3, d: 3, h: 3 }); if (tw.checked) rows.push({ kind: 'cover', cx: 0, cz: 0, w: 3, d: 3, h: 3, twin: true }); focus = rows.length - 1; paintRows(); drawMap(); say('New wall at the centre: change its X and Z. A twin is placed opposite (X and Z negated) when you save.'); };
+    const draw = () => {
+      const g = cv.getContext('2d'); g.clearRect(0, 0, CV, CV);
+      g.fillStyle = '#0e0d12'; g.fillRect(0, 0, CV, CV);
+      g.strokeStyle = 'rgba(201,162,74,.10)'; g.lineWidth = 1;
+      for (let v = -SZ; v <= SZ; v += 5) { g.beginPath(); g.moveTo(X(v), Z(-SZ)); g.lineTo(X(v), Z(SZ)); g.moveTo(X(-SZ), Z(v)); g.lineTo(X(SZ), Z(v)); g.stroke(); }
+      g.strokeStyle = '#5a5140'; g.strokeRect(X(-SZ), Z(-SZ), 2 * SZ * SC, 2 * SZ * SC);
+      rows.forEach((r, i) => {
+        g.globalAlpha = i === sel ? 1 : 0.8; g.fillStyle = COLORS[r.kind] || '#8a7a5a';
+        g.fillRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * SC, r.d * SC);
+        if (i === sel) { g.strokeStyle = '#ffd24a'; g.lineWidth = 2; g.strokeRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * SC, r.d * SC); g.fillStyle = '#ffd24a'; g.fillRect(X(r.cx + r.w / 2) - 5, Z(r.cz + r.d / 2) - 5, 10, 10); g.lineWidth = 1; }
+      });
+      g.globalAlpha = 1;
+      for (const sp of m.spawns || []) { g.fillStyle = '#3b82ff'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 5, 0, 7); g.fill(); g.fillStyle = '#ff5436'; g.beginPath(); g.arc(X(-sp.x), Z(-sp.z), 5, 0, 7); g.fill(); }
+      for (const sp of m.ffaSpawns || []) { g.fillStyle = '#5be08d'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 4, 0, 7); g.fill(); }
+      if (drag && drag.kind === 'new') { g.strokeStyle = '#ffd24a'; g.setLineDash([4, 3]); g.strokeRect(X(drag.r.cx - drag.r.w / 2), Z(drag.r.cz - drag.r.d / 2), drag.r.w * SC, drag.r.d * SC); g.setLineDash([]); }
+    };
+    const hit = (px, py) => {
+      const x = wx(px), z = wz(py);
+      if (sel >= 0) { const r = rows[sel]; if (Math.abs(px - X(r.cx + r.w / 2)) < 9 && Math.abs(py - Z(r.cz + r.d / 2)) < 9) return { i: sel, handle: true }; }
+      for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]; if (Math.abs(x - r.cx) <= r.w / 2 && Math.abs(z - r.cz) <= r.d / 2) return { i, handle: false }; }
+      return null;
+    };
+    const pos = (e) => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * CV / b.width, (e.clientY - b.top) * CV / b.height]; };
+    cv.onpointerdown = (e) => {
+      const [px, py] = pos(e); cv.setPointerCapture(e.pointerId);
+      const h = hit(px, py);
+      if (h) { sel = h.i; const r = rows[h.i]; drag = { kind: h.handle ? 'size' : 'move', ox: wx(px) - r.cx, oz: wz(py) - r.cz, moved: false }; }
+      else { sel = -1; const x = sn(wx(px)), z = sn(wz(py)); drag = { kind: 'new', x0: x, z0: z, r: { kind: 'cover', cx: x, cz: z, w: 0, d: 0, h: 3 } }; }
+      refresh(true);
+    };
+    cv.onpointermove = (e) => {
+      if (!drag) return; const [px, py] = pos(e), x = wx(px), z = wz(py);
+      if (drag.kind === 'move') { const r = rows[sel]; r.cx = sn(x - drag.ox); r.cz = sn(z - drag.oz); clampR(r); drag.moved = true; }
+      else if (drag.kind === 'size') { const r = rows[sel]; const x1 = r.cx - r.w / 2, z1 = r.cz - r.d / 2; const nx = Math.max(x1 + 0.5, sn(x)), nz = Math.max(z1 + 0.5, sn(z)); r.w = nx - x1; r.d = nz - z1; r.cx = x1 + r.w / 2; r.cz = z1 + r.d / 2; drag.moved = true; }
+      else { const x1 = sn(x), z1 = sn(z); drag.r = { kind: 'cover', cx: (drag.x0 + x1) / 2, cz: (drag.z0 + z1) / 2, w: Math.abs(x1 - drag.x0), d: Math.abs(z1 - drag.z0), h: 3 }; }
+      draw();
+    };
+    cv.onpointerup = () => {
+      if (!drag) return; const d = drag; drag = null;
+      if (d.kind === 'new') { if (d.r.w >= 0.5 && d.r.d >= 0.5) { rows.push(d.r); sel = rows.length - 1; commit('Piece added.'); } else draw(); }
+      else if (d.moved) commit(); else refresh(true);
+    };
+    const num = (label, key, mn, mx, st) => { const i = document.createElement('input'); i.type = 'number'; i.min = mn; i.max = mx; i.step = st; i.value = rows[sel][key]; i.onchange = () => { const n = Number(i.value); if (Number.isFinite(n)) { rows[sel][key] = n; clampR(rows[sel]); commit(); } }; const row = $el('label', 'dsideRow', label); row.appendChild(i); return row; };
+    const paintSide = () => {
+      side.innerHTML = '';
+      side.appendChild($el('div', 'dsec', sel >= 0 ? `Piece ${sel + 1}` : 'Nothing selected'));
+      if (sel < 0) side.appendChild($el('div', 'dim', 'Click a piece, or drag on empty ground to draw a new one.'));
+      else {
+        const r = rows[sel]; const ks = document.createElement('select'); for (const k of KINDS) { const o = document.createElement('option'); o.value = k; o.textContent = k; ks.appendChild(o); } ks.value = r.kind; ks.onchange = () => { r.kind = ks.value; commit(); };
+        const kr = $el('label', 'dsideRow', 'Kind'); kr.appendChild(ks); side.appendChild(kr);
+        side.append(num('X', 'cx', -80, 80, 0.5), num('Z', 'cz', -80, 80, 0.5), num('Wide', 'w', 0.5, 80, 0.5), num('Deep', 'd', 0.5, 80, 0.5), num('High', 'h', 0.4, 8, 0.25));
+        const row = $el('div', 'dsidebtns');
+        const dup = $el('button', '', 'Duplicate'); dup.title = 'Copy the selected piece (D)'; dup.onclick = () => { rows.push({ ...r, cx: r.cx + 2, cz: r.cz + 2 }); sel = rows.length - 1; commit('Duplicated.'); };
+        const tw = $el('button', '', 'Add mirrored twin'); tw.title = 'Same piece turned around the centre, how maps stay fair for both teams'; tw.onclick = () => { rows.push({ ...r, cx: -r.cx, cz: -r.cz }); commit('Twin added.'); };
+        const del = $el('button', '', 'Delete piece'); del.title = 'Delete (Del)'; del.onclick = () => { rows.splice(sel, 1); sel = -1; commit('Deleted.'); };
+        row.append(dup, tw, del); side.appendChild(row);
+      }
+      const ps = problems(); side.appendChild($el('div', 'dsec', ps.length ? 'Problems' : 'No problems'));
+      for (const p of ps) side.appendChild($el('div', 'dprob', '⚠ ' + p));
+      side.appendChild($el('div', 'dim', `${rows.length} pieces · ${[...new Set(rows.map((r) => r.kind))].join(', ') || 'none'}`));
+    };
+    const refresh = (soft) => { undo.disabled = hi <= 0; redo.disabled = hi >= hist.length - 1; draw(); paintSide(); if (!soft) { /* list counts */ } };
+    const save = $el('button', 'dgold', 'Save map'), reset = $el('button', '', 'Reset map to original');
     save.onclick = async () => {
-      for (let i = 0; i < rows.length; i++) if (rows[i].twin) { const p = rows[i - 1]; if (p) rows[i] = { ...p, cx: -p.cx, cz: -p.cz }; }
+      if (problems().some((p) => p.includes('Too many'))) return say('Fix the problems first.');
       say('Saving…'); const r = await api('/api/admin/maps', { id: mapSel, walls: toWalls() });
       if (!r.ok) return say(r.error || 'Could not save.');
       MAPS[mapSel].walls.length = 0; MAPS[mapSel].walls.push(...r.walls); live.maps = { ...(live.maps || {}), [mapSel]: r.walls };
@@ -244,8 +312,20 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev' }) {
       MAPS[mapSel].walls.length = 0; MAPS[mapSel].walls.push(...r.walls); if (live.maps) delete live.maps[mapSel];
       rows = toRows(MAPS[mapSel].walls); say('Back to the original.'); paint();
     };
-    acts.append(twin, add, save, reset); detail.appendChild(acts);
-    paintRows(); drawMap();
+    bar.append(save, reset); 
+    exp.onclick = () => { const blob = new Blob([JSON.stringify({ aimArenaMap: 1, id: mapSel, name: m.name, walls: toWalls() }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${mapSel}-map.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+    imp.onclick = () => fileIn.click();
+    fileIn.onchange = async () => { try { const j = JSON.parse(await fileIn.files[0].text()); if (!j || !Array.isArray(j.walls)) throw 0; rows = toRows(j.walls.map((w) => ({ kind: w.kind || 'cover', minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3 }))); sel = -1; commit('Imported. Press Save map to keep it.'); } catch { say('That file is not a map from this editor.'); } fileIn.value = ''; };
+    const key = (e) => {
+      if (!document.getElementById('devp') || !cv.isConnected) { removeEventListener('keydown', key); return; }
+      if (/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo.click(); }
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY') { e.preventDefault(); redo.click(); }
+      else if (e.code === 'Delete' && sel >= 0) { rows.splice(sel, 1); sel = -1; commit('Deleted.'); }
+      else if (e.code === 'KeyD' && sel >= 0) { const r = rows[sel]; rows.push({ ...r, cx: r.cx + 2, cz: r.cz + 2 }); sel = rows.length - 1; commit('Duplicated.'); }
+    };
+    addEventListener('keydown', key);
+    refresh();
   };
 
   const paint = () => {
