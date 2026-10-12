@@ -10,7 +10,7 @@ import { poseKnight, applyKnightAnim, loadKnight, RIGGED_LOOKS } from '/knight.j
 import { Cinema } from '/cinema.js';
 import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
-import { applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon } from '/hudlayout.js';
+import { hudViewmodel, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
@@ -877,7 +877,7 @@ const gunLight = new THREE.DirectionalLight(0xffffff, 1.2);
 gunLight.position.set(1, 2, 2);
 gunScene.add(gunLight);
 const gun = new THREE.Group();
-const GUN_X = 0.15, GUN_Y = -0.23, GUN_Z = -0.52, GUN_SCALE = 1.0; // viewmodel placement: tune here (the pistol is 0.26 long; Counter-Strike's sits low and to the right with the forearm leaving the bottom corner)
+let GUN_X = 0.15, GUN_Y = -0.23, GUN_Z = -0.52, GUN_SCALE = 1.0; const GUN_X0 = 0.15, GUN_Y0 = -0.23, GUN_SCALE0 = 1.0; // GUN_* follow the HUD editor's 'Gun and hands' box (applyViewmodelHud); // viewmodel placement: tune here (the pistol is 0.26 long; Counter-Strike's sits low and to the right with the forearm leaving the bottom corner)
 gun.position.set(GUN_X, GUN_Y, GUN_Z);
 gun.rotation.set(0.05, 0.16, -0.04);
 gunScene.add(gun);
@@ -911,6 +911,18 @@ function buildViewHand(side, sleeve) {
   return g;
 }
 /** (Re)build the first-person pistol in the finish you wear, with the hands of your side's uniform. */
+/** The HUD editor moves/resizes the gun: pixels on screen become offsets at the gun's depth. */
+let vmHudKey = '';
+function applyViewmodelHud() {
+  const v = hudViewmodel(), key = `${v.dx},${v.dy},${v.s},${v.hide},${innerHeight}`;
+  if (key === vmHudKey) return; vmHudKey = key;
+  const perPx = (2 * Math.abs(GUN_Z) * Math.tan((70 * Math.PI) / 360)) / Math.max(1, innerHeight); // gunCam fov is 70
+  GUN_X = GUN_X0 + v.dx * perPx; GUN_Y = GUN_Y0 - v.dy * perPx; GUN_SCALE = GUN_SCALE0 * v.s;
+  gun.position.x = GUN_X; gun.position.y = GUN_Y;
+  if (gunRifle) gunRifle.scale.setScalar(GUN_SCALE);
+  if (vmHands) vmHands.scale.setScalar(GUN_SCALE);
+  gun.userData.hudHide = v.hide;
+}
 function setViewGun(look) {
   const key = `${look.gun}|${look.glow}|${look.model}|${assetVer}`;
   if (key === gunKey) return;
@@ -2487,7 +2499,7 @@ function render(dt, now) {
     eyeCur += (eyeH(me) - eyeCur) * Math.min(1, dt * 16);
     camera.position.set(me.x + errOff.x, me.y + eyeCur + errOff.y, me.z + errOff.z);
     camera.rotation.set(pitch, yaw, 0);
-    gun.visible = true;
+    gun.visible = !gun.userData.hudHide;
   } else if (spec && sp2.free) {
     const sp = (keys.ShiftLeft || keys.ShiftRight ? 3 : 1) * sp2.speed * dt;
     const fx = -Math.sin(sp2.yaw), fz = -Math.cos(sp2.yaw), rx = Math.cos(sp2.yaw), rz = -Math.sin(sp2.yaw);
@@ -2511,6 +2523,7 @@ function render(dt, now) {
   // viewmodel recoil + muzzle flash
   kick = Math.max(0, kick - dt * 0.5);
   flashT = Math.max(0, flashT - dt);
+  applyViewmodelHud();
   gun.position.z = GUN_Z + kick * 2;
   gun.rotation.x = 0.05 + kick * 3.2; // the muzzle climbs with each shot
   gun.userData.flash.visible = flashT > 0;

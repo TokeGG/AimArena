@@ -9,6 +9,7 @@ export const HUD_ITEMS = [
   ['topbar', 'Score and timer'], ['roster', 'Players', { box: 1 }], ['killfeed', 'Kill feed', { box: 1 }], ['status', 'Status effects', { box: 1 }],
   ['bl', 'Health'], ['ammo', 'Ammo'], ['spells', 'Skill bar'], ['ping', 'Ping and fps'], ['rangestats', 'Practice stats', { box: 1 }],
   ['banner', 'Round banner'], ['sb', 'Scoreboard', { box: 1 }], ['toast', 'Messages'], ['crosshair', 'Crosshair', { fixed: 1 }],
+  ['viewmodel', 'Gun and hands'],
 ];
 const FLAGS = Object.fromEntries(HUD_ITEMS.map(([id, , f]) => [id, f || {}]));
 const LABEL = Object.fromEntries(HUD_ITEMS.map(([id, l]) => [id, l]));
@@ -102,6 +103,8 @@ body.hl-edit .hl-item.hl-own::before { content:attr(data-label) ' \\25CF'; }
 body.hl-edit #rangestats { display:flex !important; }
 body.hl-edit .hl-hide { display:block !important; opacity:.3 !important; }
 body.hl-edit #hdr { display:none !important; }
+#viewmodel { position:fixed; right:8vw; bottom:0; width:230px; height:170px; display:none; align-items:center; justify-content:center; color:#ffd24a; font:700 12px system-ui,sans-serif; background:rgba(255,210,74,.07); }
+body.hl-edit #viewmodel { display:flex; }
 #hl-bar, #hl-pop { position:fixed; z-index:90; padding:10px 12px; border:2px solid #6b5a35; border-radius:12px; background:linear-gradient(180deg,rgba(34,30,26,.96),rgba(16,14,12,.96)); box-shadow:0 10px 40px rgba(0,0,0,.7); color:#e9dcc0; font:13px system-ui,sans-serif; display:flex; flex-direction:column; gap:8px; }
 #hl-bar { right:12px; top:12px; width:262px; max-height:calc(100vh - 24px); overflow:auto; }
 #hl-pop { width:264px; max-height:calc(100vh - 16px); overflow:auto; } #hl-pop.hl-off, #hl-bar.hl-off { display:none; }
@@ -127,8 +130,17 @@ document.head.appendChild(css);
 
 // ------------------------------------------------------------------ applying a layout to the page
 const hexRgba = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+/** The first-person gun and hands live in the 3D scene, so the editor shows a stand-in box: its move and size become the gun's offset and scale (see hudViewmodel). */
+function ensureVm() {
+  let el = document.getElementById('viewmodel');
+  const hud = document.getElementById('hud');
+  if (!el && hud) { el = document.createElement('div'); el.id = 'viewmodel'; el.innerHTML = '<span>&#128299; gun and hands</span>'; hud.appendChild(el); }
+  return el;
+}
+/** { dx, dy, s, hide } in screen pixels / factor: main.js turns it into the viewmodel's placement every frame. */
+export function hudViewmodel() { const o = get('viewmodel'); return { dx: o.dx, dy: o.dy, s: o.s, hide: !!o.hide }; }
 function applyOne(id) {
-  const el = document.getElementById(id);
+  const el = id === 'viewmodel' ? ensureVm() : document.getElementById(id);
   if (!el) return;
   const o = get(id), e = eff(id);
   el.classList.add('hl-item');
