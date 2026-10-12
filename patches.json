@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.22.0",
+  "date": "2026-10-12",
+  "at": "2026-10-12T06:00:00Z",
+  "title": "Smoother soldier",
+  "changes": [
+   "The soldier's walk and run now use a natural stride speed, and his legs stop cycling in the air.",
+   "Crouching bends the knees and leans the body properly.",
+   "The soldier holds the rifle with both arms forward instead of out to the sides."
+  ]
+ },
+ {
   "version": "0.21.0",
   "date": "2026-10-12",
   "at": "2026-10-12T05:00:00Z",

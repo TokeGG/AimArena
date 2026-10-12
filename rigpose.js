@@ -218,8 +218,8 @@ export class RigAnimator {
         this.drop += (dropT - this.drop) * (1 - Math.exp(-(land > 0.05 ? 30 : 16) * dt));
         // at the top of a jump the body curls (a rogue's tuck) or opens (a priest's float); on take-off it arches back
         const curl = (sty.tuck - 1) * 0.5 * airborne * (1 - Math.abs(rise));
-        this.t('spine', 0, lean * 0.5 + 0.01 + 0.2 * land + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + this.cp * 0.6 - 0.08 * this.launch, 12);
-        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.15 * land + curl * 0.6 + this.cp * 0.4 - 0.12 * this.launch, 12);
+        this.t('spine', 0, lean * 0.5 + 0.01 + 0.2 * land + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.6 - 0.08 * this.launch, 12);
+        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.15 * land + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.4 - 0.12 * this.launch, 12);
         // ---- arms
         let tLx = o.armRest - stride * 0.95 * sty.arms + Math.sin(time * 1.3) * 0.02 * idle;
         let tRx = o.armRest + stride * 0.95 * o.rightSwing * sty.arms - Math.sin(time * 1.3) * 0.02 * idle;

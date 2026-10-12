@@ -30,7 +30,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -397,7 +397,7 @@ async function handleAdmin(req, res, route) {
       if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
       id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`;
     }
-    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls };
+    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}) };
     registerCustomMap(customMaps[id]); await saveCustomMaps();
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${c.name}" saved (${c.walls.length} pieces)` });
     return sendJson(res, 200, { ok: true, map: customMaps[id] });

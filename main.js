@@ -15,7 +15,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.21.0';
+const CLIENT_VERSION = '0.22.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1821,6 +1821,7 @@ window.addEventListener('keydown', (e) => {
   if (!(account && (account.owner || account.dev))) return;
   const open = document.getElementById('devp');
   if (open) { open.remove(); if (e.shiftKey) { devTab = devTab === 'dev' ? 'admin' : 'dev'; openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, watch: (rid) => startSpectate(rid), powers: account.owner ? null : account.powers }); } return; }
+  if (document.pointerLockElement) document.exitPointerLock(); // free the mouse so the panel can be clicked
   if (e.shiftKey) devTab = devTab === 'dev' ? 'admin' : 'dev';
   openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: devTab, tryMap, watch: (rid) => startSpectate(rid), powers: account.owner ? null : account.powers });
 });

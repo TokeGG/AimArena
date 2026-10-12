@@ -82,6 +82,11 @@ export const STYLE_FIELDS = {
   tuck: ['Jump tuck', 0, 2, 0.05, 0.8, 'How high the knees tuck in the air.'],
   float: ['Float', 0, 1, 0.05, 0, 'A floaty, gliding jump.'],
 };
+/** The gun hold of both arms (radians; x negative = forward): right / left arm pitch, roll, elbow. */
+export const HOLD_FIELDS = {
+  rx: ['Right arm forward / back', -2.2, 1, 0.01, -0.95, ''], rz: ['Right arm in / out', -1.2, 1.2, 0.01, 0.2, ''], re: ['Right elbow bend', -2.4, 0.4, 0.01, -1.0, ''],
+  lx: ['Left arm forward / back', -2.2, 1, 0.01, -1.0, ''], lz: ['Left arm in / out', -1.2, 1.2, 0.01, -0.55, ''], le: ['Left elbow bend', -2.4, 0.4, 0.01, -1.1, ''],
+};
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** Only known numbers inside their bounds survive: { bones: {name: {rx..}}, pose: {...}, style: {...} } (degrees as the editor shows them). */
 export function cleanRig(raw) {
@@ -93,7 +98,7 @@ export function cleanRig(raw) {
     for (const [k, f] of Object.entries(BONE_FIELDS)) { const v = Number(o[k]); if (Number.isFinite(v) && v !== f[4]) (bones[b] ??= {})[k] = clampTo(v, f[1], f[2]); }
   }
   if (Object.keys(bones).length) out.bones = bones;
-  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS]]) {
+  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS], ['hold', HOLD_FIELDS]]) {
     const o = raw[name]; if (!o || typeof o !== 'object') continue; const r = {};
     for (const [k, f] of Object.entries(fields)) { const v = Number(o[k]); if (Number.isFinite(v) && Math.abs(v - f[4]) > 1e-9) r[k] = clampTo(v, f[1], f[2]); }
     if (Object.keys(r).length) out[name] = r;

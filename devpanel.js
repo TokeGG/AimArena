@@ -37,6 +37,12 @@ const GROUPS = [
 ];
 const ICON_PICKS = ['⚡', '✨', '❤️', '🛡️', '💨', '🔥', '❄️', '🌀', '🎯', '💥', '🧲', '🪝', '🐑', '👁️', '🗡️', '🏹', '💣', '🧪', '☠️', '💀', '💎', '⭐', '🌑', '🌩️', '🧙', '👹', '🥷', '🪄', '🔮', '🧿'];
 const KINDS = ['cover', 'low', 'shield', 'temple'];
+/** The map editor's palette: what a new piece is (kind, height, and the size a plain click places; dragging draws any size). */
+const PIECES = [
+  ['Wall', 'cover', 3, 4, 0.5], ['Tall wall', 'cover', 5, 6, 0.6], ['Low wall', 'low', 1, 4, 0.5], ['Pillar', 'cover', 4.5, 1, 1], ['Thick pillar', 'cover', 4.5, 2, 2],
+  ['Crate', 'low', 1.3, 1.5, 1.5], ['Big block', 'cover', 3, 4, 4], ['Barrier', 'low', 1.1, 3, 0.6], ['Shield', 'shield', 2.4, 2.5, 0.4], ['Temple block', 'temple', 3.5, 3, 3], ['Long corridor wall', 'cover', 3.5, 10, 0.5],
+];
+let tool = 0;
 const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a' };
 
 export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null, powers = null, watch = () => {} }) {
@@ -189,7 +195,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   };
 
   // ---- maps
-  let rows = [], focus = -1, cv = null;
+  let rows = [], focus = -1, cv = null, spSt = null; // spSt: the spawn points being edited { id, team: [{x,z,yaw}], ffa: [{x,z}] }
   const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h }));
   const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h }));
   const drawMap = () => {
@@ -246,7 +252,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const m = MAPS[mapSel]; if (!m) return;
     if (!rows.length && m.walls.length) rows = toRows(m.walls);
     const SZ = m.size, CV = 520, PAD = 14, SC = (CV - PAD * 2) / (2 * SZ);
-    let snap = 0.5, hist = [JSON.stringify(rows)], hi = 0, sel = -1, drag = null, dirty = false;
+    if (!spSt || spSt.id !== mapSel) spSt = { id: mapSel, team: JSON.parse(JSON.stringify(m.spawns || [])), ffa: JSON.parse(JSON.stringify(m.ffaSpawns || [])) };
+    const spList = () => (m.ffa ? spSt.ffa : spSt.team);
+    let snap = 0.5, hist = [JSON.stringify({ rows, sp: spSt })], hi = 0, sel = -1, drag = null, dirty = false, mode = 'pieces', ssel = -1;
     const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', m.name)); detail.appendChild(head);
     detail.appendChild($el('div', 'dsummary', `${m.tagline || ''} · ${SZ * 2} m wide · ${m.ffa ? 'free-for-all' : 'teams'}. Drag on empty ground to draw a piece, drag a piece to move it, drag its corner to resize.`));
     // header bar (like MMO's editor): undo / redo / snap / export / import
@@ -256,7 +264,12 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const exp = $el('button', '', 'Export file'), imp = $el('button', '', 'Import file…');
     const fileIn = document.createElement('input'); fileIn.type = 'file'; fileIn.accept = '.json,application/json'; fileIn.style.display = 'none';
     const view3 = $el('button', '', '3D view'); view3.title = 'See the map in 3D while you edit (drag to turn, wheel to zoom)';
-    bar.append(undo, redo, snapSel, view3, exp, imp, fileIn); detail.appendChild(bar);
+    const toolSel = document.createElement('select'); toolSel.title = 'What a click or a drag on empty ground adds';
+    PIECES.forEach((p, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `Add: ${p[0]}`; toolSel.appendChild(o); }); toolSel.value = tool; toolSel.onchange = () => { tool = Number(toolSel.value); };
+    const modeSel = document.createElement('select'); modeSel.title = 'What the mouse edits on the map';
+    for (const [v, l] of [['pieces', 'Edit: walls and pieces'], ['spawns', 'Edit: spawn points']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; modeSel.appendChild(o); }
+    modeSel.onchange = () => { mode = modeSel.value; sel = -1; ssel = -1; toolSel.style.display = mode === 'pieces' ? '' : 'none'; refresh(); };
+    bar.append(undo, redo, modeSel, toolSel, snapSel, view3, exp, imp, fileIn); detail.appendChild(bar);
     const wrap = $el('div', 'dmapwrap');
     cv = document.createElement('canvas'); cv.width = CV; cv.height = CV; cv.className = 'dmapcv'; cv.style.width = CV + 'px'; cv.style.height = CV + 'px';
     const side = $el('div', 'dmapside'); wrap.append(cv, side); detail.appendChild(wrap);
@@ -270,17 +283,18 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const sn = (v) => (snap ? Math.round(v / snap) * snap : v);
     const X = (x) => PAD + (x + SZ) * SC, Z = (z) => PAD + (z + SZ) * SC, wx = (px) => (px - PAD) / SC - SZ, wz = (py) => (py - PAD) / SC - SZ;
     const clampR = (r) => { r.w = Math.max(0.5, Math.min(2 * SZ, r.w)); r.d = Math.max(0.5, Math.min(2 * SZ, r.d)); r.cx = Math.max(-SZ - 2, Math.min(SZ + 2, r.cx)); r.cz = Math.max(-SZ - 2, Math.min(SZ + 2, r.cz)); };
-    const commit = (why) => { hist = hist.slice(0, hi + 1); hist.push(JSON.stringify(rows)); if (hist.length > 80) hist.shift(); hi = hist.length - 1; dirty = true; if (why) say(why); refresh(); };
-    const restore = () => { rows = JSON.parse(hist[hi]); if (sel >= rows.length) sel = -1; dirty = true; refresh(); };
+    const commit = (why) => { hist = hist.slice(0, hi + 1); hist.push(JSON.stringify({ rows, sp: spSt })); if (hist.length > 80) hist.shift(); hi = hist.length - 1; dirty = true; if (why) say(why); refresh(); };
+    const restore = () => { const h = JSON.parse(hist[hi]); rows = h.rows; spSt = h.sp; if (sel >= rows.length) sel = -1; if (ssel >= spList().length) ssel = -1; dirty = true; refresh(); };
     undo.onclick = () => { if (hi > 0) { hi--; restore(); } }; redo.onclick = () => { if (hi < hist.length - 1) { hi++; restore(); } };
     snapSel.onchange = () => { snap = Number(snapSel.value); };
     const problems = () => {
       const out = [];
       rows.forEach((r, i) => {
         if (Math.abs(r.cx) + r.w / 2 > SZ + 4 || Math.abs(r.cz) + r.d / 2 > SZ + 4) out.push(`Piece ${i + 1} sticks out of the arena.`);
-        for (const sp of [...(m.spawns || []), ...(m.spawns || []).map((s) => ({ x: -s.x, z: -s.z })), ...(m.ffaSpawns || [])]) if (Math.abs(sp.x - r.cx) < r.w / 2 + 0.6 && Math.abs(sp.z - r.cz) < r.d / 2 + 0.6) { out.push(`Piece ${i + 1} covers a spawn point.`); break; }
+        for (const sp of [...spSt.team, ...spSt.team.map((s) => ({ x: -s.x, z: -s.z })), ...spSt.ffa]) if (Math.abs(sp.x - r.cx) < r.w / 2 + 0.6 && Math.abs(sp.z - r.cz) < r.d / 2 + 0.6) { out.push(`Piece ${i + 1} covers a spawn point.`); break; }
       });
       if (rows.length > 120) out.push('Too many pieces (120 at most).');
+      if (!spList().length) out.push('The map has no spawn points.');
       return out;
     };
     const draw = () => {
@@ -295,8 +309,10 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         if (i === sel) { g.strokeStyle = '#ffd24a'; g.lineWidth = 2; g.strokeRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * SC, r.d * SC); g.fillStyle = '#ffd24a'; g.fillRect(X(r.cx + r.w / 2) - 5, Z(r.cz + r.d / 2) - 5, 10, 10); g.lineWidth = 1; }
       });
       g.globalAlpha = 1;
-      for (const sp of m.spawns || []) { g.fillStyle = '#3b82ff'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 5, 0, 7); g.fill(); g.fillStyle = '#ff5436'; g.beginPath(); g.arc(X(-sp.x), Z(-sp.z), 5, 0, 7); g.fill(); }
-      for (const sp of m.ffaSpawns || []) { g.fillStyle = '#5be08d'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 4, 0, 7); g.fill(); }
+      const arrow = (x, z, yaw, col, r, on) => { g.fillStyle = col; g.beginPath(); g.arc(X(x), Z(z), r, 0, 7); g.fill(); if (on) { g.strokeStyle = '#ffd24a'; g.lineWidth = 2; g.stroke(); g.lineWidth = 1; } if (yaw !== undefined) { g.strokeStyle = col; g.beginPath(); g.moveTo(X(x), Z(z)); g.lineTo(X(x) - Math.sin(yaw) * (r + 9), Z(z) - Math.cos(yaw) * (r + 9)); g.stroke(); } };
+      const big = mode === 'spawns' ? 6.5 : 5;
+      spSt.team.forEach((sp, i) => { if (m.ffa) return; arrow(sp.x, sp.z, sp.yaw || 0, '#3b82ff', big, mode === 'spawns' && i === ssel); arrow(-sp.x, -sp.z, (sp.yaw || 0) + Math.PI, '#ff5436', big - 1.5, false); });
+      spSt.ffa.forEach((sp, i) => { if (m.ffa) arrow(sp.x, sp.z, undefined, '#5be08d', big, mode === 'spawns' && i === ssel); });
       if (drag && drag.kind === 'new') { g.strokeStyle = '#ffd24a'; g.setLineDash([4, 3]); g.strokeRect(X(drag.r.cx - drag.r.w / 2), Z(drag.r.cz - drag.r.d / 2), drag.r.w * SC, drag.r.d * SC); g.setLineDash([]); }
     };
     const hit = (px, py) => {
@@ -308,26 +324,53 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const pos = (e) => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * CV / b.width, (e.clientY - b.top) * CV / b.height]; };
     cv.onpointerdown = (e) => {
       const [px, py] = pos(e); cv.setPointerCapture(e.pointerId);
+      if (mode === 'spawns') {
+        if (!m.custom) { say('Spawn points can be edited on your own maps: press “Copy to my maps” first.'); return; }
+        const list = spList(); let hi2 = -1; list.forEach((sp, i) => { if (Math.hypot(X(sp.x) - px, Z(sp.z) - py) < 11) hi2 = i; });
+        if (hi2 < 0) { const cap = m.ffa ? 24 : 8; if (list.length >= cap) { say(`Up to ${cap} spawn points.`); return; } list.push(m.ffa ? { x: sn(wx(px)), z: sn(wz(py)) } : { x: sn(wx(px)), z: sn(wz(py)), yaw: 0 }); hi2 = list.length - 1; ssel = hi2; drag = { kind: 'spawn', added: true }; refresh(true); return; }
+        ssel = hi2; drag = { kind: 'spawn', ox: wx(px) - list[hi2].x, oz: wz(py) - list[hi2].z }; refresh(true); return;
+      }
       const h = hit(px, py);
       if (h) { sel = h.i; const r = rows[h.i]; drag = { kind: h.handle ? 'size' : 'move', ox: wx(px) - r.cx, oz: wz(py) - r.cz, moved: false }; }
-      else { sel = -1; const x = sn(wx(px)), z = sn(wz(py)); drag = { kind: 'new', x0: x, z0: z, r: { kind: 'cover', cx: x, cz: z, w: 0, d: 0, h: 3 } }; }
+      else { sel = -1; const x = sn(wx(px)), z = sn(wz(py)); drag = { kind: 'new', x0: x, z0: z, r: { kind: PIECES[tool][1], cx: x, cz: z, w: 0, d: 0, h: PIECES[tool][2] } }; }
       refresh(true);
     };
     cv.onpointermove = (e) => {
       if (!drag) return; const [px, py] = pos(e), x = wx(px), z = wz(py);
+      if (drag.kind === 'spawn') { const sp = spList()[ssel]; if (sp && !drag.added) { sp.x = Math.max(-SZ, Math.min(SZ, sn(x - drag.ox))); sp.z = Math.max(-SZ, Math.min(SZ, sn(z - drag.oz))); drag.moved = true; draw(); } return; }
       if (drag.kind === 'move') { const r = rows[sel]; r.cx = sn(x - drag.ox); r.cz = sn(z - drag.oz); clampR(r); drag.moved = true; }
       else if (drag.kind === 'size') { const r = rows[sel]; const x1 = r.cx - r.w / 2, z1 = r.cz - r.d / 2; const nx = Math.max(x1 + 0.5, sn(x)), nz = Math.max(z1 + 0.5, sn(z)); r.w = nx - x1; r.d = nz - z1; r.cx = x1 + r.w / 2; r.cz = z1 + r.d / 2; drag.moved = true; }
-      else { const x1 = sn(x), z1 = sn(z); drag.r = { kind: 'cover', cx: (drag.x0 + x1) / 2, cz: (drag.z0 + z1) / 2, w: Math.abs(x1 - drag.x0), d: Math.abs(z1 - drag.z0), h: 3 }; }
+      else { const x1 = sn(x), z1 = sn(z); drag.r = { kind: PIECES[tool][1], cx: (drag.x0 + x1) / 2, cz: (drag.z0 + z1) / 2, w: Math.abs(x1 - drag.x0), d: Math.abs(z1 - drag.z0), h: PIECES[tool][2] }; }
       draw();
     };
     cv.onpointerup = () => {
       if (!drag) return; const d = drag; drag = null;
-      if (d.kind === 'new') { if (d.r.w >= 0.5 && d.r.d >= 0.5) { rows.push(d.r); sel = rows.length - 1; commit('Piece added.'); } else draw(); }
+      if (d.kind === 'spawn') { if (d.added) commit('Spawn point added.'); else if (d.moved) commit(); else refresh(true); return; }
+      if (d.kind === 'new') {
+        if (d.r.w < 0.5 && d.r.d < 0.5) { const [, k, h, w, dd] = PIECES[tool]; d.r = { kind: k, cx: d.x0, cz: d.z0, w, d: dd, h }; clampR(d.r); } // a plain click drops the palette piece at its own size
+        if (d.r.w >= 0.5 && d.r.d >= 0.5) { rows.push(d.r); sel = rows.length - 1; commit('Piece added.'); } else draw(); }
       else if (d.moved) commit(); else refresh(true);
     };
     const num = (label, key, mn, mx, st) => { const i = document.createElement('input'); i.type = 'number'; i.min = mn; i.max = mx; i.step = st; i.value = rows[sel][key]; i.onchange = () => { const n = Number(i.value); if (Number.isFinite(n)) { rows[sel][key] = n; clampR(rows[sel]); commit(); } }; const row = $el('label', 'dsideRow', label); row.appendChild(i); return row; };
+    const spNum = (label, get, set, mn, mx, st) => { const i = document.createElement('input'); i.type = 'number'; i.min = mn; i.max = mx; i.step = st; i.value = get(); i.onchange = () => { const n = Number(i.value); if (Number.isFinite(n)) { set(Math.max(mn, Math.min(mx, n))); commit(); } }; const row = $el('label', 'dsideRow', label); row.appendChild(i); return row; };
+    const paintSpawns = () => {
+      const list = spList(); const sp = list[ssel];
+      side.appendChild($el('div', 'dsec', sp ? `Spawn point ${ssel + 1}` : 'Spawn points'));
+      side.appendChild($el('div', 'dim', m.ffa ? `Free-for-all: ${list.length} spawn points (green). Click empty ground to add one, drag one to move it.` : `Team map: ${list.length} blue spawn points; the red team gets the same points turned around the centre. Click empty ground to add one, drag one to move it.`));
+      if (!m.custom) side.appendChild($el('div', 'dprob', 'Spawn points can be edited on your own maps: press “Copy to my maps” first.'));
+      if (sp) {
+        side.append(spNum('X', () => sp.x, (v) => { sp.x = v; }, -SZ, SZ, 0.5), spNum('Z', () => sp.z, (v) => { sp.z = v; }, -SZ, SZ, 0.5));
+        if (!m.ffa) side.appendChild(spNum('Facing (°)', () => Math.round(((sp.yaw || 0) * 180) / Math.PI), (v) => { sp.yaw = (v * Math.PI) / 180; }, -360, 360, 15));
+        const row = $el('div', 'dsidebtns'); const del = $el('button', '', 'Delete spawn');
+        del.onclick = () => { if (list.length <= 1) return say('A map needs at least one spawn point.'); list.splice(ssel, 1); ssel = -1; commit('Deleted.'); };
+        const face = $el('button', '', 'Face the centre'); face.hidden = m.ffa; face.onclick = () => { sp.yaw = Math.atan2(sp.x, sp.z); commit(); };
+        row.append(face, del); side.appendChild(row);
+      }
+      const ps = problems(); side.appendChild($el('div', 'dsec', ps.length ? 'Problems' : 'No problems')); for (const p of ps) side.appendChild($el('div', 'dprob', '⚠ ' + p));
+    };
     const paintSide = () => {
       side.innerHTML = '';
+      if (mode === 'spawns') return paintSpawns();
       side.appendChild($el('div', 'dsec', sel >= 0 ? `Piece ${sel + 1}` : 'Nothing selected'));
       if (sel < 0) side.appendChild($el('div', 'dim', 'Click a piece, or drag on empty ground to draw a new one.'));
       else {
@@ -348,12 +391,13 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const save = $el('button', 'dgold', 'Save map'), reset = $el('button', '', m.custom ? 'Delete map' : 'Reset map to original');
     let nameIn = null;
     if (m.custom) { nameIn = $el('input'); nameIn.type = 'text'; nameIn.maxLength = 28; nameIn.value = m.name; nameIn.style.width = '200px'; head.insertBefore(nameIn, head.firstChild.nextSibling); head.firstChild.style.display = 'none'; }
+    const spPayload = () => (m.ffa ? { ffaSpawns: spSt.ffa } : { spawns: spSt.team });
     const copyBtn = $el('button', '', 'Copy to my maps'); copyBtn.title = 'Start a custom map from this one (the built-in map stays as it is)';
-    copyBtn.onclick = async () => { say('Copying…'); const r = await api('/api/admin/custommap', { from: m.custom ? m.from : mapSel, name: `${m.name} copy`.slice(0, 28), walls: toWalls() }); if (!r.ok) return say(r.error || 'Could not copy.'); registerCustomMap(r.map); mapSel = r.map.id; rows = toRows(MAPS[mapSel].walls); say('Copied to My maps.'); paint(); };
+    copyBtn.onclick = async () => { say('Copying…'); const r = await api('/api/admin/custommap', { from: m.custom ? m.from : mapSel, name: `${m.name} copy`.slice(0, 28), walls: toWalls(), ...spPayload() }); if (!r.ok) return say(r.error || 'Could not copy.'); registerCustomMap(r.map); mapSel = r.map.id; rows = toRows(MAPS[mapSel].walls); spSt = null; say('Copied to My maps.'); paint(); };
     save.onclick = async () => {
       if (problems().some((p) => p.includes('Too many'))) return say('Fix the problems first.');
       say('Saving…');
-      if (m.custom) { const rc = await api('/api/admin/custommap', { id: mapSel, from: m.from, name: nameIn ? nameIn.value : m.name, walls: toWalls() }); if (!rc.ok) return say(rc.error || 'Could not save.'); registerCustomMap(rc.map); rows = toRows(MAPS[mapSel].walls); say('Saved. Everyone can play it.'); return paint(); }
+      if (m.custom) { const rc = await api('/api/admin/custommap', { id: mapSel, from: m.from, name: nameIn ? nameIn.value : m.name, walls: toWalls(), ...spPayload() }); if (!rc.ok) return say(rc.error || 'Could not save.'); registerCustomMap(rc.map); rows = toRows(MAPS[mapSel].walls); spSt = null; say('Saved. Everyone can play it.'); return paint(); }
       const r = await api('/api/admin/maps', { id: mapSel, walls: toWalls() });
       if (!r.ok) return say(r.error || 'Could not save.');
       MAPS[mapSel].walls.length = 0; MAPS[mapSel].walls.push(...r.walls); live.maps = { ...(live.maps || {}), [mapSel]: r.walls };

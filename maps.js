@@ -416,6 +416,8 @@ export function registerCustomMap(def) {
   if (!base || base.custom || base.range) return false;
   const copy = (o) => JSON.parse(JSON.stringify(o));
   const map = { ...copy({ ...base, theme: undefined, walls: undefined }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from: def.from, walls: copy(def.walls) };
+  if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
+  if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
   delete map.range;
   const known = !!MAPS[def.id];
   MAPS[def.id] = map;

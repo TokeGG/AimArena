@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
-import { setFx, fxNum, cleanRig } from './rigfx.js';
+import { setFx, fxNum, cleanRig, HOLD_FIELDS } from './rigfx.js';
 import { bumpAssetVer } from './assets.js';
 import { parseGlb, decode } from './kit.js';
 
@@ -119,7 +119,8 @@ export function buildKnight(teamColor, cfg = knightCfg) {
   group.add(pivot);
   const ro = rigOptions(cfg);
   const anim = new RigAnimator(bones, ro.pose, ro.adjust);
-  anim.hold = RIFLE_HOLD;
+  const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
+  anim.hold = { ...RIFLE_HOLD, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   return group;
 }
@@ -146,12 +147,13 @@ export function poseKnight(model, time, o = {}) {
   // height above the ground: the floor under the feet is where the vertical speed has been about zero
   if (Math.abs(s.vy || 0) < 0.4) s.baseY = damp(s.baseY, o.y ?? 0, 18, dt);
   s.air = Math.max(0, (o.y ?? 0) - s.baseY);
-  const move = Math.min(1, spd / 7);
-  s.phase += spd * dt * 3.4; // radians of walk cycle per metre
+  s.mv = damp(s.mv || 0, spd > 0.6 && s.air < 0.08 ? Math.min(1, spd / (o.crouch ? 5.25 : 7)) : 0, 12, dt); // legs stop cycling in the air, like MMO
+  const move = s.mv;
+  s.phase += spd * dt * 1.5 * (o.crouch ? 1.15 : 1); // MMO's walk cycle: 1.5 radians per metre (a crouch walk takes quicker small steps)
   // crouching: the knees bend and the body sinks (RigStyle.crouch is the standing-crouch bend in radians), eased in and out
   s.cr = damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt);
   u.anim.crK = s.cr;
-  u.anim.style.crouch = (u.crouch0 || 0) + 0.42 * s.cr * fxNum('crouch', 'depth');
+  u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead });
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));

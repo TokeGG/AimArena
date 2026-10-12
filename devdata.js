@@ -79,5 +79,19 @@ export function cleanCustomMap(raw, MAPS) {
     const kind = ['cover', 'low', 'shield', 'temple'].includes(w.kind) ? w.kind : h < 2 ? 'low' : 'cover';
     walls.push({ minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2), kind });
   }
-  return { from: raw.from, name: cleanName(raw.name, 'Custom map').slice(0, 28), walls };
+  const out = { from: raw.from, name: cleanName(raw.name, 'Custom map').slice(0, 28), walls };
+  const pts = (list, yaw, cap) => {
+    if (!Array.isArray(list)) return undefined;
+    const r = [];
+    for (const p of list.slice(0, cap)) {
+      const x = Number(p && p.x), z = Number(p && p.z);
+      if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > base.size || Math.abs(z) > base.size) continue;
+      const o = { x: +x.toFixed(2), z: +z.toFixed(2) };
+      if (yaw) { const y = Number(p.yaw); o.yaw = Number.isFinite(y) ? +(((y % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).toFixed(3) : 0; }
+      r.push(o);
+    }
+    return r.length ? r : undefined;
+  };
+  if (base.ffa) { const f = pts(raw.ffaSpawns, false, 24); if (f) out.ffaSpawns = f; } else { const t = pts(raw.spawns, true, 8); if (t) out.spawns = t; }
+  return out;
 }

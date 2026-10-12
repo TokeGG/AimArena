@@ -30,6 +30,7 @@ assert.deepEqual(cleanAnim({ stride: 5, nope: 1, speed: 'a' }), { stride: 1.4 })
 const rig = cleanAnim({ bones: { head: { rx: 500, ry: 0, bogus: 1 }, nobone: { rx: 5 } }, pose: { stride: 9, elbow: 6.9 }, style: { float: 0.5 } });
 assert.deepEqual(rig, { bones: { head: { rx: 90 } }, pose: { stride: 1.2 }, style: { float: 0.5 } });
 
+assert.deepEqual(cleanAnim({ hold: { rx: -9, re: -1.0, bogus: 2 } }), { hold: { rx: -2.2 } });
 // custom maps: validated against the template, registered into the pick lists, hidden when deleted
 assert.ok(cleanCustomMap({ from: 'range', walls: [] }, MAPS).error, 'range cannot be a template');
 assert.ok(cleanCustomMap({ from: 'olympus', walls: [{ minX: 5, maxX: 1, minZ: 0, maxZ: 1, h: 3 }] }, MAPS).error);
@@ -47,3 +48,9 @@ assert.equal(DEFAULT_MODEL, 'warrior'); assert.ok(MODELS.warrior); assert.equal(
 assert.equal(sanitizeLook({ model: 'warrior' }).model, 'warrior');
 assert.equal(sanitizeLook({ model: 'striker' }).model, 'striker', 'old looks still work');
 console.log('devdata: ok');
+
+// custom map spawn points: kept inside the arena, capped, yaw wrapped
+{
+  const c = cleanCustomMap({ from: TEAM_MAP_IDS[0], walls: [], spawns: [{ x: 1, z: 2, yaw: -1 }, { x: 999, z: 0 }, { x: 'a', z: 1 }] }, MAPS);
+  assert.equal(c.spawns.length, 1); assert.ok(c.spawns[0].yaw >= 0 && c.spawns[0].yaw < 2 * Math.PI);
+}

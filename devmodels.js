@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildWarrior, poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { buildRifle } from '/weapon.js';
+import { makeBoxEditor } from '/boxeditor.js';
 import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS } from '/rigfx.js';
 import { buildKnight, loadKnight, poseKnight, applyKnightAnim, knightReady } from '/knight.js';
 import { FX_INFO } from '/rigfx.js';
@@ -14,6 +15,13 @@ const el = (tag, cls = '', text = '') => { const e = document.createElement(tag)
 export const SOUND_LABELS = { shot: ['Gun shot', 'every time you fire'], hit: ['Hit', 'you hit a body'], headshot: ['Headshot', 'you hit a head'], kill: ['Kill', 'you take someone down'], death: ['Overkill hit', 'the heavy hit sound'], dash: ['Dash', 'a dash goes off'], heal: ['Heal', 'a heal goes off'], shield: ['Shield', 'a shield goes up'] };
 export const ANIM_LABELS = { stride: ['Leg swing', 'how far the legs swing'], armSwing: ['Arm swing', 'arm swing when the gun is down'], bob: ['Body bob', 'up and down while running'], gunRaise: ['Gun arm raise', 'how high the gun arm is held'], offHand: ['Off-hand raise', 'the other hand on the handguard'], lean: ['Forward lean', 'lean into a run'], crouch: ['Crouch height', 'how low a crouch goes (1 = standing)'], speed: ['Step speed', 'how fast the legs move'] };
 export const ANIM_RANGE = { stride: [0, 1.4, 0.05], armSwing: [0, 1, 0.05], bob: [0, 0.12, 0.005], gunRaise: [0.4, 1.6, 0.02], offHand: [0.4, 1.6, 0.02], lean: [-0.2, 0.4, 0.01], crouch: [0.5, 1, 0.01], speed: [0.4, 2.5, 0.05] };
+
+/** Puts the rifle in the knight's hand the way the game does. */
+function giveRifle(kn) {
+  const rifle = buildRifle(0, '#35e0ff', {}); rifle.scale.setScalar(0.82 / kn.userData.scale);
+  rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.62, 0.05);
+  kn.userData.rig.armR.add(rifle);
+}
 
 /** A small 3D stage with orbit controls (drag to turn, wheel to zoom). */
 export class Stage {
@@ -118,7 +126,7 @@ export function modelsPage({ nav, detail, ctx }) {
   split.append(left, right); detail.appendChild(split);
   ctx.stages.push(stage);
 
-  let shown = false;
+  let shown = false, knightNow = null, boxes = null;
   const showCurrent = async () => {
     const keep = shown; shown = true;
     if (slot === 'body' && !a) applyKnightAnim(draft.anim);
@@ -126,11 +134,12 @@ export function modelsPage({ nav, detail, ctx }) {
     if (a) { const src = await preloadModel(a.id); const m = src ? previewModel(a, slot) : null; if (m) g.add(m); else say('That file could not be read as a model.'); }
     else if (slot === 'body') {
       const kn = buildKnight(0x25437d);
-      if (kn) { kn.userData.anim.hold = null; stage.tick = (t) => poseKnight(kn, t, { x: 0, y: 0, z: 0, yaw: 0, speed: 0 }); const turn = new THREE.Group(); turn.rotation.y = Math.PI; turn.add(kn); g.add(turn); } // the soldier faces -Z in the game: turn it to face the preview camera
+      if (kn) { giveRifle(kn); stage.tick = (t) => { poseKnight(kn, t, { x: 0, y: 0, z: 0, yaw: 0, speed: 0 }); if (boxes) boxes.update(); }; const turn = new THREE.Group(); turn.rotation.y = Math.PI; turn.add(kn); g.add(turn); knightNow = kn; } // the soldier faces -Z in the game: turn it to face the preview camera
       else { loadKnight().then((ok) => { if (ok && !stage.dead) showCurrent(); }); const w = buildWarrior(0x25437d, { outlines: true }); poseWarrior(w, 0, 0, { ...DEFAULT_ANIM }, { holdingGun: false }); g.add(w); }
     }
     else { const r = buildRifle(0, '#35e0ff', {}); r.scale.setScalar(1); r.position.y = 0.9; g.add(r); }
     stage.show(g, slot === 'body' ? [0, 0.9, 0] : [0, 0.9, 0], slot === 'body' ? [2.4, 1.6, 3.4] : [1.4, 1.3, 1.8], keep);
+    if (boxes && knightNow) boxes.attach(knightNow);
   };
   showCurrent();
   dropZone(detail, async (f, kind) => {
@@ -148,7 +157,14 @@ export function modelsPage({ nav, detail, ctx }) {
   inp.onchange = async () => { const r = await upload(api, 'model', inp.files[0], say); inp.value = ''; if (!r) return; ctx.setItems(r.items); draft.active[slot] = { id: r.item.id, scale: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }; paint(); };
   right.appendChild(up);
   right.appendChild(el('div', 'dim', `Binary glTF only, up to ${ctx.limits.modelBytes / 1024} KB. Models without a rig stand still; the body loses the knight's walk.`));
-  if (slot === 'body' && !a) bodyParts(right, ctx, () => { refreshCount(); showCurrent(); });
+  if (slot === 'body' && !a) {
+    let later = 0, sliders = null;
+    boxes = makeBoxEditor({ stage, anim: draft.anim, el, onEdit: (final) => { refreshCount(); clearTimeout(later); later = setTimeout(() => { showCurrent(); if (final && sliders) sliders(); }, final ? 0 : 50); } });
+    left.appendChild(boxes.panel);
+    const det = el('details'); det.appendChild(el('summary', '', 'Exact numbers'));
+    sliders = bodyParts(det, ctx, () => { refreshCount(); showCurrent(); }); right.appendChild(det);
+    if (knightNow) boxes.attach(knightNow);
+  }
   if (a) {
     const change = () => { refreshCount(); showCurrent(); };
     right.appendChild(el('div', 'dsec', 'Placement'));
@@ -188,6 +204,7 @@ function bodyParts(right, ctx, changed) {
     const all = el('button', 'dsmall', '↺ Reset every body part'); all.onclick = () => { delete anim.bones; delete anim.pose; delete anim.style; paintBone(); later(); }; box.appendChild(all);
   };
   sel.onchange = paintBone; paintBone();
+  return paintBone;
 }
 
 // =============================================================== animations page
