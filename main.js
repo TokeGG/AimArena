@@ -6,7 +6,7 @@ import {
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
-import { poseKnight, applyKnightAnim, loadKnight } from '/knight.js';
+import { poseKnight, applyKnightAnim, loadKnight, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
 import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
@@ -15,7 +15,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.22.0';
+const CLIENT_VERSION = '0.23.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2547,7 +2547,7 @@ $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
 loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
-loadAssets(); loadKnight(); autoWindows();
+loadAssets(); for (const id of RIGGED_LOOKS) loadKnight(id); autoWindows();
 $('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, watch: (rid) => startSpectate(rid), powers: account && !account.owner ? account.powers : null });
 setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && (account.owner || account.dev))); }, 2000);
 

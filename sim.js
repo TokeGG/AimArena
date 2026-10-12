@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.22.0'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.23.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -64,9 +64,9 @@ export const DEFAULT_LOADOUT = ['dash', 'heal', 'shield'];
 export const MODELS = {
   warrior: { name: 'Warrior', hp: 150, speed: 7, healMult: 1, blurb: 'Plate, mail and a horned great helm' },
   striker: { name: 'Striker', hp: 150, speed: 7, healMult: 1, blurb: 'Plated combat armour' },
-  vanguard: { name: 'Vanguard', hp: 150, speed: 7, healMult: 1, blurb: 'Heavy bulwark frame' },
-  phantom: { name: 'Phantom', hp: 150, speed: 7, healMult: 1, blurb: 'Sleek stealth suit' },
-  warden: { name: 'Warden', hp: 150, speed: 7, healMult: 1, blurb: 'Long-coat sentinel' },
+  vanguard: { name: 'Vanguard', hp: 150, speed: 7, healMult: 1, blurb: 'Hulking axe-bearer, built like a wall' },
+  phantom: { name: 'Phantom', hp: 150, speed: 7, healMult: 1, blurb: 'Hooded shadow assassin' },
+  warden: { name: 'Warden', hp: 150, speed: 7, healMult: 1, blurb: 'Horned abyssal sentinel' },
 };
 export const DEFAULT_MODEL = 'warrior';
 

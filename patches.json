@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.23.0",
+  "date": "2026-10-12",
+  "at": "2026-10-12T07:00:00Z",
+  "title": "New bodies",
+  "changes": [
+   "Vanguard, Phantom and Warden now have fully animated 3D bodies (walk, run, crouch and jump) like the Warrior.",
+   "The HUD editor is tidier: click a part of the HUD to get its size, hide and reset options right beside it."
+  ]
+ },
+ {
   "version": "0.22.0",
   "date": "2026-10-12",
   "at": "2026-10-12T06:00:00Z",

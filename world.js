@@ -6,7 +6,7 @@ import { makeSurfaceSet, TILE } from './textures.js';
 import { dressMaterial } from './kit.js';
 import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './character.js';
 import { buildWarrior } from './warrior.js';
-import { buildKnight, loadKnight } from './knight.js';
+import { buildKnight, loadKnight, RIGGED_LOOKS } from './knight.js';
 export { lookKey, setCharacterDetail };
 
 export const TEAM_COLOR = [0x3b82ff, 0xff5436];
@@ -562,11 +562,11 @@ export function buildShowroom(parent) {
 // ------------------------------------------------------------------ player models
 // Characters are built in character.js (detailed, customizable, same hitbox for everyone).
 export function buildModel(look, teamColor) {
-  if (look.model === 'warrior') {
-    const k = buildKnight(teamColor); // MMO's rigged warrior, once its file has loaded
+  if (RIGGED_LOOKS.includes(look.model)) {
+    const k = buildKnight(teamColor, undefined, look.model); // MMO's rigged bodies, once their files have loaded
     if (k) return k;
-    loadKnight();
-    return buildWarrior(teamColor, { outlines: characterDetail() > 0.7 });
+    loadKnight(look.model);
+    if (look.model === 'warrior') return buildWarrior(teamColor, { outlines: characterDetail() > 0.7 });
   }
   return buildCharacter(look, teamColor);
 }

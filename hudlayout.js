@@ -22,12 +22,17 @@ body.hl-edit .hl-item.hl-sel { outline:2px solid #ffd24a; box-shadow:0 0 14px rg
 body.hl-edit .hl-item::before { content:attr(data-label); position:absolute; top:-18px; left:0; font:700 10px system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:#ffd24a; text-shadow:0 1px 3px #000; white-space:nowrap; }
 body.hl-edit #rangestats { display:flex !important; }
 body.hl-edit .hl-hide { display:block !important; opacity:.3; }
-#hl-bar { position:fixed; z-index:90; left:50%; bottom:16px; transform:translateX(-50%); max-width:96vw; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; padding:10px 14px; border:2px solid #6b5a35; border-radius:12px; background:linear-gradient(180deg,rgba(34,30,26,.96),rgba(16,14,12,.96)); box-shadow:0 10px 40px rgba(0,0,0,.7); color:#e9dcc0; font:13px system-ui,sans-serif; }
-#hl-bar button { padding:6px 10px; border-radius:8px; border:1px solid #6b5a35; background:#1d1b20; color:#e9dcc0; cursor:pointer; font:inherit; }
-#hl-bar button:hover { border-color:#e2b84a; }
+#hl-bar, #hl-pop { position:fixed; z-index:90; padding:10px 12px; border:2px solid #6b5a35; border-radius:12px; background:linear-gradient(180deg,rgba(34,30,26,.96),rgba(16,14,12,.96)); box-shadow:0 10px 40px rgba(0,0,0,.7); color:#e9dcc0; font:13px system-ui,sans-serif; display:flex; flex-direction:column; gap:8px; }
+#hl-bar { right:12px; top:12px; width:210px; max-height:calc(100vh - 24px); overflow:auto; }
+#hl-pop { width:240px; } #hl-pop.hl-off { display:none; }
+#hl-bar b, #hl-pop b { color:#e9c872; font-size:14px; } #hl-bar small { color:#a99d82; }
+#hl-bar .hl-row, #hl-pop .hl-row { display:flex; gap:6px; flex-wrap:wrap; } .hl-head { display:flex; justify-content:space-between; align-items:center; }
+#hl-bar .hl-list { display:flex; flex-direction:column; gap:4px; margin-top:6px; } #hl-bar summary { cursor:pointer; color:#cfc6b2; }
+#hl-bar button, #hl-pop button { padding:6px 10px; border-radius:8px; border:1px solid #6b5a35; background:#1d1b20; color:#e9dcc0; cursor:pointer; font:inherit; }
+#hl-bar button:hover, #hl-pop button:hover { border-color:#e2b84a; }
 #hl-bar button.on { color:#2b1d03; background:linear-gradient(180deg,#f6d374,#d3a232); border-color:#fff0b8; }
 #hl-bar .hl-go { font-weight:800; color:#2b1d03; background:linear-gradient(180deg,#f6d374,#d3a232); border-color:#fff0b8; }
-#hl-bar label { display:flex; align-items:center; gap:6px; }
+#hl-pop label { display:flex; align-items:center; gap:6px; justify-content:space-between; } #hl-pop input[type=range] { flex:1; }
 `;
 document.head.appendChild(css);
 
@@ -56,31 +61,60 @@ export function editHudLayout(done) {
   document.body.classList.add('hl-edit');
   for (const [id, label] of HUD_ITEMS) { const el = document.getElementById(id); if (el) el.dataset.label = label; }
   applyHudLayout();
-  let sel = 'bl';
-  const bar = document.createElement('div');
+  let sel = null; // nothing is selected until an element is clicked: its popup then opens beside it
+  const bar = document.createElement('div'); // the small panel in the corner: Reset all, Done, and a list of every part
   bar.id = 'hl-bar';
-  document.body.appendChild(bar);
+  const pop = document.createElement('div'); // the popup of the selected part
+  pop.id = 'hl-pop';
+  document.body.append(bar, pop);
+  const mkBtn = (parent, text, cls, fn) => { const b = document.createElement('button'); b.textContent = text; if (cls) b.className = cls; b.onclick = fn; parent.appendChild(b); return b; };
   const paintBar = () => {
     bar.innerHTML = '';
-    const mk = (text, cls, fn) => { const b = document.createElement('button'); b.textContent = text; if (cls) b.className = cls; b.onclick = fn; bar.appendChild(b); return b; };
-    for (const [id, label] of HUD_ITEMS) mk(label, id === sel ? 'on' : '', () => { sel = id; mark(); paintBar(); });
-    const o = get(sel);
-    const sw = document.createElement('label');
-    sw.append('Size ');
+    const t = document.createElement('b'); t.textContent = 'HUD editor'; bar.appendChild(t);
+    const hint = document.createElement('small'); hint.textContent = 'Drag a part to move it. Click one for its options.'; bar.appendChild(hint);
+    const row = document.createElement('div'); row.className = 'hl-row'; bar.appendChild(row);
+    mkBtn(row, 'Reset all', '', () => { layout = {}; save(); applyHudLayout(); paintBar(); paintPop(); });
+    mkBtn(row, 'Done', 'hl-go', close);
+    const more = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = 'All parts'; more.appendChild(sm);
+    const list = document.createElement('div'); list.className = 'hl-list'; more.appendChild(list);
+    for (const [id, label] of HUD_ITEMS) mkBtn(list, label + (get(id).hide ? ' (hidden)' : ''), id === sel ? 'on' : '', () => { sel = id; mark(); paintPop(); paintBar(); });
+    bar.appendChild(more);
+  };
+  const paintPop = () => {
+    pop.innerHTML = '';
+    pop.classList.toggle('hl-off', !sel);
+    if (!sel) return;
+    const o = get(sel), label = (HUD_ITEMS.find(([id]) => id === sel) || [sel, sel])[1];
+    const head = document.createElement('div'); head.className = 'hl-head';
+    const t = document.createElement('b'); t.textContent = label; const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Close this popup'; x.onclick = () => { sel = null; mark(); paintPop(); paintBar(); };
+    head.append(t, x); pop.appendChild(head);
+    const sw = document.createElement('label'); sw.append('Size ');
     const r = document.createElement('input'); r.type = 'range'; r.min = '0.5'; r.max = '2'; r.step = '0.05'; r.value = String(o.s);
-    r.oninput = () => { layout[sel] = { ...get(sel), s: Number(r.value) }; save(); applyHudLayout(); };
-    sw.appendChild(r); bar.appendChild(sw);
-    mk(o.hide ? 'Show this' : 'Hide this', '', () => { layout[sel] = { ...get(sel), hide: !get(sel).hide }; save(); applyHudLayout(); paintBar(); });
-    mk('Reset all', '', () => { layout = {}; save(); applyHudLayout(); paintBar(); });
-    mk('Done', 'hl-go', close);
+    r.oninput = () => { layout[sel] = { ...get(sel), s: Number(r.value) }; save(); applyHudLayout(); place(); };
+    sw.appendChild(r); pop.appendChild(sw);
+    const row = document.createElement('div'); row.className = 'hl-row'; pop.appendChild(row);
+    mkBtn(row, o.hide ? 'Show this' : 'Hide this', '', () => { layout[sel] = { ...get(sel), hide: !get(sel).hide }; save(); applyHudLayout(); paintPop(); paintBar(); });
+    mkBtn(row, 'Reset this', '', () => { delete layout[sel]; save(); applyHudLayout(); paintPop(); });
+    place();
+  };
+  /** The popup sits beside the picked part (below it, or above when there is no room), kept inside the screen. */
+  const place = () => {
+    if (!sel) return;
+    const el = document.getElementById(sel); if (!el) return;
+    const r = el.getBoundingClientRect(), w = pop.offsetWidth || 240, h = pop.offsetHeight || 120;
+    let x = r.left + r.width / 2 - w / 2, y = r.bottom + 12;
+    if (y + h > innerHeight - 8) y = r.top - h - 12;
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + 'px';
   };
   const mark = () => { for (const [id] of HUD_ITEMS) document.getElementById(id)?.classList.toggle('hl-sel', id === sel); };
   // dragging
   let drag = null;
   const down = (e) => {
+    if (e.target.closest && e.target.closest('#hl-bar, #hl-pop')) return;
     const el = e.target.closest ? e.target.closest('.hl-item') : null;
-    if (!el || !document.body.classList.contains('hl-edit')) return;
-    sel = el.id; mark(); paintBar();
+    if (!document.body.classList.contains('hl-edit')) return;
+    if (!el) { if (sel) { sel = null; mark(); paintPop(); paintBar(); } return; } // a click on empty ground closes the popup
+    if (sel !== el.id) { sel = el.id; mark(); paintPop(); paintBar(); }
     const o = get(sel);
     drag = { id: sel, x: e.clientX, y: e.clientY, dx: o.dx, dy: o.dy };
     e.preventDefault();
@@ -88,7 +122,7 @@ export function editHudLayout(done) {
   const move = (e) => {
     if (!drag) return;
     layout[drag.id] = { ...get(drag.id), dx: Math.round(drag.dx + e.clientX - drag.x), dy: Math.round(drag.dy + e.clientY - drag.y) };
-    applyHudLayout();
+    applyHudLayout(); place();
   };
   const up = () => { if (drag) { drag = null; save(); } };
   const key = (e) => { if (e.code === 'Escape') close(); };
@@ -96,12 +130,12 @@ export function editHudLayout(done) {
   function close() {
     removeEventListener('pointerdown', down, true); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('keydown', key);
     document.body.classList.remove('hl-edit');
-    bar.remove();
+    bar.remove(); pop.remove();
     if (hudWasHidden) hud.classList.add('hidden');
     menu.style.display = '';
     editing = false;
     applyHudLayout();
     if (done) done();
   }
-  mark(); paintBar();
+  mark(); paintBar(); paintPop();
 }

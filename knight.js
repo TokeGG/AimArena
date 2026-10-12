@@ -17,16 +17,27 @@ export const KNIGHT_POSE = { armRest: -0.1, elbow: 0.12, stride: 0.55, style: KN
 export const RIFLE_HOLD = { r: { x: -1.45, z: 0.12, e: -0.55 }, l: { x: -1.38, z: -0.5, e: -0.75 }, walk: 0.3, arc: 0.3, elbowArc: 0 };
 export const KNIGHT_HEIGHT = 1.85; // Aim's hitbox is 1.8 high
 
-let asset = null, failed = false, loading = null;
-
-export const knightReady = () => !!asset;
-export const knightFailed = () => failed;
+const assets = {}, failedKeys = {}, loadings = {};
+/** The rigged player models (MMO's files): key → file and how that body moves (MMO's own tuning for each). The other looks keep the procedural body. */
+const ASSASSIN_STYLE = { bounce: 1.1, sway: 1.25, lean: 1.5, crouch: 0.16, arms: 0.7, guard: 0.3, landing: 1.1, tuck: 1.3, cast: 'conceal', strike: 'stab' };
+const SENTINEL_STYLE = { bounce: 0.45, sway: 1.3, lean: 0.5, arms: 0.55, float: 1, landing: 0.7, tuck: 0.65, cast: 'raise', strike: 'smite' };
+const BODIES = {
+  warrior: { file: 'warrior' },
+  phantom: { file: 'rogue', pose: { armRest: -0.1, elbow: 0.15, stride: 0.6, armIn: 0.3, style: ASSASSIN_STYLE } },
+  warden: { file: 'priest', pose: { armRest: -0.1, elbow: 0.15, stride: 0.38, armIn: 0.3, rightSwing: 0.3, style: SENTINEL_STYLE } },
+  vanguard: { file: 'warrior-brute', dropMeshes: /axe/i, pose: { armRest: -0.1, elbow: 0.2, stride: 0.5, rightSwing: 0.3, armIn: 0.6, legIn: 0.08 } },
+};
+/** The look ids that have a rigged body. */
+export const RIGGED_LOOKS = Object.keys(BODIES);
+export const knightReady = (key = 'warrior') => !!assets[key];
+export const knightFailed = (key = 'warrior') => !!failedKeys[key];
 
 /** Fetch and parse the model once; bumps the asset version so characters and the showroom rebuild with it. */
-export function loadKnight() {
-  if (asset || failed) return Promise.resolve(!!asset);
-  if (!loading) {
-    loading = fetchModel('/models/warrior.glb')
+export function loadKnight(key = 'warrior') {
+  if (!BODIES[key]) return Promise.resolve(false);
+  if (assets[key] || failedKeys[key]) return Promise.resolve(!!assets[key]);
+  if (!loadings[key]) {
+    loadings[key] = fetchModel(`/models/${BODIES[key].file}.glb`)
       .then(async (buf) => {
         const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
         // decode the skin ourselves (an image element only needs blob: images): the loader's own decoder fetches a blob: url and a strict page policy can refuse that, which leaves the model plain white
@@ -62,13 +73,13 @@ export function loadKnight() {
           o.frustumCulled = false; o.castShadow = true;
           for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = THREE.DoubleSide;
         });
-        asset = { scene: gltf.scene, meta };
+        assets[key] = { scene: gltf.scene, meta };
         bumpAssetVer();
         return true;
       })
-      .catch(() => { failed = true; return false; });
+      .catch(() => { failedKeys[key] = true; return false; });
   }
-  return loading;
+  return loadings[key];
 }
 
 let knightCfg = {}; // the dev's body-part edits ({ bones, pose, style }, see rigfx.js cleanRig)
@@ -76,17 +87,19 @@ let knightCfg = {}; // the dev's body-part edits ({ bones, pose, style }, see ri
 export function applyKnightAnim(anim) { setFx(anim && anim.fx); knightCfg = cleanRig(anim); }
 const RAD = Math.PI / 180;
 /** The animator's options and per-bone adjustments from a body-parts config (degrees in, radians out). */
-export function rigOptions(cfg = knightCfg) {
-  const pose = { ...KNIGHT_POSE }; const radian = ['armRest', 'elbow', 'armIn', 'legIn'];
+export function rigOptions(cfg = knightCfg, key = 'warrior') {
+  const pose = { ...(BODIES[key]?.pose || KNIGHT_POSE) }; const radian = ['armRest', 'elbow', 'armIn', 'legIn'];
   for (const [k, v] of Object.entries(cfg.pose || {})) pose[k] = radian.includes(k) ? v * RAD : v;
-  pose.style = { ...KNIGHT_STYLE, ...(cfg.style || {}) };
+  pose.style = { ...(pose.style || KNIGHT_STYLE), ...(cfg.style || {}) };
   const adjust = cfg.bones && Object.keys(cfg.bones).length ? Object.fromEntries(Object.entries(cfg.bones).map(([b, o]) => [b, { rx: (o.rx || 0) * RAD, ry: (o.ry || 0) * RAD, rz: (o.rz || 0) * RAD, size: o.size ?? 1, px: o.px || 0, py: o.py || 0, pz: o.pz || 0, tw: (o.tw || 0) * RAD }])) : null;
   return { pose, adjust };
 }
 
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
-export function buildKnight(teamColor, cfg = knightCfg) {
+export function buildKnight(teamColor, cfg = knightCfg, key = 'warrior') {
+  const asset = assets[key];
   if (!asset) return null;
+  if (key !== 'warrior') cfg = {}; // the dev's body-part edits are for the Warrior
   const src = cloneSkinned(asset.scene);
   const root = new THREE.Group();
   const bones = {}, attach = {}, meshes = [];
@@ -95,7 +108,9 @@ export function buildKnight(teamColor, cfg = knightCfg) {
     else if (o.name.startsWith('attach_')) attach[o.name] = o;
     if (o.isSkinnedMesh) meshes.push(o);
   });
+  const drop = BODIES[key]?.dropMeshes;
   for (const m of meshes) m.removeFromParent();
+  if (drop) meshes.splice(0, meshes.length, ...meshes.filter((m) => !drop.test(m.name)));
   root.add(src.children.find((c) => c.isBone) ?? bones.root);
   root.updateMatrixWorld(true);
   // a hand group that sits at the grip at rest (axes aligned with the character) and then rides the hand bone
@@ -117,7 +132,7 @@ export function buildKnight(teamColor, cfg = knightCfg) {
   pivot.add(root);
   const group = new THREE.Group();
   group.add(pivot);
-  const ro = rigOptions(cfg);
+  const ro = rigOptions(cfg, key);
   const anim = new RigAnimator(bones, ro.pose, ro.adjust);
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
   anim.hold = { ...RIFLE_HOLD, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
