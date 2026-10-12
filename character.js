@@ -1,4 +1,4 @@
-// Detailed, non-blocky sci-fi armoured soldier, built procedurally from core three.js primitives.
+// Procedural soldier stand-in and the cosmetic gear (headwear, shoulder rigs, packs, uniform finishes), built procedurally from core three.js primitives.
 // Every part is transformed and merged per material, so one character is <= 7 meshes.
 //
 // Conventions: origin at the feet, faces -Z, gun hand on +X. Everything stays inside a
@@ -14,6 +14,8 @@ const sg = (n, min = 4) => Math.max(min, Math.round(n * DETAIL));
 const HELMS = 8, SHOULDERS = 6, BACKS = 7, MATS = 8;
 const HEXRE = /^#[0-9a-f]{6}$/i;
 const MODEL_NAMES = ['warrior', 'striker', 'vanguard', 'phantom', 'warden'];
+// the soldiers' own bodies are rigged files; until one has loaded (or when it fails) the plain striker body stands in
+const FALLBACK_BODY = { urban: 'striker', tactical: 'striker', raider: 'striker', shadow: 'striker' };
 
 // ---------------------------------------------------------------- body style table
 // Heights (ankle/knee/hip/waist/chest/neck/head) are shared by every style, so hitboxes match.
@@ -32,7 +34,7 @@ const hexOr = (v, d) => (typeof v === 'string' && HEXRE.test(v) ? v.toLowerCase(
 function normLook(look) {
   const r = look && typeof look === 'object' ? look : {};
   return {
-    model: MODEL_NAMES.includes(r.model) ? r.model : 'striker',
+    model: FALLBACK_BODY[r.model] || (MODEL_NAMES.includes(r.model) ? r.model : 'striker'),
     helm: clampIdx(r.helm, HELMS),
     shoulder: clampIdx(r.shoulder, SHOULDERS),
     back: clampIdx(r.back, BACKS),
@@ -76,221 +78,116 @@ function hashStr(s) {
   return h;
 }
 
-// ---------------------------------------------------------------- procedural armour textures
+// ---------------------------------------------------------------- uniform finishes (procedural textures)
 const TEX_SIZE = 128;
 const TEX_CACHE_MAX = 64;
-const texCache = new Map(); // key -> { map, emissive } | null (shared, never disposed by disposeCharacter)
+const texCache = new Map(); // key -> { map } | null (shared, never disposed by disposeCharacter)
 
-function drawTextures(look) {
-  if (typeof document === 'undefined' || !document.createElement) return null;
-  const S = TEX_SIZE;
-  const mk = () => {
-    const cv = document.createElement('canvas');
-    cv.width = S; cv.height = S;
-    const ctx = cv.getContext && cv.getContext('2d');
-    return ctx ? { cv, ctx } : null;
-  };
-  const base = mk();
-  if (!base) return null;
-  const { ctx } = base;
-  const c1 = hexRgb(look.c1), c2 = hexRgb(look.c2), gl = hexRgb(look.glow);
-  const black = [0, 0, 0], white = [255, 255, 255];
-  const rng = mulberry32(hashStr(`${look.mat}|${look.c1}|${look.c2}|${look.glow}`));
-  let emi = null;
-  let repeat = [1, 1];
-
-  ctx.fillStyle = css(c1);
-  ctx.fillRect(0, 0, S, S);
-
-  if (look.mat === 0) { // Alloy: smooth paint with speckle
-    const g = ctx.createLinearGradient(0, 0, 0, S);
-    g.addColorStop(0, css(mixRgb(c1, white, 0.08)));
-    g.addColorStop(1, css(mixRgb(c1, black, 0.1)));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 700; i++) {
-      const light = rng() < 0.5;
-      ctx.fillStyle = css(light ? white : black, 0.03 + rng() * 0.07);
-      ctx.fillRect(Math.floor(rng() * S), Math.floor(rng() * S), 1, 1);
-    }
-  } else if (look.mat === 1) { // Brushed steel: horizontal streaks
-    for (let i = 0; i < 420; i++) {
-      const y = Math.floor(rng() * S), x = Math.floor(rng() * S), w = 12 + Math.floor(rng() * 70);
-      ctx.fillStyle = css(rng() < 0.5 ? white : black, 0.04 + rng() * 0.12);
-      ctx.fillRect(x, y, w, 1);
-      if (x + w > S) ctx.fillRect(0, y, x + w - S, 1);
-    }
-  } else if (look.mat === 2) { // Carbon weave: twill
-    const shades = [mixRgb(c1, black, 0.55), mixRgb(c1, black, 0.35), mixRgb(c1, black, 0.5), mixRgb(c1, black, 0.7)];
-    const cell = 8;
-    for (let gy = 0; gy < S / cell; gy++) {
-      for (let gx = 0; gx < S / cell; gx++) {
-        const k = (gx + gy) % 4;
-        ctx.fillStyle = css(shades[k]);
-        ctx.fillRect(gx * cell, gy * cell, cell, cell);
-        ctx.fillStyle = css(mixRgb(shades[k], white, 0.14), 0.7);
-        if ((gx + gy) % 2 === 0) ctx.fillRect(gx * cell, gy * cell + 1, cell, 3);
-        else ctx.fillRect(gx * cell + 1, gy * cell, 3, cell);
+/** One 128 px tile of a uniform finish: 0 Standard (plain cloth in the main colour), 1 Woodland, 2 Desert, 3 Urban grey, 4 Night black, 5 Arctic white, 6 Gold-trim, 7 Digital. */
+function paintFinish(ctx, S, mat, c1, rng) {
+  const hexes = (a) => a.map(hexRgb);
+  const blobs = (cols, n, rmin, rmax) => {
+    for (let i = 0; i < n; i++) {
+      const x = rng() * S, y = rng() * S, rx = rmin + rng() * (rmax - rmin), ry = rx * (0.4 + rng() * 0.5), rot = rng() * PI;
+      ctx.fillStyle = css(cols[i % cols.length]);
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+        const px = x + ox, py = y + oy;
+        if (px + rx < 0 || px - rx > S || py + rx < 0 || py - rx > S) continue;
+        ctx.save(); ctx.translate(px, py); ctx.rotate(rot); ctx.scale(1, ry / rx);
+        ctx.beginPath(); ctx.arc(0, 0, rx, 0, PI * 2); ctx.fill(); ctx.restore();
       }
     }
-    repeat = [2, 2];
-  } else if (look.mat === 3) { // Hex plating
-    const R = 9.2, w = Math.sqrt(3) * R, rowH = 1.5 * R;
-    ctx.lineWidth = 1.6;
-    for (let row = -1; row < S / rowH + 1; row++) {
-      for (let col = -1; col < S / w + 1; col++) {
-        const cx = col * w + (row & 1 ? w / 2 : 0), cy = row * rowH;
+  };
+  const speckle = (n, a) => { for (let i = 0; i < n; i++) { ctx.fillStyle = css(rng() < 0.5 ? [255, 255, 255] : [0, 0, 0], a * (0.4 + rng())); ctx.fillRect(Math.floor(rng() * S), Math.floor(rng() * S), 1, 1); } };
+  const fill = (c) => { ctx.fillStyle = css(c); ctx.fillRect(0, 0, S, S); };
+  if (mat === 1) { // Woodland
+    const [g, d, b, k] = hexes(['#4b5a2e', '#2e3b1e', '#6f5a36', '#17190f']);
+    fill(g); blobs([b, d, k], 36, 7, 22); blobs([g], 10, 4, 9); speckle(400, 0.05);
+  } else if (mat === 2) { // Desert
+    const [t, a, b, c] = hexes(['#c4aa78', '#a58a5a', '#dccba0', '#8b7248']);
+    fill(t); blobs([a, b, c], 34, 7, 22); speckle(400, 0.05);
+  } else if (mat === 3) { // Urban grey: angular patches
+    const cols = hexes(['#7b8087', '#5b6068', '#9ba1a8', '#3d4147']);
+    fill(cols[0]);
+    for (let i = 0; i < 38; i++) {
+      const x = rng() * S, y = rng() * S, r = 6 + rng() * 18, a0 = rng() * PI;
+      ctx.fillStyle = css(cols[1 + (i % 3)]);
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
         ctx.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const a = PI / 6 + (k * PI) / 3;
-          const px = cx + Math.cos(a) * (R - 0.6), py = cy + Math.sin(a) * (R - 0.6);
-          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fillStyle = css(mixRgb(c1, rng() < 0.5 ? white : black, 0.04 + rng() * 0.1));
-        ctx.fill();
-        ctx.strokeStyle = css(mixRgb(c1, black, 0.65));
-        ctx.stroke();
+        for (let k = 0; k < 5; k++) { const a = a0 + k * 1.26 + rng() * 0.3, rr = r * (0.6 + rng() * 0.5); const px = x + ox + Math.cos(a) * rr, py = y + oy + Math.sin(a) * rr; if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+        ctx.closePath(); ctx.fill();
       }
     }
-    repeat = [2, 2];
-  } else if (look.mat === 4) { // Camo blotches
-    const mid = mixRgb(c1, c2, 0.5), dark = mixRgb(c1, black, 0.35);
-    const cols = [c2, mid, dark];
-    for (let i = 0; i < 46; i++) {
-      const x = rng() * S, y = rng() * S, rx = 8 + rng() * 22, ry = 6 + rng() * 14, rot = rng() * PI;
-      ctx.fillStyle = css(cols[i % 3]);
-      for (const ox of [-S, 0, S]) {
-        for (const oy of [-S, 0, S]) {
-          const px = x + ox, py = y + oy;
-          if (px + rx < 0 || px - rx > S || py + rx < 0 || py - rx > S) continue;
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.rotate(rot);
-          ctx.scale(1, ry / rx);
-          ctx.beginPath();
-          ctx.arc(0, 0, rx, 0, PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-      }
+    speckle(300, 0.05);
+  } else if (mat === 4) { // Night black: ripstop weave
+    fill(hexRgb('#15171b'));
+    ctx.strokeStyle = css(hexRgb('#262a31')); ctx.lineWidth = 1;
+    for (let i = 0; i <= S; i += 8) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(S, i); ctx.stroke(); }
+    speckle(500, 0.06);
+  } else if (mat === 5) { // Arctic white
+    const [w, a, b] = hexes(['#e9edf0', '#c8d1da', '#a9b6c3']);
+    fill(w); blobs([a, b, a], 24, 8, 24); speckle(300, 0.03);
+  } else if (mat === 6) { // Gold-trim: dark cloth with gold pinstripes
+    fill(mixRgb(c1, [0, 0, 0], 0.62));
+    const gold = [214, 172, 66];
+    ctx.strokeStyle = css(gold, 0.9); ctx.lineWidth = 2;
+    for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + S, S); ctx.stroke(); }
+    ctx.strokeStyle = css(mixRgb(gold, [255, 255, 255], 0.4), 0.8); ctx.lineWidth = 0.7;
+    for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i + 4, 0); ctx.lineTo(i + 4 + S, S); ctx.stroke(); }
+    speckle(300, 0.05);
+  } else if (mat === 7) { // Digital: pixel blocks
+    const cols = hexes(['#2f3b4a', '#56677a', '#1d242d', '#8b98a8']);
+    const cell = 6;
+    for (let gy = 0; gy < Math.ceil(S / cell); gy++) for (let gx = 0; gx < Math.ceil(S / cell); gx++) {
+      const v = rng(); ctx.fillStyle = css(cols[v < 0.4 ? 0 : v < 0.65 ? 1 : v < 0.9 ? 2 : 3]); ctx.fillRect(gx * cell, gy * cell, cell, cell);
     }
-    repeat = [2, 2];
-  } else if (look.mat === 6) { // Gilded: polished gold over your primary colour
-    const gold = [226, 184, 72];
-    const base0 = mixRgb(c1, gold, 0.8);
-    const g = ctx.createLinearGradient(0, 0, S, S);
-    g.addColorStop(0, css(mixRgb(base0, white, 0.25)));
-    g.addColorStop(0.5, css(mixRgb(base0, black, 0.15)));
-    g.addColorStop(1, css(mixRgb(base0, white, 0.18)));
-    ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 6; i++) { // wide diagonal sheen bands
-      const x = rng() * S;
-      ctx.fillStyle = css(white, 0.08 + rng() * 0.1);
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 14, 0); ctx.lineTo(x + 14 - S * 0.4, S); ctx.lineTo(x - S * 0.4, S); ctx.fill();
-    }
-    ctx.strokeStyle = css(mixRgb(base0, black, 0.5), 0.7); ctx.lineWidth = 1.2;
-    for (let i = 0; i <= S; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(S, i); ctx.stroke(); }
-    for (let i = 0; i < 300; i++) { ctx.fillStyle = css(rng() < 0.5 ? white : black, 0.03 + rng() * 0.06); ctx.fillRect(Math.floor(rng() * S), Math.floor(rng() * S), 1, 1); }
-    repeat = [2, 2];
-  } else if (look.mat === 7) { // Void: dark nebula with glowing stars
-    ctx.fillStyle = css(mixRgb(c1, black, 0.82)); ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 9; i++) {
-      const x = rng() * S, y = rng() * S, r = 22 + rng() * 34;
-      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, css(i % 2 ? c2 : gl, 0.32)); gr.addColorStop(1, css(black, 0));
-      ctx.fillStyle = gr; ctx.fillRect(0, 0, S, S);
-    }
-    emi = mk();
-    if (emi) { emi.ctx.fillStyle = '#000'; emi.ctx.fillRect(0, 0, S, S); }
-    for (let i = 0; i < 60; i++) {
-      const x = Math.floor(rng() * S), y = Math.floor(rng() * S), big = rng() < 0.2;
-      ctx.fillStyle = css(white, 0.9); ctx.fillRect(x, y, big ? 2 : 1, big ? 2 : 1);
-      if (emi) { emi.ctx.fillStyle = css(mixRgb(gl, white, 0.5), 1); emi.ctx.fillRect(x, y, big ? 2 : 1, big ? 2 : 1); }
-    }
-    repeat = [2, 2];
-  } else { // Molten: dark rock plates with glowing cracks
-    const rock = mixRgb(c1, black, 0.55);
-    ctx.fillStyle = css(rock);
-    ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 30; i++) {
-      const x = rng() * S, y = rng() * S, r = 7 + rng() * 16;
-      ctx.fillStyle = css(mixRgb(c1, black, 0.2 + rng() * 0.5), 0.7);
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = css(black, 0.5);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-    const cracks = [];
-    for (let i = 0; i < 8; i++) {
-      let x = rng() * S, y = rng() * S, a = rng() * PI * 2;
-      const pts = [[x, y]];
-      for (let s = 0; s < 14; s++) {
-        a += (rng() - 0.5) * 1.2;
-        x += Math.cos(a) * 9; y += Math.sin(a) * 9;
-        pts.push([x, y]);
-        if (s === 6 && rng() < 0.6) {
-          let bx = x, by = y, ba = a + (rng() < 0.5 ? 0.9 : -0.9);
-          const br = [[bx, by]];
-          for (let t = 0; t < 6; t++) {
-            ba += (rng() - 0.5) * 1.0;
-            bx += Math.cos(ba) * 8; by += Math.sin(ba) * 8;
-            br.push([bx, by]);
-          }
-          cracks.push(br);
-        }
-      }
-      cracks.push(pts);
-    }
-    const strokeCracks = (cx2, core, lw) => {
-      cx2.lineCap = 'round'; cx2.lineJoin = 'round';
-      for (const pts of cracks) {
-        cx2.beginPath();
-        cx2.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) cx2.lineTo(pts[i][0], pts[i][1]);
-        cx2.strokeStyle = core; cx2.lineWidth = lw;
-        cx2.stroke();
-      }
-    };
-    strokeCracks(ctx, css(gl, 0.95), 2.6);
-    strokeCracks(ctx, css(mixRgb(gl, white, 0.6), 0.9), 1);
-    emi = mk();
-    if (emi) {
-      emi.ctx.fillStyle = '#000';
-      emi.ctx.fillRect(0, 0, S, S);
-      strokeCracks(emi.ctx, css(gl, 1), 2.6);
-      strokeCracks(emi.ctx, css(mixRgb(gl, white, 0.6), 1), 1);
-    }
-    repeat = [2, 2];
+  } else { // Standard: plain weave in the main colour, darkened
+    fill(mixRgb(c1, [0, 0, 0], 0.5));
+    ctx.strokeStyle = css([255, 255, 255], 0.05);
+    for (let i = 0; i <= S; i += 4) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke(); }
+    speckle(500, 0.06);
   }
-
-  const finish = (cv) => {
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(repeat[0], repeat[1]);
-    return t;
-  };
-  return { map: finish(base.cv), emissive: emi ? finish(emi.cv) : null };
 }
 
+function makeCanvas() {
+  if (typeof document === 'undefined' || !document.createElement) return null;
+  const cv = document.createElement('canvas');
+  cv.width = TEX_SIZE; cv.height = TEX_SIZE;
+  const ctx = cv.getContext && cv.getContext('2d');
+  return ctx ? { cv, ctx } : null;
+}
+function wrapTex(cv, rep) {
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rep, rep);
+  return t;
+}
 function getTextures(look) {
   if (typeof document === 'undefined') return null;
-  const key = `${look.mat}|${look.c1}|${look.c2}|${look.mat === 5 || look.mat === 7 ? look.glow : ''}`;
+  const key = `${look.mat}|${look.mat === 0 || look.mat === 6 ? look.c1 : ''}`;
   if (texCache.has(key)) return texCache.get(key);
   let res = null;
-  try { res = drawTextures(look); } catch (e) { res = null; }
+  try {
+    const c = makeCanvas();
+    if (c) { paintFinish(c.ctx, TEX_SIZE, look.mat, hexRgb(look.c1), mulberry32(hashStr(key))); res = { map: wrapTex(c.cv, 2), emissive: null }; }
+  } catch (e) { res = null; }
   texCache.set(key, res);
   if (texCache.size > TEX_CACHE_MAX) {
     const oldest = texCache.keys().next().value;
     const old = texCache.get(oldest);
     texCache.delete(oldest);
-    if (old) { old.map.dispose(); if (old.emissive) old.emissive.dispose(); }
+    if (old) old.map.dispose();
   }
   return res;
+}
+const patCache = {};
+/** The tile of finish `mat` (1..7) as a texture, for the rigged bodies' shader overlay (rigdress.js); null without a canvas. */
+export function finishTexture(mat) {
+  if (patCache[mat] !== undefined) return patCache[mat];
+  let t = null;
+  try { const c = makeCanvas(); if (c) { paintFinish(c.ctx, TEX_SIZE, mat, hexRgb('#2b2f3a'), mulberry32(7000 + mat)); t = wrapTex(c.cv, 1); } } catch (e) { t = null; }
+  return (patCache[mat] = t);
 }
 
 // ---------------------------------------------------------------- geometry merge (core three only)
@@ -487,219 +384,223 @@ function buildBody(K, L, st) {
   }
 }
 
-// ---------------------------------------------------------------- helmets / heads
-function buildHelm(K, L, st) {
+// ---------------------------------------------------------------- headgear
+// Worn on top of the body's own head (the rigged soldiers keep their face and helmet underneath; the procedural stand-in gets a bare head
+// for every option but the first). Head space: origin = head centre, facing -Z, skull radius 0.125.
+function buildHelm(K, L, st, bare) {
   const hs = st.hs, vw = st.vw, HY = HEAD_Y;
   const P = (p) => [p[0] * hs, HY + p[1] * hs, p[2] * hs];
   const R3 = (r) => vec3(r).map((v) => v * hs);
   const blob = (slot, p, r, o) => K.blob(slot, P(p), R3(r), o);
   const seg = (slot, a, b, ra, rb, o) => K.seg(slot, P(a), P(b), ra * hs, rb * hs, o);
   const cyl = (slot, p, rt, rb, h, o) => K.cyl(slot, P(p), rt * hs, rb * hs, h * hs, o);
-  const cone = (slot, p, d, r, len, o) => K.cone(slot, P(p), d, r * hs, len * hs, o);
   const torus = (slot, p, Rr, t, o) => K.torus(slot, P(p), Rr * hs, t * hs, o);
+  const box = (slot, p, w, h, d, o) => K.box(slot, P(p), w * hs, h * hs, d * hs, o);
+  /** Upper cap of a sphere (rim plane at the sphere's equator when th = PI/2). */
+  const dome = (slot, p, r, sy, th) => K.put(slot, new THREE.SphereGeometry(1, sg(16, 8), sg(8, 4), 0, PI * 2, 0, th), P(p), ZERO, R3([r, r * sy, r * 1.06]), false);
+  /** Band of a cylinder open at the front (gap = half angle of the opening). */
+  const skirt = (slot, p, rt, rb, h, gap) => K.put(slot, new THREE.CylinderGeometry(rt * hs, rb * hs, h * hs, sg(16, 8), 1, true, -(PI - gap), 2 * (PI - gap)), P(p), ZERO, ONE, false);
 
-  const shell = () => {
-    blob('armor', [0, 0, 0.005], [0.125, 0.125, 0.14], { w: 16, h: 10 });
-    blob('armor', [0, -0.075, -0.065], [0.075, 0.05, 0.07], { w: 10, h: 6 });
-    cyl('trim', [0.118, -0.005, 0.01], 0.036, 0.036, 0.03, { m: true, n: 8, r: [0, 0, PI / 2] });
-  };
-  const visor = () => {
-    blob('trim', [0, 0.012, -0.122], [0.095 * vw, 0.03 * (0.6 + 0.4 * vw), 0.02], { w: 10, h: 6 });
-    blob('glow', [0, 0.012, -0.128], [0.08 * vw, 0.018 * (0.6 + 0.4 * vw), 0.022], { w: 10, h: 6 });
-    blob('trim', [0, 0.06, -0.115], [0.1, 0.014, 0.03], { w: 8, h: 5 });
-  };
-
+  if (bare) { // the stand-in body has no head of its own
+    blob('skin', [0, 0, 0], [0.105, 0.125, 0.115], { w: 14, h: 9 });
+    blob('skin', [0, -0.085, -0.035], [0.06, 0.06, 0.06], { w: 8, h: 6 });
+    blob('skin', [0, -0.01, -0.112], [0.014, 0.025, 0.02], { w: 6, h: 4 });
+    blob('skin', [0.103, -0.01, 0.0], [0.014, 0.03, 0.02], { m: true, w: 6, h: 4 });
+    blob('trim', [0, 0.045, -0.095], [0.1, 0.012, 0.03], { w: 8, h: 5 }); // brows
+  }
   switch (L.helm) {
-    case 0: // Visor helm
-      shell();
-      visor();
-      break;
-    case 1: { // Hood
-      blob('suit', [0, 0, 0.012], [0.14, 0.15, 0.155], { w: 14, h: 9 });
-      cone('suit', [0, 0.1, 0.06], [0, 0.35, 0.94], 0.075, 0.14, { n: 8 });
-      blob('trim', [0, -0.005, -0.1], [0.085, 0.095, 0.05], { w: 10, h: 7 });
-      torus('suit', [0, 0, -0.115], 0.105, 0.018, { rs: 6, ts: 14, s: [1, 1.1, 1] });
-      blob('glow', [0.038, 0.01, -0.145], [0.022, 0.008, 0.008], { m: true, w: 6, h: 4, r: [0, 0, 0.25] });
-      blob('suit', [0, -0.17, 0.01], [0.19, 0.07, 0.15], { w: 12, h: 6 });
-      break;
-    }
-    case 2: { // Horned
-      shell();
-      visor();
-      const pts = [[0.105, 0.05, 0], [0.165, 0.07, 0], [0.215, 0.105, -0.005], [0.235, 0.15, -0.015], [0.24, 0.18, -0.025]];
-      const rr = [0.03, 0.026, 0.02, 0.013, 0.003];
-      for (let i = 0; i < pts.length - 1; i++) seg('trim', pts[i], pts[i + 1], rr[i], rr[i + 1], { m: true, n: 7 });
-      for (let i = 1; i < pts.length - 1; i++) blob('trim', pts[i], rr[i], { m: true, w: 7, h: 5 });
-      break;
-    }
-    case 3: { // Crest
-      shell();
-      visor();
-      const fin = [[-0.095, 0.085, 0.035, 0.045], [-0.045, 0.115, 0.05, 0.05], [0.01, 0.125, 0.055, 0.05], [0.065, 0.115, 0.05, 0.05], [0.115, 0.09, 0.04, 0.045], [0.155, 0.055, 0.03, 0.04]];
-      for (const [z, y, ry, rz] of fin) blob('armor', [0, y, z], [0.013, ry, rz], { w: 8, h: 6 });
-      seg('glow', [0, 0.1, -0.098], [0, 0.14, 0.01], 0.004, 0.004, { n: 5 });
-      break;
-    }
-    case 4: { // Faceplate with respirator
-      shell();
-      blob('armor', [0, -0.055, -0.09], [0.095, 0.06, 0.06], { w: 12, h: 7 });
-      blob('trim', [0, 0.04, -0.12], [0.1, 0.02, 0.02], { w: 8, h: 5 });
-      blob('glow', [0.045, 0.012, -0.128], [0.03, 0.012, 0.012], { m: true, w: 8, h: 5, r: [0, 0, 0.3] });
-      cyl('trim', [0, -0.055, -0.13], 0.045, 0.05, 0.07, { n: 10, r: [PI / 2, 0, 0] });
-      torus('trim', [0, -0.055, -0.167], 0.03, 0.006, { rs: 4, ts: 10 });
-      cyl('trim', [0.085, -0.05, -0.1], 0.03, 0.03, 0.06, { m: true, n: 8, r: [PI / 2, 0, 0] });
-      seg('suit', [0.08, -0.06, -0.075], [0.07, -0.125, -0.03], 0.01, 0.01, { m: true, n: 5 });
-      break;
-    }
-    case 6: { // Crown
-      shell();
-      visor();
-      torus('glow', [0, 0.115, 0.005], 0.105, 0.011, { rs: 5, ts: 18, r: [PI / 2, 0, 0] });
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * PI * 2, x = Math.cos(a) * 0.105, z = Math.sin(a) * 0.105 + 0.005;
-        cone('glow', [x, 0.115, z], [x * 2, 1.2, (z - 0.005) * 2], 0.02, i % 2 ? 0.07 : 0.1, { n: 5 });
+    case 0: // Standard issue: the body's own helmet; the stand-in draws a plain one
+      if (bare) {
+        blob('armor', [0, 0.02, 0.005], [0.132, 0.125, 0.14], { w: 16, h: 10 });
+        blob('trim', [0, 0.03, -0.12], [0.1 * vw, 0.02, 0.02], { w: 8, h: 5 });
+        seg('suit', [0.1, -0.02, -0.04], [0.06, -0.12, -0.03], 0.006, 0.006, { m: true, n: 5 });
       }
       break;
-    }
-    case 7: { // Skull mask
-      shell();
-      blob('trim', [0, -0.005, -0.1], [0.098, 0.1, 0.05], { w: 10, h: 7 });
-      blob('glow', [0.04, 0.02, -0.147], [0.026, 0.03, 0.01], { m: true, w: 7, h: 5 });
-      blob('armor', [0, -0.03, -0.152], [0.012, 0.02, 0.008], { w: 5, h: 4 });
-      for (let i = -2; i <= 2; i++) blob('armor', [i * 0.02, -0.092, -0.135], [0.007, 0.018, 0.008], { w: 5, h: 4 });
+    case 1: // Tactical beanie
+      dome('suit', [0, 0.038, 0.01], 0.142, 0.95, PI / 2 + 0.04);
+      skirt('suit', [0, -0.012, 0.01], 0.142, 0.132, 0.1, 1.25);
+      torus('suit', [0, 0.036, 0.01], 0.142, 0.017, { rs: 5, ts: 18, r: [PI / 2, 0, 0], s: [1, 1.05, 1] });
+      blob('team', [0, 0.07, -0.142], [0.022, 0.014, 0.008], { w: 6, h: 4 });
       break;
-    }
-    default: { // Bare head
-      const skin = 'skin';
-      blob(skin, [0, 0, 0], [0.105, 0.13, 0.12], { w: 14, h: 9 });
-      blob(skin, [0, -0.08, -0.04], [0.06, 0.06, 0.06], { w: 8, h: 6 });
-      blob(skin, [0, -0.01, -0.118], [0.014, 0.025, 0.02], { w: 6, h: 4 });
-      blob(skin, [0.105, -0.01, 0.0], [0.014, 0.03, 0.02], { m: true, w: 6, h: 4 });
-      K.put('trim', new THREE.SphereGeometry(1, 14, 6, 0, PI * 2, 0, 1.05), P([0, 0, 0]), ZERO, R3([0.113, 0.14, 0.128]), false);
-      torus('glow', [0, 0.015, 0], 0.108, 0.008, { rs: 4, ts: 18, r: [PI / 2, 0, 0], s: [1, 1.12, 1] });
+    case 2: // Boonie hat
+      cyl('cloth', [0, 0.085, 0.01], 0.108, 0.136, 0.095, { n: 16 });
+      dome('cloth', [0, 0.132, 0.01], 0.108, 0.4, PI / 2);
+      cyl('cloth', [0, 0.04, 0.01], 0.21, 0.245, 0.02, { n: 20 });
+      torus('suit', [0, 0.06, 0.01], 0.135, 0.01, { rs: 4, ts: 18, r: [PI / 2, 0, 0] });
       break;
-    }
+    case 3: // Night-vision goggles
+      torus('suit', [0, 0.02, 0.01], 0.14, 0.012, { rs: 4, ts: 18, r: [PI / 2, 0, 0], s: [1, 1.05, 1] });
+      box('trim', [0, 0.05, -0.145], 0.05, 0.05, 0.035);
+      box('trim', [0, 0.0, -0.135], 0.1, 0.03, 0.03);
+      cyl('trim', [0.043, -0.003, -0.158], 0.03, 0.036, 0.085, { m: true, n: 10, r: [PI / 2, 0, 0] });
+      torus('suit', [0.043, -0.003, -0.2], 0.028, 0.006, { m: true, rs: 4, ts: 10 });
+      cyl('glow', [0.043, -0.003, -0.198], 0.025, 0.025, 0.008, { m: true, n: 10, r: [PI / 2, 0, 0] });
+      break;
+    case 4: // Gas mask
+      blob('suit', [0, -0.045, -0.098], [0.098, 0.088, 0.05], { w: 12, h: 8 });
+      blob('trim', [0.046, 0.012, -0.112], [0.043, 0.032, 0.016], { m: true, w: 8, h: 6, r: [0, 0, -0.2] });
+      cyl('trim', [0, -0.07, -0.158], 0.043, 0.05, 0.07, { n: 10, r: [PI / 2, 0, 0] });
+      torus('suit', [0, -0.07, -0.193], 0.044, 0.007, { rs: 4, ts: 12 });
+      cyl('trim', [0.088, -0.07, -0.1], 0.016, 0.016, 0.03, { m: true, n: 6, r: [0, 0, PI / 2] });
+      torus('suit', [0, -0.02, 0.01], 0.128, 0.01, { rs: 4, ts: 18, r: [PI / 2, 0, 0] });
+      torus('suit', [0, 0.05, 0.01], 0.136, 0.008, { rs: 4, ts: 18, r: [PI / 2, 0.35, 0] });
+      break;
+    case 5: // Ballistic faceguard
+      blob('armor', [0, -0.07, -0.098], [0.098, 0.062, 0.05], { w: 12, h: 8 });
+      blob('armor', [0, 0.05, -0.108], [0.118, 0.02, 0.05], { w: 12, h: 6 });
+      for (const x of [0.045, 0.1]) box('trim', [x, -0.07, -0.145], 0.016, 0.07, 0.012, { m: true });
+      seg('trim', [0.115, 0.045, -0.06], [0.1, -0.09, -0.08], 0.011, 0.011, { m: true, n: 6 });
+      blob('trim', [0, -0.015, -0.141], [0.012, 0.012, 0.01], { w: 5, h: 4 });
+      torus('suit', [0, -0.03, 0.01], 0.128, 0.008, { rs: 4, ts: 18, r: [PI / 2, 0, 0] });
+      break;
+    case 6: // Cap + shades
+      dome('cloth', [0, 0.034, 0.01], 0.142, 0.92, PI / 2 + 0.03);
+      K.put('cloth', new THREE.CylinderGeometry(0.17 * hs, 0.17 * hs, 0.014 * hs, sg(14, 6), 1, false, PI - 1.15, 2.3), P([0, 0.034, -0.01]), ZERO, ONE, false);
+      torus('suit', [0, 0.034, 0.01], 0.141, 0.007, { rs: 4, ts: 18, r: [PI / 2, 0, 0] });
+      blob('team', [0, 0.085, -0.139], [0.02, 0.02, 0.008], { w: 6, h: 5 });
+      blob('trim', [0.044, 0.0, -0.126], [0.043, 0.027, 0.01], { m: true, w: 8, h: 6 });
+      box('trim', [0, 0.009, -0.128], 0.034, 0.008, 0.01);
+      seg('trim', [0.088, 0.004, -0.115], [0.118, 0.004, -0.02], 0.005, 0.005, { m: true, n: 5 });
+      break;
+    default: // Beret
+      blob('suit', [0.032, 0.095, 0.0], [0.162, 0.05, 0.152], { w: 14, h: 8, r: [0, 0, -0.2] });
+      torus('trim', [0, 0.048, 0.008], 0.133, 0.008, { rs: 4, ts: 18, r: [PI / 2, 0, 0] });
+      blob('suit', [0.052, 0.146, 0.0], [0.011, 0.012, 0.011], { w: 5, h: 4 });
+      blob('team', [-0.07, 0.085, -0.115], [0.022, 0.024, 0.01], { w: 6, h: 5 });
+      break;
   }
 }
 
 // ---------------------------------------------------------------- shoulders
 function buildShoulders(K, L, st) {
   const k = st.pk, sx = st.sx;
-  if (L.shoulder === 1 || L.shoulder === 2) {
-    const pc = [sx + 0.02, 1.405, 0];
-    K.blob('armor', pc, [0.115 * k, 0.065 * k, 0.12 * k], { m: true, w: 12, h: 8, r: [0, 0, -0.3] });
-    K.torus('trim', [pc[0] + 0.012 * k, 1.378, 0], 0.07 * k, 0.008 * k, { m: true, rs: 4, ts: 14, r: [PI / 2, 0, -0.3], s: [1, 1.1, 1] });
-    if (L.shoulder === 2) {
-      const ts = [0.15, 0.45, 0.8], zs = [-0.035, 0, 0.035], lens = [0.1, 0.11, 0.09];
-      for (let i = 0; i < 3; i++) {
-        const t = ts[i];
-        const base = [pc[0] + 0.115 * k * 0.9 * Math.sin(t), pc[1] + 0.065 * k * 0.9 * Math.cos(t) - 0.005, zs[i] * k];
-        K.cone('trim', base, [Math.sin(t) * 0.5, Math.cos(t), zs[i] * 4], 0.022 * k, lens[i] * k, { m: true, n: 6 });
-      }
+  switch (L.shoulder) {
+    case 1: { // Shoulder armour plates
+      K.blob('armor', [sx + 0.025, 1.418, 0], [0.105 * k, 0.05 * k, 0.115 * k], { m: true, w: 12, h: 8, r: [0, 0, -0.32] });
+      K.blob('armor', [sx + 0.048, 1.375, 0], [0.095 * k, 0.04 * k, 0.108 * k], { m: true, w: 12, h: 8, r: [0, 0, -0.55] });
+      K.torus('trim', [sx + 0.02, 1.402, 0], 0.078 * k, 0.007 * k, { m: true, rs: 4, ts: 14, r: [PI / 2, 0, -0.32], s: [1, 1.1, 1] });
+      K.blob('trim', [sx + 0.0, 1.466, 0], [0.012, 0.01, 0.012], { m: true, w: 6, h: 4 });
+      break;
     }
-  } else if (L.shoulder === 4) { // floating orbs
-    K.blob('glow', [sx + 0.03, 1.62, 0], [0.042 * k, 0.042 * k, 0.042 * k], { m: true, w: 8, h: 6 });
-    K.torus('trim', [sx + 0.03, 1.62, 0], 0.07 * k, 0.006 * k, { m: true, rs: 4, ts: 14, r: [PI / 2, 0, 0.3] });
-    K.blob('armor', [sx + 0.02, 1.41, 0], [0.1 * k, 0.055 * k, 0.1 * k], { m: true, w: 10, h: 6, r: [0, 0, -0.3] });
-  } else if (L.shoulder === 5) { // crystal cluster
-    K.blob('armor', [sx + 0.02, 1.41, 0], [0.1 * k, 0.055 * k, 0.1 * k], { m: true, w: 10, h: 6, r: [0, 0, -0.3] });
-    K.cone('glow', [sx + 0.02, 1.43, 0], [0.25, 1, 0], 0.032 * k, 0.24 * k, { m: true, n: 5 });
-    K.cone('glow', [sx + 0.05, 1.42, -0.035], [0.55, 1, -0.3], 0.024 * k, 0.16 * k, { m: true, n: 5 });
-    K.cone('glow', [sx + 0.0, 1.42, 0.04], [-0.15, 1, 0.4], 0.022 * k, 0.14 * k, { m: true, n: 5 });
-  } else if (L.shoulder === 3) {
-    const f = sx / 0.235;
-    const prof = [[0.295 * f, 1.33], [0.24 * f, 1.385], [0.18 * f, 1.43], [0.13, 1.465], [0.09, 1.49]];
-    K.lathe('armor', prof, 18, 0, PI * 2, [1, 1, 0.75]);
-    K.lathe('trim', [[0.293 * f, 1.325], [0.3 * f, 1.325], [0.298 * f, 1.335], [0.292 * f, 1.337]], 18, 0, PI * 2, [1, 1, 0.75]);
+    case 2: { // Radio + mic (off-hand shoulder)
+      const x = -(sx + 0.005);
+      K.blob('suit', [x, 1.455, 0.015], [0.075, 0.02, 0.06], { w: 10, h: 6, r: [0, 0, 0.3] });
+      K.box('trim', [x + 0.025, 1.5, 0.025], 0.045, 0.085, 0.032, { r: [0, 0, 0.2] });
+      K.blob('glow', [x + 0.02, 1.535, 0.0], [0.007, 0.007, 0.007], { w: 5, h: 4 });
+      K.seg('trim', [x + 0.03, 1.54, 0.03], [x + 0.045, 1.74, 0.04], 0.005, 0.003, { n: 5 });
+      K.seg('suit', [x + 0.03, 1.495, 0.0], [-0.1, 1.5, -0.075], 0.006, 0.006, { n: 5 });
+      K.seg('suit', [-0.1, 1.5, -0.075], [-0.07, 1.515, -0.105], 0.005, 0.005, { n: 5 });
+      K.blob('trim', [-0.064, 1.515, -0.112], [0.012, 0.012, 0.012], { w: 6, h: 5 });
+      break;
+    }
+    case 3: { // Rank tabs
+      for (const z of [-0.022, 0, 0.022]) K.box('team', [sx + 0.005, 1.476, z], 0.052, 0.006, 0.011, { m: true, r: [0, 0, -0.3] });
+      K.box('armor', [sx + 0.005, 1.466, 0], 0.075, 0.013, 0.07, { m: true, r: [0, 0, -0.3] });
+      break;
+    }
+    case 4: { // Tac light (off-hand shoulder)
+      const x = -(sx + 0.0);
+      K.blob('suit', [x, 1.455, -0.01], [0.07, 0.02, 0.06], { w: 10, h: 6, r: [0, 0, 0.3] });
+      K.box('trim', [x, 1.472, -0.02], 0.05, 0.02, 0.05, { r: [0, 0, 0.3] });
+      K.cyl('trim', [x, 1.494, -0.035], 0.021, 0.027, 0.1, { n: 10, r: [PI / 2, 0, 0.3] });
+      K.cyl('glow', [x - 0.001, 1.494, -0.087], 0.022, 0.022, 0.008, { n: 10, r: [PI / 2, 0, 0.3] });
+      K.torus('suit', [x - 0.001, 1.494, -0.084], 0.026, 0.005, { rs: 4, ts: 10, r: [0, 0, 0] });
+      K.blob('suit', [x + 0.0, 1.494, 0.016], [0.018, 0.018, 0.012], { w: 6, h: 5 });
+      break;
+    }
+    default: { // Flag + patch rig: strap loop over each shoulder and a patch on the outer arm
+      K.box('suit', [sx + 0.0, 1.462, 0], 0.07, 0.012, 0.045, { m: true, r: [0, 0, -0.3] });
+      K.box('suit', [sx + 0.062, 1.385, 0], 0.012, 0.075, 0.095, { m: true, r: [0, 0, -0.1] });
+      K.box('trim', [sx + 0.07, 1.4, 0.0], 0.01, 0.014, 0.085, { m: true, r: [0, 0, -0.1] });
+      K.box('team', [sx + 0.07, 1.384, 0.0], 0.01, 0.016, 0.085, { m: true, r: [0, 0, -0.1] });
+      K.box('glow', [sx + 0.07, 1.367, 0.0], 0.01, 0.016, 0.085, { m: true, r: [0, 0, -0.1] });
+      break;
+    }
   }
 }
 
 // ---------------------------------------------------------------- back items
 function buildBack(K, L, st) {
   const B = st.chest[2];
-  const sx = st.sx;
+  const Z = B + 0.0;
   switch (L.back) {
-    case 1: { // Jetpack
-      K.blob('armor', [0, 1.28, B + 0.02], [0.14, 0.16, 0.05], { w: 10, h: 7 });
-      K.cyl('trim', [0.075, 1.25, B + 0.075], 0.055, 0.06, 0.3, { m: true, n: 10 });
-      K.blob('trim', [0.075, 1.4, B + 0.075], [0.055, 0.03, 0.055], { m: true, w: 8, h: 5 });
-      K.cyl('trim', [0.075, 1.07, B + 0.075], 0.04, 0.055, 0.06, { m: true, n: 10 });
-      K.cyl('glow', [0.075, 1.04, B + 0.075], 0.04, 0.04, 0.012, { m: true, n: 10 });
-      K.cone('glow', [0.075, 1.035, B + 0.075], [0, -1, 0], 0.03, 0.07, { m: true, n: 8 });
-      K.seg('glow', [0.075, 1.2, B + 0.133], [0.075, 1.3, B + 0.133], 0.006, 0.006, { m: true, n: 5 });
+    case 1: { // Assault pack
+      K.box('cloth', [0, 1.255, Z + 0.095], 0.27, 0.32, 0.17);
+      K.box('cloth', [0, 1.425, Z + 0.1], 0.25, 0.04, 0.18, { r: [0.0, 0, 0] });
+      K.box('cloth', [0.15, 1.2, Z + 0.085], 0.07, 0.17, 0.11, { m: true });
+      for (const y of [1.15, 1.25, 1.35]) K.box('suit', [0, y, Z + 0.183], 0.24, 0.012, 0.008);
+      K.box('suit', [0.06, 1.28, Z + 0.185], 0.022, 0.34, 0.01, { m: true });
+      K.box('trim', [0, 1.4, Z + 0.192], 0.035, 0.03, 0.012);
+      K.box('suit', [0.1, 1.41, Z + 0.02], 0.03, 0.05, 0.03, { m: true });
       break;
     }
-    case 2: { // Cape (half-shell hanging from the shoulders to mid-calf)
-      const kb = 1 + (B - 0.125) * 3;
-      const prof = [[0.275, 0.35], [0.26, 0.5], [0.235, 0.7], [0.21, 0.9], [0.19, 1.1], [0.175, 1.3], [0.16, 1.4], [0.13, 1.45]].map(([r, y]) => [r * kb, y]);
-      K.lathe('cloth', prof, 14, -1.1, 2.2);
-      K.lathe('trim', [[0.272 * kb, 0.345], [0.28 * kb, 0.345], [0.278 * kb, 0.375], [0.268 * kb, 0.375]], 14, -1.1, 2.2);
-      K.blob('trim', [0.115 * kb, 1.43, 0.06 * kb], [0.025, 0.025, 0.025], { m: true, w: 6, h: 5 });
+    case 2: { // Sling bag
+      K.seg('suit', [0.14, 1.44, Z + 0.012], [-0.13, 1.1, Z + 0.03], 0.022, 0.022, { n: 6, flat: 0.3 });
+      K.box('cloth', [-0.1, 1.06, Z + 0.065], 0.23, 0.17, 0.11);
+      K.box('armor', [-0.1, 1.13, Z + 0.07], 0.23, 0.05, 0.12);
+      K.box('trim', [-0.1, 1.1, Z + 0.133], 0.04, 0.03, 0.01);
+      K.box('trim', [-0.2, 1.06, Z + 0.065], 0.012, 0.1, 0.06);
       break;
     }
-    case 3: { // Cables + battery box
-      K.blob('trim', [0, 1.22, B + 0.05], [0.09, 0.12, 0.045], { w: 10, h: 7 });
-      K.blob('glow', [0.03, 1.22, B + 0.09], [0.012, 0.07, 0.006], { m: true, w: 6, h: 5 });
-      for (const [R, y, z] of [[0.06, 1.335, B * 0.8], [0.075, 1.31, B * 0.85]]) {
-        K.torus('trim', [0.11, y, z], R, 0.008, { m: true, rs: 5, ts: 12, arc: PI, r: [0, 0.6, 0] });
-      }
-      K.seg('trim', [0.07, 1.15, B + 0.035], [0.1, 0.98, B * 0.7], 0.008, 0.008, { m: true, n: 6 });
+    case 3: { // Radio pack
+      K.box('suit', [0, 1.26, Z + 0.035], 0.29, 0.31, 0.04);
+      K.box('trim', [0, 1.26, Z + 0.1], 0.25, 0.26, 0.1);
+      K.box('armor', [0, 1.26, Z + 0.155], 0.2, 0.17, 0.012);
+      for (const x of [-0.07, 0.0, 0.07]) K.cyl('glow', [x, 1.36, Z + 0.165], 0.012, 0.012, 0.015, { n: 8, r: [PI / 2, 0, 0] });
+      K.cyl('team', [0.1, 1.31, Z + 0.158], 0.014, 0.014, 0.012, { n: 8, r: [PI / 2, 0, 0] });
+      K.seg('trim', [0.1, 1.39, Z + 0.1], [0.115, 1.76, Z + 0.12], 0.007, 0.004, { n: 5 });
+      K.blob('trim', [0.1, 1.395, Z + 0.1], [0.018, 0.016, 0.018], { w: 6, h: 5 });
+      K.box('suit', [-0.15, 1.2, Z + 0.1], 0.03, 0.16, 0.06);
       break;
     }
-    case 4: { // Fins
-      K.blob('trim', [0.06, 1.28, B + 0.03], [0.04, 0.05, 0.03], { m: true, w: 8, h: 5 });
-      const d = [0.35, 0.8, 0.45];
-      K.cone('armor', [0.06, 1.28, B + 0.03], d, 0.06, 0.38, { m: true, n: 4, flat: 0.25 });
-      K.seg('glow', [0.065, 1.3, B + 0.04], [0.065 + d[0] * 0.28, 1.3 + d[1] * 0.28, B + 0.04 + d[2] * 0.28], 0.005, 0.003, { m: true, n: 5 });
+    case 4: { // Bedroll + canteen
+      K.box('suit', [0, 1.28, Z + 0.03], 0.22, 0.28, 0.04);
+      K.cyl('cloth', [0, 1.44, Z + 0.075], 0.062, 0.062, 0.36, { n: 12, r: [0, 0, PI / 2] });
+      K.torus('trim', [0.18, 1.44, Z + 0.075], 0.055, 0.008, { m: true, rs: 4, ts: 12, r: [0, PI / 2, 0] });
+      K.torus('suit', [0.1, 1.44, Z + 0.075], 0.064, 0.01, { m: true, rs: 4, ts: 12, r: [0, PI / 2, 0] });
+      K.cyl('armor', [-0.13, 1.03, Z + 0.06], 0.058, 0.058, 0.055, { n: 12, r: [PI / 2, 0, 0] });
+      K.cyl('trim', [-0.13, 1.03, Z + 0.093], 0.024, 0.03, 0.025, { n: 8, r: [PI / 2, 0, 0] });
+      K.box('suit', [-0.13, 1.0, Z + 0.04], 0.13, 0.06, 0.06);
       break;
     }
-    case 5: { // Halo
-      K.torus('glow', [0, 1.62, B + 0.12], 0.17, 0.011, { rs: 5, ts: 28, r: [0.15, 0, 0] });
-      K.seg('trim', [0, 1.42, B + 0.03], [0, 1.55, B + 0.1], 0.01, 0.008, { n: 5 });
+    case 5: { // Medic bag
+      K.box('cloth', [0, 1.26, Z + 0.085], 0.3, 0.3, 0.15);
+      K.box('armor', [0, 1.42, Z + 0.085], 0.28, 0.035, 0.16);
+      K.box('trim', [0, 1.27, Z + 0.164], 0.17, 0.17, 0.008);
+      K.box('team', [0, 1.27, Z + 0.17], 0.13, 0.04, 0.008);
+      K.box('team', [0, 1.27, Z + 0.17], 0.04, 0.13, 0.008);
+      K.torus('trim', [0, 1.445, Z + 0.085], 0.05, 0.007, { rs: 4, ts: 12, arc: PI, r: [0, 0, 0] });
+      K.box('suit', [0.15, 1.4, Z + 0.02], 0.03, 0.06, 0.03, { m: true });
       break;
     }
-    case 6: { // Wings
-      K.blob('trim', [0.05, 1.3, B + 0.03], [0.04, 0.05, 0.03], { m: true, w: 8, h: 5 });
-      const ws = [[[0.85, 0.5, 0.45], 0.62], [[0.95, 0.15, 0.35], 0.55], [[0.8, -0.2, 0.4], 0.45]];
-      for (const [d, len] of ws) {
-        K.cone('armor', [0.06, 1.3, B + 0.03], d, 0.05, len, { m: true, n: 4, flat: 0.2 });
-        K.seg('glow', [0.065, 1.3, B + 0.035], [0.065 + d[0] * len * 0.9, 1.3 + d[1] * len * 0.9, B + 0.035 + d[2] * len * 0.9], 0.005, 0.003, { m: true, n: 5 });
-      }
+    default: { // Sniper-rifle case, slung diagonally
+      const a = 0.38, ca = Math.cos(a), sa = Math.sin(a);
+      const at = (t, dz = 0) => [0.03 - sa * t, 1.22 + ca * t, Z + 0.06 + dz];
+      K.box('trim', at(0), 0.1, 0.94, 0.085, { r: [0, 0, a] });
+      for (const t of [-0.28, 0.0, 0.28]) K.box('suit', at(t, 0.0), 0.108, 0.032, 0.093, { r: [0, 0, a] });
+      for (const t of [-0.12, 0.14]) K.box('armor', at(t, 0.046), 0.03, 0.022, 0.01, { r: [0, 0, a] });
+      K.box('cloth', at(0.46), 0.1, 0.02, 0.085, { r: [0, 0, a] });
+      K.box('cloth', at(-0.46), 0.1, 0.02, 0.085, { r: [0, 0, a] });
       break;
     }
-    default: break;
   }
-  void sx;
 }
 
 // ---------------------------------------------------------------- assemble
 function makeMaterials(L, teamColor, textures) {
-  const MAT_PARAMS = [
-    { metalness: 0.6, roughness: 0.35 },
-    { metalness: 0.85, roughness: 0.4 },
-    { metalness: 0.3, roughness: 0.45 },
-    { metalness: 0.5, roughness: 0.45 },
-    { metalness: 0.05, roughness: 0.8 },
-    { metalness: 0.2, roughness: 0.7 },
-    { metalness: 0.95, roughness: 0.28 },
-    { metalness: 0.35, roughness: 0.5 },
-  ];
+  // [metalness, roughness] per uniform finish: cloth for the camos, a little sheen on the gold trim
+  const MAT_PARAMS = [[0.1, 0.8], [0.05, 0.9], [0.05, 0.9], [0.1, 0.85], [0.15, 0.7], [0.05, 0.9], [0.8, 0.35], [0.1, 0.85]];
   const mp = MAT_PARAMS[L.mat];
-  const armorParams = { color: textures ? 0xffffff : L.c1, metalness: mp.metalness, roughness: mp.roughness };
+  const armorParams = { color: textures ? 0xffffff : L.c1, metalness: mp[0], roughness: mp[1] };
   if (textures) armorParams.map = textures.map;
-  if ((L.mat === 5 || L.mat === 7) && textures && textures.emissive) {
-    armorParams.emissive = 0xffffff;
-    armorParams.emissiveMap = textures.emissive;
-    armorParams.emissiveIntensity = 1;
-  }
   const armor = new THREE.MeshStandardMaterial(armorParams);
-  const clothParams = { color: textures ? 0xffffff : L.c1, metalness: Math.min(mp.metalness, 0.15), roughness: 0.75, side: THREE.DoubleSide };
+  const clothParams = { color: textures ? 0xffffff : L.c1, metalness: Math.min(mp[0], 0.15), roughness: Math.max(0.8, mp[1]), side: THREE.DoubleSide };
   if (textures) clothParams.map = textures.map;
   return {
     armor,
     cloth: new THREE.MeshStandardMaterial(clothParams),
-    suit: new THREE.MeshStandardMaterial({ color: L.c2, metalness: 0.05, roughness: 0.85, side: THREE.DoubleSide }),
-    trim: new THREE.MeshStandardMaterial({ color: 0x4a4f58, metalness: 0.85, roughness: 0.35 }),
+    suit: new THREE.MeshStandardMaterial({ color: L.c2, metalness: 0.05, roughness: 0.9, side: THREE.DoubleSide }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x2a2e34, metalness: 0.7, roughness: 0.4 }),
     skin: new THREE.MeshStandardMaterial({ color: 0xb5a695, metalness: 0, roughness: 0.8 }),
     glow: new THREE.MeshBasicMaterial({ color: L.glow }),
     team: new THREE.MeshBasicMaterial({ color: Number.isFinite(teamColor) ? teamColor : 0xffffff }),
@@ -714,7 +615,7 @@ export function buildCharacter(look, teamColor) {
   const st = STYLES[L.model];
   const K = new Kit();
   buildBody(K, L, st);
-  buildHelm(K, L, st);
+  buildHelm(K, L, st, true);
   buildShoulders(K, L, st);
   buildBack(K, L, st);
 

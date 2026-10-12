@@ -59,6 +59,8 @@ export class RigAnimator {
     hold = null;
     /** 0..1: how far the second hand is on a weapon that rests one-handed (1 = both hands, the only state without `hold.rest`). */
     grip = 1;
+    /** When set (0 or 1) it decides whether the second hand is on the weapon, instead of the swing timer. */
+    gripForce = undefined;
     sinceSwing = 99;
     sh = newShoutPose();
     /** The Models page's turn of every bone (radians), added to whatever the animation asks for. */
@@ -236,7 +238,7 @@ export class RigAnimator {
             this.sinceSwing = 0;
         else
             this.sinceSwing += dt;
-        const gripT = !hold?.rest || this.sinceSwing < (hold.rest.grace ?? 1.2) ? 1 : 0;
+        const gripT = this.gripForce !== undefined ? this.gripForce : !hold?.rest || this.sinceSwing < (hold.rest.grace ?? 1.2) ? 1 : 0; // gripForce: the game says whether the second hand is on the weapon
         this.grip += (gripT - this.grip) * (1 - Math.exp(-(gripT ? 26 : 5) * dt));
         if (hold) {
             // both hands on the weapon: a small bob with the stride instead of the arms swinging against each other

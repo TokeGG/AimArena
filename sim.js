@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.24.5'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.25.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -35,10 +35,10 @@ export const SPELLS = {
   heal: { name: 'Heal', cd: 18, cost: 2, desc: 'Instantly restore 50 HP.' },
   shockwave: { name: 'Shockwave', cd: 10, cost: 2, aim: true, desc: 'Press, then shoot: the enemy you hit is pushed straight back. No damage.' },
   pushback: { name: 'Pushback', cd: 10, cost: 2, desc: 'Blast that shoves every enemy within 7m away from you. No damage.' },
-  bind: { name: 'Bind', cd: 11, cost: 2, desc: 'Your next rifle shot roots the enemy it hits for 1.8s (6s to use it).' },
+  bind: { name: 'Bind', cd: 11, cost: 2, desc: 'Your next shot roots the enemy it hits for 1.8s (6s to use it).' },
   firepool: { name: 'Fire Pool', cd: 14, cost: 2, aim: true, desc: 'Press, then shoot: ignites the ground where it lands, 3m wide, burns enemies for 5s.' },
   nova: { name: 'Frost Nova', cd: 12, cost: 2, desc: 'Blast within 5m: 12 damage and 3s slow on enemies.' },
-  barbed: { name: 'Barbed Rounds', cd: 14, cost: 1, desc: '6s: rifle hits make the target bleed (worse when moving).' },
+  barbed: { name: 'Barbed Rounds', cd: 14, cost: 1, desc: '6s: pistol hits make the target bleed (worse when moving).' },
   blink: { name: 'Blink', cd: 9, cost: 2, desc: 'Teleport 9m forward where you look (stops at walls).' },
   grapple: { name: 'Grapple', cd: 8, cost: 2, aim: true, desc: 'Press, then shoot a wall: hooks it and pulls you there (up to 28m).' },
   smoke: { name: 'Smoke', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: a smoke cloud where it lands. Blocks sight for 7s.' },
@@ -47,10 +47,10 @@ export const SPELLS = {
   mark: { name: 'Mark', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: the enemy you hit is seen by your team through walls for 5s.' },
   gravity: { name: 'Gravity Well', cd: 16, cost: 2, aim: true, desc: 'Press, then shoot: a field where it lands pulls everything to its centre for 2.5s and slows enemies.' },
   polymorph: { name: 'Polymorph', cd: 18, cost: 2, aim: true, desc: 'Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move but cannot shoot or use skills.' },
-  overcharge: { name: 'Overcharge', cd: 14, cost: 2, desc: 'Your next rifle shot deals double damage (6s to use it).' },
+  overcharge: { name: 'Overcharge', cd: 14, cost: 2, desc: 'Your next shot deals double damage (6s to use it).' },
 };
 // `aim: true` skills are armed with their key, then fired by your next shot (no ammo used). The rest cast instantly,
-// except Bind / Barbed / Overcharge, which buff your next rifle shot.
+// except Bind / Barbed / Overcharge, which buff your next shot.
 // Skill points: you pick 3 skills but can only spend this many points on them.
 export const LOADOUT_BUDGET = 5;
 export const loadoutCost = (ids) => ids.reduce((a, id) => a + (SPELLS[id] ? SPELLS[id].cost : 9), 0);
@@ -62,13 +62,21 @@ export const DEFAULT_LOADOUT = ['dash', 'heal', 'shield'];
 // Every character plays exactly the same (100 HP, same speed). The "model" is only the body style you wear;
 // the rest of your look (helmet, shoulders, back piece, material, colours) lives in `look` below.
 export const MODELS = {
-  warrior: { name: 'Warrior', hp: 150, speed: 7, healMult: 1, blurb: 'Plate, mail and a horned great helm' },
-  striker: { name: 'Striker', hp: 150, speed: 7, healMult: 1, blurb: 'Plated combat armour' },
-  vanguard: { name: 'Vanguard', hp: 150, speed: 7, healMult: 1, blurb: 'Hulking axe-bearer, built like a wall' },
-  phantom: { name: 'Phantom', hp: 150, speed: 7, healMult: 1, blurb: 'Hooded shadow assassin' },
-  warden: { name: 'Warden', hp: 150, speed: 7, healMult: 1, blurb: 'Horned abyssal sentinel' },
+  urban: { name: 'Urban Enforcer', side: 'enforcer', slot: 0, hp: 150, speed: 7, healMult: 1, blurb: 'Dark urban-assault kit, helmet and visor' },
+  tactical: { name: 'Tactical Enforcer', side: 'enforcer', slot: 1, hp: 150, speed: 7, healMult: 1, blurb: 'Light-green SWAT kit with a vest and radio' },
+  raider: { name: 'Raider', side: 'attacker', slot: 0, hp: 150, speed: 7, healMult: 1, blurb: 'Masked attacker in a sweater and tactical belt' },
+  shadow: { name: 'Shadow Attacker', side: 'attacker', slot: 1, hp: 150, speed: 7, healMult: 1, blurb: 'Balaclava, plain top and heavy boots' },
 };
-export const DEFAULT_MODEL = 'warrior';
+export const DEFAULT_MODEL = 'urban';
+export const SIDES = { enforcer: { name: 'Enforcers', short: 'CT', team: 0 }, attacker: { name: 'Attackers', short: 'T', team: 1 } };
+/** The model a player wears: in team matches team 0 plays the Enforcers and team 1 the Attackers (same slot on the other side), in free-for-all anyone wears what they picked. */
+export function modelForTeam(key, team) {
+  const m = MODELS[key] || MODELS[DEFAULT_MODEL];
+  if (team !== 0 && team !== 1) return Object.hasOwn(MODELS, key) ? key : DEFAULT_MODEL;
+  const want = team === 0 ? 'enforcer' : 'attacker';
+  if (m.side === want) return Object.keys(MODELS).find((k) => MODELS[k] === m);
+  return Object.keys(MODELS).find((k) => MODELS[k].side === want && MODELS[k].slot === m.slot) || DEFAULT_MODEL;
+}
 
 // Status tuning (shared so the client HUD and server agree)
 export let SLOW_FACTOR = 0.55;
@@ -294,20 +302,20 @@ export function rayPlayer(ox, oy, oz, dx, dy, dz, p, radius = HIT_R) {
 
 // ---------------------------------------------------------------- character look (cosmetic only)
 export const LOOK_PARTS = {
-  helm: ['Visor helm', 'Hood', 'Horned', 'Crest', 'Faceplate', 'Bare head', 'Crown', 'Skull mask'],
-  shoulder: ['None', 'Pauldrons', 'Spikes', 'Mantle', 'Orbs', 'Crystals'],
-  back: ['None', 'Jetpack', 'Cape', 'Cables', 'Fins', 'Halo', 'Wings'],
-  mat: ['Alloy', 'Brushed steel', 'Carbon weave', 'Hex plating', 'Camo', 'Molten', 'Gilded', 'Void'],
-  gun: ['Classic AK', 'Redline', 'Jungle Camo', 'Wasteland', 'Frostbite', 'Neon Grid', 'Inferno', 'Toxic', 'Gilded', 'Void Prism'], // rifle skin, seen by everyone
-  fx: ['Burst', 'Embers', 'Frost shatter', 'Lightning', 'Confetti', 'Ghost rise', 'Gold coins', 'Void collapse'], // what everyone sees when YOU get a kill
+  helm: ['Standard issue', 'Tactical beanie', 'Boonie hat', 'Night-vision goggles', 'Gas mask', 'Ballistic faceguard', 'Cap + shades', 'Beret'], // worn over the body's own head gear
+  shoulder: ['None', 'Armour plates', 'Radio + mic', 'Rank tabs', 'Tac light', 'Flag + patch rig'],
+  back: ['None', 'Assault pack', 'Sling bag', 'Radio pack', 'Bedroll + canteen', 'Medic bag', 'Rifle case'],
+  mat: ['Standard', 'Woodland camo', 'Desert camo', 'Urban grey', 'Night black', 'Arctic white', 'Gold trim', 'Digital camo'], // uniform finish
+  gun: ['Factory Issue', 'Dune Camo', 'Candy Apple', 'Aqua Spirit', 'Ember Burner', 'Sunset Fade', 'Neon Noir', 'Gamma Burst', 'Night Galaxy', 'Dragon Ink'], // pistol finish, seen by everyone
+  fx: ['Muzzle burst', 'Sparks', 'Glass shatter', 'Flashbang pop', 'Confetti', 'Ghost rise', 'Gold coins', 'Smoke implosion'], // what everyone sees when YOU get a kill
 };
 export const LOOK_PALETTES = {
-  c1: ['#2b2f3a', '#8c939f', '#e8e6df', '#b3282d', '#d9822b', '#d6b24a', '#3f8f5a', '#2d6fd6', '#6a3fc2', '#c95a9a', '#1b1b1f', '#55616b'],
-  c2: ['#14161c', '#3a3f4a', '#6b4a2a', '#7a1f24', '#1f3a5a', '#2a4a35', '#4a2a6a', '#b8bcc4', '#d6b24a', '#8c4a2a', '#222a2a', '#5a5f6b'],
+  c1: ['#2b2f3a', '#8c939f', '#e8e6df', '#4b5a35', '#7a6a48', '#3d4e63', '#8a2b2b', '#b3782d', '#556b2f', '#1b1b1f', '#55616b', '#d6b24a'],
+  c2: ['#14161c', '#3a3f4a', '#6b4a2a', '#7a1f24', '#1f3a5a', '#2a4a35', '#3a3326', '#b8bcc4', '#4b5a35', '#8c4a2a', '#222a2a', '#5a5f6b'],
   glow: ['#35e0ff', '#7dff6a', '#ff8a1f', '#ff3b5c', '#c27bff', '#ffe14a', '#ffffff', '#4a8bff'],
 };
 const HEX = /^#[0-9a-f]{6}$/i;
-export const DEFAULT_LOOK = { model: 'warrior', helm: 0, shoulder: 1, back: 1, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
+export const DEFAULT_LOOK = { model: 'urban', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
 const intIn = (v, n, d) => (Number.isInteger(v) && v >= 0 && v < n ? v : d);
 /** Any input -> a complete, valid look. */
 export function sanitizeLook(raw) {
@@ -349,7 +357,7 @@ export function randomLook(rnd = Math.random) {
 export const XP_PER_KILL = 5, XP_MATCH = 40, XP_WIN = 60, MAX_LEVEL = 30;
 /** Level needed for each option of a look part (index = option). Level 1 options are free for everybody, guests included. */
 export const LOOK_UNLOCK = {
-  helm: [1, 1, 4, 8, 12, 1, 18, 22],
+  helm: [1, 1, 4, 8, 12, 15, 18, 22],
   shoulder: [1, 1, 5, 9, 15, 24],
   back: [1, 1, 3, 7, 11, 16, 27],
   mat: [1, 1, 4, 7, 10, 14, 20, 26],

@@ -84,8 +84,8 @@ export const STYLE_FIELDS = {
 };
 /** The gun hold of both arms (radians; x negative = forward): right / left arm pitch, roll, elbow. */
 export const HOLD_FIELDS = {
-  rx: ['Right arm forward / back', -2.2, 1, 0.01, -0.95, ''], rz: ['Right arm in / out', -1.2, 1.2, 0.01, 0.2, ''], re: ['Right elbow bend', -2.4, 0.4, 0.01, -1.0, ''],
-  lx: ['Left arm forward / back', -2.2, 1, 0.01, -1.0, ''], lz: ['Left arm in / out', -1.2, 1.2, 0.01, -0.55, ''], le: ['Left elbow bend', -2.4, 0.4, 0.01, -1.1, ''],
+  rx: ['Right arm forward / back', -2.2, 1, 0.01, -1.45, ''], rz: ['Right arm in / out', -1.2, 1.2, 0.01, 0.5, ''], re: ['Right elbow bend', -2.4, 0.4, 0.01, -0.15, ''],
+  lx: ['Left arm forward / back', -2.2, 1, 0.01, -1.4, ''], lz: ['Left arm in / out', -1.2, 1.2, 0.01, -0.8, ''], le: ['Left elbow bend', -2.4, 0.4, 0.01, -0.1, ''],
 };
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** Only known numbers inside their bounds survive: { bones: {name: {rx..}}, pose: {...}, style: {...} } (degrees as the editor shows them). */

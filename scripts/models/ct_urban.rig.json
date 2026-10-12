@@ -1,0 +1,131 @@
+{
+ "height": 1.85,
+ "textureSize": 1024,
+ "headY": 0.84,
+ "smooth": 0.03,
+ "splitArms": 0.62,
+ "joints": {
+  "hips": [
+   0,
+   0.5,
+   0
+  ],
+  "spine": [
+   0,
+   0.61,
+   0
+  ],
+  "chest": [
+   0,
+   0.735,
+   0
+  ],
+  "neck": [
+   0,
+   0.84,
+   0.005
+  ],
+  "head": [
+   0,
+   0.9,
+   0.015
+  ],
+  "headTop": [
+   0,
+   0.995,
+   0.01
+  ],
+  "shoulder": [
+   0.045,
+   0.8,
+   0
+  ],
+  "upperarm": [
+   0.125,
+   0.795,
+   0
+  ],
+  "forearm": [
+   0.25,
+   0.625,
+   0
+  ],
+  "hand": [
+   0.31,
+   0.52,
+   0.01
+  ],
+  "handTip": [
+   0.335,
+   0.475,
+   0.02
+  ],
+  "thigh": [
+   0.06,
+   0.5,
+   0
+  ],
+  "shin": [
+   0.065,
+   0.295,
+   0.01
+  ],
+  "foot": [
+   0.07,
+   0.075,
+   -0.01
+  ],
+  "toe": [
+   0.07,
+   0.02,
+   0.06
+  ]
+ },
+ "regions": [
+  {
+   "part": "head",
+   "box": {
+    "y": [
+     0.84,
+     1.1
+    ]
+   }
+  }
+ ],
+ "attach": {
+  "attach_hand_l": {
+   "bone": "hand_l",
+   "off": [
+    0,
+    -0.03,
+    0.015
+   ]
+  },
+  "attach_hand_r": {
+   "bone": "hand_r",
+   "off": [
+    0,
+    -0.03,
+    0.015
+   ]
+  }
+ },
+ "runtime": {
+  "headCenter": [
+   0,
+   0.905,
+   0.005
+  ],
+  "headR": 0.062,
+  "shoulderJoint": [
+   0.17,
+   0.775,
+   0
+  ],
+  "chestBackZ": 0.085,
+  "torsoW": 0.26,
+  "deadY": 0.133
+ },
+ "src": "/root/.claude/uploads/e2bd5bd3-5960-56ce-957b-1fc3d247ea6c/5b4651b9-ct_urban.glb",
+ "relaxArms": 22
+}

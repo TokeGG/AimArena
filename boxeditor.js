@@ -42,7 +42,7 @@ function measure(key) {
   return (restBoxes[key] = out);
 }
 
-export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
+export function makeBoxEditor({ stage, anim, onEdit, el, key = 'urban' }) {
   const raycaster = new THREE.Raycaster();
   const st = { on: true, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
   const panel = el('div', 'bxpanel'); const arrows = el('div', 'bxarrows'); const bar = el('div', 'dmapbar');

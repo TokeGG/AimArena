@@ -2,10 +2,9 @@
 // procedural soldiers wear, fitted to each body from its own measurements and carried by its bones. An option other than the first
 // replaces the body's own helm / pauldrons / back piece; the armour finish and main colour tint the body's own skin.
 import * as THREE from 'three';
-import { buildCosmeticParts } from './character.js';
+import { buildCosmeticParts, finishTexture } from './character.js';
 
 const FIT = 1.85 / 1.8; // the rigged bodies stand 1.85 m, the procedural ones 1.8 m
-const MAT_PARAMS = [[0.6, 0.35], [0.85, 0.4], [0.3, 0.45], [0.5, 0.45], [0.05, 0.8], [0.2, 0.7], [0.95, 0.28], [0.35, 0.5]]; // [metalness, roughness] per finish
 const fits = {}; // look key → measurements of the body at rest
 
 /** Where the body is, measured once from its rest pose (group space, facing -Z): head size, chest back plane, shoulder width. */
@@ -37,6 +36,41 @@ function measure(kn, key) {
   return (fits[key] = f);
 }
 
+
+// how each uniform finish treats the body's own material: pattern overlay amount (camo), plain darkening, or gold highlights
+const FINISH = {
+  0: { tint: 0.2 }, 1: { pat: 0.92 }, 2: { pat: 0.92 }, 3: { pat: 0.9 }, 4: { dark: 0.38 }, 5: { pat: 0.92, rough: 0.95 }, 6: { gold: 0.6, metal: 0.45 }, 7: { pat: 0.92 },
+};
+/** Tint / overlay one of the body's materials with the look's uniform finish. The pattern is multiplied by the body's own lightness, so folds, webbing and seams stay readable; skin tones are left alone. */
+function finish(mat, look) {
+  if (!mat.isMeshStandardMaterial) return;
+  const F = FINISH[look.mat] || FINISH[0];
+  if (F.tint) mat.color.lerp(new THREE.Color(look.c1 || '#2b2f3a'), F.tint);
+  if (F.dark) mat.color.multiplyScalar(F.dark);
+  if (F.rough) mat.roughness = Math.max(mat.roughness, F.rough);
+  if (F.metal) mat.metalness = Math.max(mat.metalness, F.metal);
+  const tex = F.pat ? finishTexture(look.mat) : null;
+  if ((!tex && !F.gold) || !mat.map) return;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uPat = { value: tex || null };
+    sh.uniforms.uAmt = { value: F.pat || 0 };
+    sh.uniforms.uGold = { value: F.gold || 0 };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uPat;\nuniform float uAmt;\nuniform float uGold;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec3 b0 = diffuseColor.rgb;
+        float lum = dot(b0, vec3(0.299, 0.587, 0.114));
+        float skin = smoothstep(0.03, 0.12, b0.r - b0.b) * step(b0.g, b0.r) * step(0.2, lum);
+        if (uAmt > 0.0) { vec3 pc = texture2D(uPat, vMapUv * 3.0).rgb; b0 = mix(b0, pc * (0.5 + 1.5 * lum), uAmt * (1.0 - skin)); }
+        if (uGold > 0.0) b0 += vec3(0.85, 0.65, 0.2) * smoothstep(0.18, 0.5, lum) * uGold * (1.0 - skin);
+        diffuseColor.rgb = b0;
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'uniformfinish';
+  mat.needsUpdate = true;
+}
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** Matrix: character space → group space for a part anchored at `charAt` and put at `at`, scaled by (sx, sy, sz). */
 function place(charAt, at, sx, sy, sz) {
@@ -63,23 +97,14 @@ export function dressRigged(kn, look, teamColor, key) {
   const slotOf = (m) => m.name.replace(/^part_/, '').split('__')[0];
   const hide = (slot) => { for (const m of skins) if (slotOf(m) === slot) m.visible = false; };
 
-  // the armour finish and main colour reach the body's own skin (the texture still shows through)
-  const mp = MAT_PARAMS[look.mat] || MAT_PARAMS[0];
-  const c1 = new THREE.Color(look.c1 || '#2b2f3a');
+  // the uniform finish reaches the body's own clothes (the texture's folds and webbing still show through)
   for (const m of skins) {
-    if (/axe/i.test(m.name)) continue;
-    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
-      if (!mat.isMeshStandardMaterial) continue;
-      mat.metalness = mat.metalness * 0.5 + mp[0] * 0.5;
-      mat.roughness = mat.roughness * 0.5 + mp[1] * 0.5;
-      mat.color.lerp(c1, 0.28);
-      if (look.mat === 5 || look.mat === 7) { mat.emissive = new THREE.Color(look.glow || '#35e0ff'); mat.emissiveIntensity = 0.12; }
-    }
+    if (slotOf(m) !== 'body') continue; // the head part carries the face
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) finish(mat, look);
   }
 
-  // helm: replaces the body's own helm
+  // headwear: worn over the body's own head (the face and its own helmet stay underneath, so the hat is a little roomier than the skull)
   if (look.helm > 0 && bones.head) {
-    hide('head');
     const hc = u.meta && u.meta.headCenter ? u.meta.headCenter : [0, 2, 0];
     const at = new THREE.Vector3(-hc[0] * u.scale, hc[1] * u.scale, -hc[2] * u.scale); // the file faces +Z: the pivot turns it half way
     const s = clamp((f.headHalf / 0.125) * 1.02, 1.0, 1.3) * FIT;

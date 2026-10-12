@@ -1,0 +1,9 @@
+{
+  "glock": {
+    "out": "glock.glb", "up": [-1, 0, 0], "face": [0, 0, 1], "length": 0.5, "grip": 0.2, "textureSize": 1024, "jpegQuality": 82,
+    "parts": [{ "name": "weapon" }],
+    "decimate": [{ "match": ".*", "tris": 9000 }],
+    "materials": { "0": { "size": 1024, "metallic": 0.35, "roughness": 0.5 } },
+    "credit": { "title": "Glock 17 (CS2)", "author": "provided by the owner" }
+  }
+}

@@ -94,7 +94,7 @@ function dropZone(elm, onFile, note) {
 export function modelsPage({ nav, detail, ctx }) {
   const { draft, items, api, say, paint, refreshCount } = ctx;
   nav.innerHTML = '';
-  const BODY_LOOKS = [['warrior', 'Warrior'], ['phantom', 'Phantom'], ['warden', 'Warden'], ['vanguard', 'Vanguard']];
+  const BODY_LOOKS = [['urban', 'Urban Enforcer'], ['tactical', 'Tactical Enforcer'], ['raider', 'Raider'], ['shadow', 'Shadow Attacker']];
   const slots = [['body', 'Player body', 'the soldier everyone sees'], ['gun', 'Gun', 'held in the hand and in first person']];
   nav.appendChild(el('div', 'dgroup', '▼ Slots'));
   for (const [id, name, sub] of slots) {
@@ -107,8 +107,8 @@ export function modelsPage({ nav, detail, ctx }) {
   if (ctx.modelSlot !== 'gun') {
     nav.appendChild(el('div', 'dgroup', '▼ Built-in bodies'));
     for (const [id, name] of BODY_LOOKS) {
-      const b = el('button', 'dnavitem' + ((ctx.bodyLook || 'warrior') === id ? ' on' : '')); b.append(el('span', 'dnavic', '🧍'), el('span', 'dnavname', name));
-      const mine = id === 'warrior' ? { bones: draft.anim.bones, pose: draft.anim.pose, style: draft.anim.style, hold: draft.anim.hold } : (draft.anim.looks || {})[id];
+      const b = el('button', 'dnavitem' + ((ctx.bodyLook || 'urban') === id ? ' on' : '')); b.append(el('span', 'dnavic', '🧍'), el('span', 'dnavname', name));
+      const mine = id === 'urban' ? { bones: draft.anim.bones, pose: draft.anim.pose, style: draft.anim.style, hold: draft.anim.hold } : (draft.anim.looks || {})[id];
       if (mine && Object.values(mine).some(Boolean)) b.appendChild(el('small', '', 'edited'));
       b.onclick = () => { ctx.bodyLook = id; ctx.modelSlot = 'body'; paint(); }; nav.appendChild(b);
     }
@@ -123,8 +123,8 @@ export function modelsPage({ nav, detail, ctx }) {
   }
 
   const slot = ctx.modelSlot; const a = draft.active[slot];
-  const look = ctx.bodyLook || 'warrior';
-  const rigAnim = look === 'warrior' ? draft.anim : ((draft.anim.looks ||= {})[look] ||= {}); // this body's own edits
+  const look = ctx.bodyLook || 'urban';
+  const rigAnim = look === 'urban' ? draft.anim : ((draft.anim.looks ||= {})[look] ||= {}); // this body's own edits
   detail.innerHTML = '';
   const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', slot === 'body' ? 'Player body' : 'Gun'));
   const rs = el('button', 'dsmall', '↺ Back to built-in'); rs.onclick = () => { draft.active[slot] = null; paint(); }; head.appendChild(rs); detail.appendChild(head);

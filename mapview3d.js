@@ -1,55 +1,156 @@
-// A live 3D look at the map being edited (like MMO Arena's 3D map view): orbit with the mouse, the walls follow every edit.
+// The map editor's 3D view. It draws the map with the REAL game renderer (world.js buildWorld, with the map's own theme and
+// arena style), so what the editor shows is what players get. Three cameras: top-down, 3D (orbit / pan / zoom toward the mouse,
+// like MMO Arena's map view) and a first-person walk-through at eye height from a chosen spawn. The piece picked in the 2D editor
+// is outlined here, and the view rebuilds a moment after every edit.
 import * as THREE from 'three';
-import { Stage } from '/devmodels.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MAPS, registerCustomMap, hideCustomMap, cleanWallPiece } from '/sim.js';
+import { buildWorld } from '/world.js';
 
-const KIND_COLOR = { temple: 0xb9a98a, shield: 0x59b8ff, cover: 0x8a8f9c, low: 0x7a6a52, ramp: 0xc9b57a, walkway: 0x6fa5a0 };
-/** A wedge from the ground (or y0) up to h, rising toward `ramp` ('px' | 'nx' | 'pz' | 'nz'); centred on (0, 0). */
-function wedge(r) {
-  const x0 = -r.w / 2, x1 = r.w / 2, z0 = -r.d / 2, z1 = r.d / 2, lo = r.y0 || 0;
-  const u = (x, z) => { const a = r.ramp === 'px' ? (x - x0) / r.w : r.ramp === 'nx' ? (x1 - x) / r.w : r.ramp === 'pz' ? (z - z0) / r.d : (z1 - z) / r.d; return lo + (r.h - lo) * a; };
-  const C = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], P = (i, up) => [C[i][0], up ? u(C[i][0], C[i][1]) : 0, C[i][1]];
-  const quads = [[P(0, 1), P(3, 1), P(2, 1), P(1, 1)], [P(0, 0), P(1, 0), P(2, 0), P(3, 0)]];
-  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quads.push([P(i, 0), P(j, 0), P(j, 1), P(i, 1)]); }
-  const pos = []; for (const q of quads) for (const k of [0, 1, 2, 0, 2, 3]) pos.push(...q[k]);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
-}
+const PREVIEW_ID = 'c_prevw0'; // a hidden custom map the preview is registered under (buildWorld reads maps by id)
+const EYE = 1.6, RADIUS = 0.4, WALK = 6;
+const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 
-/** `getRows()` returns the current wall rows ({kind,cx,cz,w,d,h}); `m` is the map definition (size, theme, spawns, hazards). */
-export function mapView3D(m, getRows, size = 520) {
-  const stage = new Stage(size);
-  const SZ = m.size;
-  const th = m.theme || {};
-  const marble = th.marble ?? 0x8c8a96, floorHex = typeof th.floor === 'string' ? th.floor : '#4a4458';
-  stage.scene.background = new THREE.Color(th.haze ?? 0x141018);
-  stage.renderer.setClearColor(th.haze ?? 0x141018);
-  const g = new THREE.Group();
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SZ * 2, SZ * 2), new THREE.MeshStandardMaterial({ color: new THREE.Color(floorHex), roughness: 0.95 }));
-  floor.rotation.x = -Math.PI / 2; g.add(floor);
-  const grid = new THREE.GridHelper(SZ * 2, SZ * 2 / 5, 0x000000, 0x000000); grid.material.opacity = 0.18; grid.material.transparent = true; grid.position.y = 0.01; g.add(grid);
-  for (const h of m.hazards || []) { const d = new THREE.Mesh(new THREE.CircleGeometry(h.r, 36), new THREE.MeshBasicMaterial({ color: 0xff5a1a })); d.rotation.x = -Math.PI / 2; d.position.set(h.x, 0.03, h.z); g.add(d); }
-  const spawn = (x, z, c) => { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.06, 20), new THREE.MeshBasicMaterial({ color: c })); s.position.set(x, 0.05, z); g.add(s); };
-  for (const s of m.spawns || []) { spawn(s.x, s.z, 0x3b82ff); spawn(-s.x, -s.z, 0xff5436); }
-  for (const s of m.ffaSpawns || []) spawn(s.x, s.z, 0x5be08d);
-  const walls = new THREE.Group(); g.add(walls);
-  // this stage's own lights are bright; add a sun with shadows so heights read
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(SZ * 0.6, SZ * 1.2, SZ * 0.4); g.add(sun);
-  let sig = '';
+/**
+ * `getDef()` returns the map being edited: { from, name, walls: [{minX,maxX,minZ,maxZ,h,y0,ramp,kind}], spawns, ffaSpawns, ffa, size }.
+ * Returns { el, refresh(), setSelection(walls[]), setMode(m), dispose() }; `el` holds the mode buttons and the canvas.
+ */
+export function mapView3D(getDef, opts = {}) {
+  const root = el('div', 'dview3');
+  const bar = el('div', 'dmapbar');
+  const modes = [['top', 'Top-down'], ['orbit', '3D'], ['walk', 'Walk (eye height)']];
+  const btn = {};
+  for (const [id, label] of modes) { const b = el('button', '', label); btn[id] = b; bar.appendChild(b); }
+  const spawnSel = document.createElement('select'); spawnSel.title = 'Where the walk-through starts'; spawnSel.style.display = 'none'; bar.appendChild(spawnSel);
+  const hint = el('span', 'dim dview3hint'); bar.appendChild(hint);
+  const canvas = el('canvas'); canvas.tabIndex = 0;
+  canvas.style.cssText = `position:static;inset:auto;display:block;width:100%;height:${opts.height || 440}px;border:1px solid #3d3352;border-radius:8px;background:#0f0d16;touch-action:none;outline:none`;
+  root.append(bar, canvas);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.08, 600); camera.rotation.order = 'YXZ';
+  scene.add(camera);
+  const overlay = new THREE.Group(); scene.add(overlay);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true; controls.zoomToCursor = true; controls.screenSpacePanning = true;
+  let world = null, mode = 'orbit', dirty = true, lastBuild = 0, dead = false, seen = false, sig = '', selection = [], def = null, SZ = 30;
+  const walk = { x: 0, z: 0, yaw: 0, pitch: 0, y: 0, keys: new Set(), look: null };
+
+  const wallsOf = (d) => (d.walls || []).map((w) => cleanWallPiece(w, 200).wall).filter(Boolean);
   const rebuild = () => {
-    const rows = getRows();
-    const s = JSON.stringify(rows);
-    if (s === sig) return; sig = s;
-    for (const c of [...walls.children]) { walls.remove(c); c.geometry.dispose(); c.material.dispose(); }
-    for (const r of rows) {
-      const mat = new THREE.MeshStandardMaterial({ color: KIND_COLOR[r.kind] ?? marble, roughness: 0.8, transparent: r.kind === 'shield', opacity: r.kind === 'shield' ? 0.55 : 1 });
-      if (r.ramp) { const mesh = new THREE.Mesh(wedge(r), mat); mesh.position.set(r.cx, 0, r.cz); walls.add(mesh); continue; }
-      const lo = r.y0 || 0; // a walkway floats from y0 up to h
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h - lo, r.d), mat);
-      mesh.position.set(r.cx, lo + (r.h - lo) / 2, r.cz); walls.add(mesh);
-    }
+    dirty = false; lastBuild = performance.now();
+    def = getDef(); if (!def || !MAPS[def.from]) return;
+    SZ = MAPS[def.from].size;
+    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns }); hideCustomMap(PREVIEW_ID);
+    if (world) world.dispose();
+    world = buildWorld(scene, PREVIEW_ID); world.setQuality(renderer, 'high');
+    // keep the world first and the camera / overlay in the scene root (buildWorld adds its own group)
+    drawOverlay(); fillSpawns();
+    if (!seen) { seen = true; setMode(mode, true); }
   };
-  stage.show(g, [0, 0, 0], [0, SZ * 1.5, SZ * 1.5]);
-  stage.camera.far = SZ * 8; stage.camera.updateProjectionMatrix();
-  stage.controls.autoRotate = false;
-  stage.tick = rebuild;
-  return stage;
+  const fillSpawns = () => {
+    const list = def.ffa ? def.ffaSpawns || [] : [...(def.spawns || []).map((s, i) => ({ ...s, label: `Blue spawn ${i + 1}` })), ...(def.spawns || []).map((s, i) => ({ x: -s.x, z: -s.z, yaw: (s.yaw || 0) + Math.PI, label: `Red spawn ${i + 1}` }))];
+    const keep = spawnSel.value, want = list.map((s, i) => s.label || `Spawn ${i + 1}`);
+    if (spawnSel.dataset.sig === want.join('|')) { spawnSel._list = list; return; }
+    spawnSel.dataset.sig = want.join('|'); spawnSel._list = list; spawnSel.innerHTML = '';
+    want.forEach((t, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `Eye at: ${t}`; spawnSel.appendChild(o); });
+    if (keep && Number(keep) < list.length) spawnSel.value = keep;
+  };
+  /** Selection outline, spawn posts. These are cheap, so they are redrawn on their own without rebuilding the world. */
+  function drawOverlay() {
+    for (const c of [...overlay.children]) { overlay.remove(c); c.geometry?.dispose(); c.material?.dispose(); }
+    if (!def) return;
+    const post = (x, z, col) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.2, 8), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8 })); m.position.set(x, 1.1, z); overlay.add(m); };
+    if (mode !== 'walk') {
+      if (def.ffa) for (const s of def.ffaSpawns || []) post(s.x, s.z, 0x5be08d);
+      else for (const s of def.spawns || []) { post(s.x, s.z, 0x3b82ff); post(-s.x, -s.z, 0xff5436); }
+    }
+    for (const w of selection) {
+      const lo = w.ramp ? 0 : w.y0 || 0, sx = w.maxX - w.minX, sz = w.maxZ - w.minZ, sy = Math.max(0.05, w.h - lo);
+      const g = new THREE.BoxGeometry(sx + 0.12, sy + 0.12, sz + 0.12);
+      const fill = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.22, depthWrite: false }));
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0xffe27a, depthTest: false, transparent: true }));
+      for (const m of [fill, line]) { m.position.set((w.minX + w.maxX) / 2, lo + sy / 2, (w.minZ + w.maxZ) / 2); m.renderOrder = 999; overlay.add(m); }
+    }
+  }
+
+  // ---- cameras
+  const setHint = () => {
+    hint.textContent = mode === 'top' ? 'Drag to slide, wheel zooms toward the mouse.' : mode === 'orbit' ? 'Drag to turn, right drag to slide, wheel zooms toward the mouse.' : 'Click the view, then W A S D to walk, drag to look, Shift runs.';
+  };
+  function setMode(m, silent) {
+    mode = m; for (const [id] of modes) btn[id].classList.toggle('on', id === m);
+    spawnSel.style.display = m === 'walk' ? '' : 'none';
+    controls.enabled = m !== 'walk';
+    controls.enableRotate = m === 'orbit';
+    controls.mouseButtons = { LEFT: m === 'orbit' ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.minPolarAngle = 0; controls.maxPolarAngle = m === 'orbit' ? Math.PI / 2 - 0.03 : 0.0001;
+    controls.minDistance = 2; controls.maxDistance = SZ * 6;
+    camera.rotation.set(0, 0, 0); camera.up.set(0, 1, 0);
+    if (m === 'top') { camera.fov = 40; camera.position.set(0, (SZ * 1.05) / Math.tan((20 * Math.PI) / 180), 0.001); controls.target.set(0, 0, 0); }
+    else if (m === 'orbit') { camera.fov = 50; camera.position.set(SZ * 0.9, SZ * 0.95, SZ * 1.25); controls.target.set(0, 0, 0); }
+    else { camera.fov = 75; const s = (spawnSel._list || [])[Number(spawnSel.value) || 0] || { x: 0, z: 0, yaw: 0 }; Object.assign(walk, { x: s.x, z: s.z, yaw: s.yaw || 0, pitch: 0, y: 0 }); applyWalk(); }
+    camera.updateProjectionMatrix(); if (m !== 'walk') controls.update(); setHint();
+    if (!silent) drawOverlay();
+  }
+  for (const [id] of modes) btn[id].onclick = () => setMode(id);
+  spawnSel.onchange = () => setMode('walk');
+
+  // walking: simple collision against the walls at body height; ramps lift the eye
+  const solid = (w) => !(w.y0 && !w.ramp && w.y0 >= EYE + 0.3) && !w.ramp && w.h > 0.5;
+  const groundAt = (x, z) => { let y = 0; for (const w of def.walls || []) if (w.ramp && x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ) { y = Math.max(y, rampTop(w, x, z)); } return y; };
+  const rampTop = (w, x, z) => {
+    const lo = w.y0 || 0, a = w.ramp === 'px' ? (x - w.minX) / (w.maxX - w.minX) : w.ramp === 'nx' ? (w.maxX - x) / (w.maxX - w.minX) : w.ramp === 'pz' ? (z - w.minZ) / (w.maxZ - w.minZ) : (w.maxZ - z) / (w.maxZ - w.minZ);
+    return lo + (w.h - lo) * Math.max(0, Math.min(1, a));
+  };
+  const blocked = (x, z) => {
+    if (Math.abs(x) > SZ - RADIUS || Math.abs(z) > SZ - RADIUS) return true;
+    for (const w of def.walls || []) if (solid(w) && x > w.minX - RADIUS && x < w.maxX + RADIUS && z > w.minZ - RADIUS && z < w.maxZ + RADIUS) return true;
+    return false;
+  };
+  function applyWalk() { camera.position.set(walk.x, walk.y + EYE, walk.z); camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ'); }
+  canvas.addEventListener('pointerdown', (e) => { canvas.focus(); if (mode === 'walk') { walk.look = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener('pointermove', (e) => { if (mode !== 'walk' || !walk.look) return; walk.yaw -= (e.clientX - walk.look[0]) * 0.005; walk.pitch = Math.max(-1.4, Math.min(1.4, walk.pitch - (e.clientY - walk.look[1]) * 0.005)); walk.look = [e.clientX, e.clientY]; applyWalk(); });
+  canvas.addEventListener('pointerup', () => { walk.look = null; });
+  const WALKKEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+  canvas.addEventListener('keydown', (e) => { if (mode === 'walk' && (WALKKEYS[e.code] || e.key === 'Shift')) { walk.keys.add(WALKKEYS[e.code] || 'shift'); e.preventDefault(); e.stopPropagation(); } });
+  canvas.addEventListener('keyup', (e) => { walk.keys.delete(WALKKEYS[e.code] || 'shift'); });
+  canvas.addEventListener('blur', () => walk.keys.clear());
+
+  // ---- size and loop
+  const fit = () => { const w = Math.max(200, canvas.clientWidth), h = Math.max(200, canvas.clientHeight); if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } };
+  let prev = performance.now();
+  const loop = (now) => {
+    if (dead) return;
+    if (!canvas.isConnected) { if (api.attached) { api.dispose(); return; } api.raf = requestAnimationFrame(loop); return; }
+    api.raf = requestAnimationFrame(loop); api.attached = true;
+    fit();
+    if (dirty && (!world || now - lastBuild > 300)) rebuild();
+    const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
+    if (mode === 'walk' && def && walk.keys.size) {
+      const sp = WALK * (walk.keys.has('shift') ? 1.8 : 1) * dt, fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
+      let mx = 0, mz = 0;
+      if (walk.keys.has('f')) { mx += fx; mz += fz; } if (walk.keys.has('b')) { mx -= fx; mz -= fz; }
+      if (walk.keys.has('l')) { mx += fz; mz -= fx; } if (walk.keys.has('r')) { mx -= fz; mz += fx; }
+      const nx = walk.x + mx * sp, nz = walk.z + mz * sp;
+      if (!blocked(nx, walk.z)) walk.x = nx; if (!blocked(walk.x, nz)) walk.z = nz;
+      walk.y = groundAt(walk.x, walk.z); applyWalk();
+    }
+    if (mode !== 'walk') controls.update();
+    if (world) world.update(now, camera);
+    renderer.render(scene, camera);
+  };
+  const api = {
+    el: root, canvas, attached: false,
+    /** The map changed: rebuild soon (a moment after the last edit). */
+    refresh() { const s = JSON.stringify(getDef()); if (s === sig) return; sig = s; dirty = true; },
+    setSelection(walls) { selection = walls || []; drawOverlay(); },
+    setMode,
+    dispose() { dead = true; cancelAnimationFrame(api.raf); try { if (world) world.dispose(); controls.dispose(); renderer.dispose(); } catch { /* gone */ } },
+  };
+  api.raf = requestAnimationFrame(loop);
+  api.refresh();
+  return api;
 }

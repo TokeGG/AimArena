@@ -16,6 +16,8 @@ export const KNIGHT_STYLE = { bounce: 0.8, sway: 0.7, lean: 0.75, arms: 0.8, lan
 export const KNIGHT_POSE = { armRest: -0.1, elbow: 0.12, stride: 0.55, style: KNIGHT_STYLE };
 /** Both hands on the rifle: arm pitch, inward turn and elbow bend (radians) in the rig's own convention. */
 export const RIFLE_HOLD = { r: { x: -1.45, z: 0.12, e: -0.55 }, l: { x: -1.38, z: -0.5, e: -0.75 }, walk: 0.3, arc: 0.3, elbowArc: 0 };
+/** The pistol is held out in the right hand alone, like shooting one-handed; the left arm swings free until a skill is ready and it comes up to hold the grip (`hold.l`). */
+export const PISTOL_REST = { r: { x: -1.45, z: 0.5, e: -0.15 }, walk: 0.3, grace: 0 };
 export const KNIGHT_HEIGHT = 1.85; // Aim's hitbox is 1.8 high
 
 const assets = {}, failedKeys = {}, loadings = {};
@@ -23,18 +25,18 @@ const assets = {}, failedKeys = {}, loadings = {};
 const ASSASSIN_STYLE = { bounce: 1.1, sway: 1.25, lean: 1.5, crouch: 0.16, arms: 0.7, guard: 0.3, landing: 1.1, tuck: 1.3, cast: 'conceal', strike: 'stab' };
 const SENTINEL_STYLE = { bounce: 0.45, sway: 1.3, lean: 0.5, arms: 0.55, float: 1, landing: 0.7, tuck: 0.65, cast: 'raise', strike: 'smite' };
 const BODIES = {
-  warrior: { file: 'warrior' },
-  phantom: { file: 'rogue', pose: { armRest: -0.1, elbow: 0.15, stride: 0.6, armIn: 0.3, style: ASSASSIN_STYLE } },
-  warden: { file: 'priest', pose: { armRest: -0.1, elbow: 0.15, stride: 0.38, armIn: 0.3, rightSwing: 0.3, style: SENTINEL_STYLE } },
-  vanguard: { file: 'warrior-brute', dropMeshes: /axe/i, pose: { armRest: -0.1, elbow: 0.2, stride: 0.5, rightSwing: 0.3, armIn: 0.6, legIn: 0.08 } },
+  urban: { file: 'ct-urban' },
+  tactical: { file: 'ct-tactical' },
+  raider: { file: 't-raider' },
+  shadow: { file: 't-shadow' },
 };
 /** The look ids that have a rigged body. */
 export const RIGGED_LOOKS = Object.keys(BODIES);
-export const knightReady = (key = 'warrior') => !!assets[key];
-export const knightFailed = (key = 'warrior') => !!failedKeys[key];
+export const knightReady = (key = 'urban') => !!assets[key];
+export const knightFailed = (key = 'urban') => !!failedKeys[key];
 
 /** Fetch and parse the model once; bumps the asset version so characters and the showroom rebuild with it. */
-export function loadKnight(key = 'warrior') {
+export function loadKnight(key = 'urban') {
   if (!BODIES[key]) return Promise.resolve(false);
   if (assets[key] || failedKeys[key]) return Promise.resolve(!!assets[key]);
   if (!loadings[key]) {
@@ -87,12 +89,12 @@ let knightCfgs = {}; // the dev's body-part edits per look ({ warrior: { bones, 
 /** The dev's animation numbers ({ fx: { running: { lean: 1.2 } }, bones, pose, style }) reach the animator through rigfx and buildKnight. */
 export function applyKnightAnim(anim) {
   setFx(anim && anim.fx);
-  knightCfgs = { warrior: cleanRig(anim) };
+  knightCfgs = { urban: cleanRig(anim) };
   for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
 }
 const RAD = Math.PI / 180;
 /** The animator's options and per-bone adjustments from a body-parts config (degrees in, radians out). */
-export function rigOptions(cfg = {}, key = 'warrior') {
+export function rigOptions(cfg = {}, key = 'urban') {
   const pose = { ...(BODIES[key]?.pose || KNIGHT_POSE) }; const radian = ['armRest', 'elbow', 'armIn', 'legIn'];
   for (const [k, v] of Object.entries(cfg.pose || {})) pose[k] = radian.includes(k) ? v * RAD : v;
   pose.style = { ...(pose.style || KNIGHT_STYLE), ...(cfg.style || {}) };
@@ -101,7 +103,7 @@ export function rigOptions(cfg = {}, key = 'warrior') {
 }
 
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
-export function buildKnight(teamColor, cfg, key = 'warrior', look = null) {
+export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   cfg = cfg || knightCfgs[key] || {};
   const asset = assets[key];
   if (!asset) return null;
@@ -140,7 +142,7 @@ export function buildKnight(teamColor, cfg, key = 'warrior', look = null) {
   const anim = new RigAnimator(bones, ro.pose, ro.adjust);
   pivot.rotation.y = Math.PI; // the file faces +Z, Aim faces -Z. Turned only now: the animator measures the bones in the file's own frame, so "forward" for its swings is the way the body faces
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
-  anim.hold = { ...RIFLE_HOLD, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
+  anim.hold = { ...RIFLE_HOLD, rest: PISTOL_REST, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look) dressRigged(group, look, teamColor, key);
   return group;
@@ -177,6 +179,7 @@ export function poseKnight(model, time, o = {}) {
   s.cr = damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt);
   u.anim.crK = s.cr;
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
+  u.anim.gripForce = o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol
   u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead });
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));

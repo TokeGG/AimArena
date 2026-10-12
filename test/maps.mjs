@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS } from '../maps.js';
 
 const EYE = 1.6, GAP_MIN = 2.2, CLEAR = 0.6, EPS = 1e-6;
-const KINDS = ['temple', 'shield', 'cover', 'low'];
+const KINDS = ['temple', 'shield', 'cover', 'low', 'ramp', 'walkway'];
 const THEME_KEYS = ['haze', 'sky', 'stars', 'marble', 'marbleDark', 'sand', 'sandDark', 'gold', 'floor', 'floorTint',
   'floorLine', 'hemi', 'moon', 'moonDisc', 'moonHalo', 'torch', 'ground', 'mountain', 'cloud', 'accent'];
 const near = (a, b) => Math.abs(a - b) < EPS;
@@ -12,7 +12,7 @@ const near = (a, b) => Math.abs(a - b) < EPS;
 function rayHit(walls, ox, oz, dx, dz, y, maxT = Infinity) {
   let best = Infinity;
   for (const w of walls) {
-    if (w.h <= y) continue;
+    if (w.h <= y || (w.y0 && !w.ramp && y < w.y0)) continue; // walkways: the ray passes underneath
     let t0 = 0, t1 = maxT, ok = true;
     for (const [o, d, lo, hi] of [[ox, dx, w.minX, w.maxX], [oz, dz, w.minZ, w.maxZ]]) {
       if (Math.abs(d) < 1e-12) { if (o < lo || o > hi) { ok = false; break; } continue; }
@@ -96,7 +96,7 @@ for (const id of MAP_IDS) {
     for (const k of ['minX', 'maxX', 'minZ', 'maxZ', 'h']) assert.ok(Number.isFinite(w[k]), `${id} wall ${k}`);
     assert.ok(w.minX < w.maxX && w.minZ < w.maxZ, `${id} degenerate wall`);
     assert.ok(KINDS.includes(w.kind), `${id} bad kind ${w.kind}`);
-    assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield', `${id} bad height ${w.h}`);
+    assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield' || w.kind === 'ramp' || w.kind === 'walkway', `${id} bad height ${w.h}`);
     if (w.kind === 'low') assert.equal(w.h, 1);
     if (w.kind === 'cover') assert.equal(w.h, 3);
     // bounds
@@ -111,7 +111,7 @@ for (const id of MAP_IDS) {
     assert.ok(map.hazards.some((o) => near(o.x, -h.x) && near(o.z, -h.z) && near(o.r, h.r)), `${id}: hazard at ${h.x},${h.z} has no mirror`);
     assert.ok(Math.abs(h.x) + h.r <= ARENA && Math.abs(h.z) + h.r <= ARENA, `${id} hazard outside arena`);
     for (const w of map.walls) {
-      if (w.kind === 'low') continue; // stepping stones and bridges may sit in lava
+      if (w.kind === 'low' || w.kind === 'walkway') continue; // stepping stones and bridges may sit in lava
       const cx = Math.min(Math.max(h.x, w.minX), w.maxX), cz = Math.min(Math.max(h.z, w.minZ), w.maxZ);
       assert.ok(Math.hypot(h.x - cx, h.z - cz) > h.r + 0.3, `${id} hazard touches a wall`);
     }

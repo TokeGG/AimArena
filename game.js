@@ -1,6 +1,6 @@
 // Authoritative game room: players, bots, rounds, hitscan, skills, status effects.
 import {
-  DT, eyeH, FIRE_INTERVAL, AMMO_START, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE, SPELLS, MODELS, DEFAULT_MODEL, SLOT_COUNT,
+  DT, eyeH, FIRE_INTERVAL, AMMO_START, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE, SPELLS, MODELS, DEFAULT_MODEL, modelForTeam, SLOT_COUNT,
   LOADOUT_BUDGET, loadoutCost, resolveWalls, PLAYER_R,
   ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, ffaSpawn, ffaSpawnCount,
 } from './sim.js';
@@ -96,8 +96,10 @@ function randomLoadout() {
 
 /** Everyone has the same stats: the model is only the body style of the player's look. */
 function applyModel(p, key) {
+  key = modelForTeam(key, p.team); // team matches: team 0 are Enforcers, team 1 Attackers
   const m = MODELS[key] || MODELS[DEFAULT_MODEL];
   p.model = MODELS[key] ? key : DEFAULT_MODEL;
+  if (p.look) p.look.model = p.model;
   p.maxHp = m.hp;
   p.speed = m.speed;
   p.healMult = m.healMult || 1;
@@ -941,7 +943,7 @@ export class Room {
         ...(p.pf ? { pf: p.pf } : {}), id: p.id, tm: p.team, n: p.name, b: p.isBot || p.tk ? 1 : 0, md: p.model, lk: encodeLook(p.look),
         x: r3(p.x), y: r3(p.y), z: r3(p.z), yaw: r3(p.yaw), pit: r3(p.pitch),
         hp: Math.ceil(p.hp), mh: p.maxHp, a: p.alive ? 1 : 0, sh: p.shieldT > 0 ? 1 : 0,
-        sf: (p.rootT > 0 ? 1 : 0) | (p.slowT > 0 ? 2 : 0) | (p.burnT > 0 ? 4 : 0) | (p.bleedT > 0 ? 8 : 0) | (p.crouch ? 16 : 0) | (p.polyT > 0 ? 32 : 0),
+        sf: (p.rootT > 0 ? 1 : 0) | (p.slowT > 0 ? 2 : 0) | (p.burnT > 0 ? 4 : 0) | (p.bleedT > 0 ? 8 : 0) | (p.crouch ? 16 : 0) | (p.polyT > 0 ? 32 : 0) | (p.alive && p.cd.some((c) => c <= 0.05) ? 64 : 0), // 64: a skill is ready (the other hand comes up to hold the pistol)
         bf: (p.bleedBuffT > 0 ? 2 : 0) | (p.overT > 0 ? 4 : 0) | (p.bindBuffT > 0 ? 8 : 0),
         mk: p.markT > 0 ? p.markTeam + 2 : 0, // team that marked this player (+2 so 0 means unmarked)
         k: p.kills, d: p.deaths,
