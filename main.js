@@ -589,7 +589,7 @@ const ICON = {
 };
 // Skill art (from MMO Arena's spell icons); an icon the dev panel changed shows as its text instead
 const ICON_BASE = { ...ICON };
-const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : esc(ICON[id] || ''));
+const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : /^\/uploads\/i[0-9a-f]{10}\.(png|webp|jpg)$/.test(ICON[id] || '') ? `<img class="sico" src="${ICON[id]}" alt="" draggable="false">` : esc(ICON[id] || ''));
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 /** The 3 keybind slots as a fixed-size array (null = empty). Removing a skill leaves its slot empty, so the next pick drops back into it. */
