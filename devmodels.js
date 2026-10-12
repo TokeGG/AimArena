@@ -78,12 +78,20 @@ export class Stage {
     const cv = this.canvas;
     cv.addEventListener('wheel', (e) => {
       e.preventDefault(); this.controls.autoRotate = false;
+      // one notch = one gentle step, however many pixels the mouse or trackpad reports (fast gestures used to fire dozens of big steps)
+      const raw = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 300 : e.deltaY;
+      const step = Math.max(-45, Math.min(45, raw)); // up to ~7% of the distance per event
+      const now = performance.now(); if (now - (this.lastWheel || 0) < 16) return; this.lastWheel = now; // at most one step per frame
       const r = cv.getBoundingClientRect(), cam = this.camera, tg = this.controls.target;
-      const dist = cam.position.distanceTo(tg), f = Math.min(1.5, Math.max(0.67, Math.exp(e.deltaY * 0.0015)));
-      const nd = Math.min(12, Math.max(0.5, dist * f)), k = nd / dist;
+      const dist = cam.position.distanceTo(tg), f = Math.exp(step * 0.0016);
+      const nd = Math.min(7, Math.max(0.9, dist * f)), k = nd / dist; // never closer than 0.9 m (head and shoulders) or further than 7 m
       const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
-      const p = ray.ray.origin.clone().addScaledVector(ray.ray.direction, dist); // the point under the mouse, at the target's depth
-      cam.position.copy(p).addScaledVector(cam.position.clone().sub(p), k); tg.copy(p).addScaledVector(tg.clone().sub(p), k);
+      const hit = ray.ray.origin.clone().addScaledVector(ray.ray.direction, dist); // the point under the mouse, at the target's depth
+      const p = tg.clone().lerp(hit, 0.6); // follow the mouse, but gently, so the model never drifts out of view
+      const c2 = p.clone().addScaledVector(cam.position.clone().sub(p), k), t2 = p.clone().addScaledVector(tg.clone().sub(p), k);
+      t2.set(Math.max(-0.8, Math.min(0.8, t2.x)), Math.max(0.2, Math.min(1.7, t2.y)), Math.max(-0.8, Math.min(0.8, t2.z)));
+      cam.position.copy(c2.add(t2.clone().sub(tg).multiplyScalar(0))); tg.copy(t2);
+      cam.position.sub(tg).setLength(nd).add(tg); // exactly the new distance from the (clamped) target
       this.controls.update();
     }, { passive: false });
     cv.addEventListener('dblclick', () => this.resetCamera());

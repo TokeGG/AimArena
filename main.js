@@ -10,7 +10,7 @@ import { poseKnight, applyKnightAnim, loadKnight, RIGGED_LOOKS } from '/knight.j
 import { Cinema } from '/cinema.js';
 import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
-import { applyHudLayout, editHudLayout, setHudDefault } from '/hudlayout.js';
+import { hudViewmodel, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
@@ -427,7 +427,7 @@ function renderHsPreview() {
 }
 function renderHsList() {
   const box = $('hslist'); box.innerHTML = '';
-  const save = () => { store.set('hudstyle', hs); applyHudStyle(); };
+  const save = () => { store.set('hudstyle', hs); applyHudStyle(); hudSyncSoon(); };
   const row = (label, control) => { const r = document.createElement('div'); r.className = 'bindrow'; const l = document.createElement('span'); l.textContent = label; r.append(l, control); box.appendChild(r); };
   const head = (t) => { const h = document.createElement('h3'); h.textContent = t; h.style.margin = '14px 0 4px'; box.appendChild(h); };
   const seg = (opts, key) => {
@@ -478,7 +478,7 @@ const openHs = () => { renderHsList(); $('hs').classList.remove('hidden'); rende
 $('hsbtn').onclick = openHs;
 $('hsbtn2').onclick = openHs;
 $('hsclose').onclick = () => $('hs').classList.add('hidden');
-$('hsreset').onclick = () => { Object.assign(hs, DEFAULT_HS); store.set('hudstyle', hs); renderHsList(); applyHudStyle(); };
+$('hsreset').onclick = () => { Object.assign(hs, DEFAULT_HS); store.set('hudstyle', hs); renderHsList(); applyHudStyle(); hudSyncSoon(); };
 applyHudStyle();
 
 // ------------------------------------------------------------------ account
@@ -519,6 +519,7 @@ function renderAcct() {
   renderCharSum();
   setPreview(effLook());
   if (!$('lookview').classList.contains('hidden')) renderLookView();
+  hudPull();
 }
 function setRankedSub() {
   $('rankedsub').textContent = isFfaMode() ? 'team modes only' : account ? `${account.rating} · ${account.rank}` : 'sign in to play';
@@ -588,7 +589,7 @@ const ICON = {
 };
 // Skill art (from MMO Arena's spell icons); an icon the dev panel changed shows as its text instead
 const ICON_BASE = { ...ICON };
-const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : esc(ICON[id] || ''));
+const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : /^\/uploads\/i[0-9a-f]{10}\.(png|webp|jpg)$/.test(ICON[id] || '') ? `<img class="sico" src="${ICON[id]}" alt="" draggable="false">` : esc(ICON[id] || ''));
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 /** The 3 keybind slots as a fixed-size array (null = empty). Removing a skill leaves its slot empty, so the next pick drops back into it. */
@@ -876,7 +877,7 @@ const gunLight = new THREE.DirectionalLight(0xffffff, 1.2);
 gunLight.position.set(1, 2, 2);
 gunScene.add(gunLight);
 const gun = new THREE.Group();
-const GUN_X = 0.15, GUN_Y = -0.23, GUN_Z = -0.52, GUN_SCALE = 1.0; // viewmodel placement: tune here (the pistol is 0.26 long; Counter-Strike's sits low and to the right with the forearm leaving the bottom corner)
+let GUN_X = 0.15, GUN_Y = -0.23, GUN_Z = -0.52, GUN_SCALE = 1.0; const GUN_X0 = 0.15, GUN_Y0 = -0.23, GUN_SCALE0 = 1.0; // GUN_* follow the HUD editor's 'Gun and hands' box (applyViewmodelHud); // viewmodel placement: tune here (the pistol is 0.26 long; Counter-Strike's sits low and to the right with the forearm leaving the bottom corner)
 gun.position.set(GUN_X, GUN_Y, GUN_Z);
 gun.rotation.set(0.05, 0.16, -0.04);
 gunScene.add(gun);
@@ -910,6 +911,18 @@ function buildViewHand(side, sleeve) {
   return g;
 }
 /** (Re)build the first-person pistol in the finish you wear, with the hands of your side's uniform. */
+/** The HUD editor moves/resizes the gun: pixels on screen become offsets at the gun's depth. */
+let vmHudKey = '';
+function applyViewmodelHud() {
+  const v = hudViewmodel(), key = `${v.dx},${v.dy},${v.s},${v.hide},${innerHeight}`;
+  if (key === vmHudKey) return; vmHudKey = key;
+  const perPx = (2 * Math.abs(GUN_Z) * Math.tan((70 * Math.PI) / 360)) / Math.max(1, innerHeight); // gunCam fov is 70
+  GUN_X = GUN_X0 + v.dx * perPx; GUN_Y = GUN_Y0 - v.dy * perPx; GUN_SCALE = GUN_SCALE0 * v.s;
+  gun.position.x = GUN_X; gun.position.y = GUN_Y;
+  if (gunRifle) gunRifle.scale.setScalar(GUN_SCALE);
+  if (vmHands) vmHands.scale.setScalar(GUN_SCALE);
+  gun.userData.hudHide = v.hide;
+}
 function setViewGun(look) {
   const key = `${look.gun}|${look.glow}|${look.model}|${assetVer}`;
   if (key === gunKey) return;
@@ -1959,6 +1972,13 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; shootBuf = 0; });
+// the character in the menu: drag to turn it, wheel to move closer or further away
+const showDrag = { on: false, yaw: 0, idle: 99, last: 0, lastSpin: 0, zoom: 0, x: 0 };
+canvas.addEventListener('pointerdown', (e) => { if (playing || e.button !== 0) return; showDrag.on = true; showDrag.x = e.clientX; try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ } canvas.style.cursor = 'grabbing'; });
+canvas.addEventListener('pointermove', (e) => { if (!showDrag.on) return; showDrag.yaw += (e.clientX - showDrag.x) * 0.012; showDrag.x = e.clientX; });
+const endShowDrag = () => { showDrag.on = false; canvas.style.cursor = ''; };
+canvas.addEventListener('pointerup', endShowDrag); canvas.addEventListener('pointercancel', endShowDrag);
+canvas.addEventListener('wheel', (e) => { if (playing) return; showDrag.zoom = Math.max(-3.5, Math.min(2.5, showDrag.zoom + Math.sign(e.deltaY) * 0.4)); }, { passive: true });
 canvas.addEventListener('mousedown', (e) => {
   if (!playing || listening) return;
   e.preventDefault();
@@ -2377,12 +2397,17 @@ function render(dt, now) {
     const looking = $('side').classList.contains('looking') && $('lookview') && !$('lookview').classList.contains('hidden');
     const offX = looking && W > 700 ? -Math.min(440, W) / 2 : 0;
     if (!viewOffsetOn || offX !== viewOffsetX) { camera.setViewOffset(W, H, offX, 0, W, H); viewOffsetOn = true; viewOffsetX = offX; }
-    camera.position.set(SHOWROOM.x + (SR.yaw !== null ? 0 : Math.sin(t * 0.15) * 0.8), SHOWROOM.y + (SR.dist ? 1.3 : 1.7), SHOWROOM.z + (SR.dist || 7.2));
+    camera.position.set(SHOWROOM.x + (SR.yaw !== null ? 0 : Math.sin(t * 0.15) * 0.8), SHOWROOM.y + (SR.dist ? 1.3 : 1.7), SHOWROOM.z + (SR.dist || 7.2 + showDrag.zoom));
     camera.lookAt(SHOWROOM.x, SHOWROOM.y + (SR.dist ? 1.2 : 1.1), SHOWROOM.z);
     gun.visible = false;
     if (preview) {
       preview.group.visible = true;
-      preview.group.rotation.y = SR.yaw !== null ? SR.yaw : Math.PI + t * 0.7;
+      // drag the model to turn it (like MMO's menu); it slowly spins again a few seconds after you let go
+      if (showDrag.on) { showDrag.idle = 0; } else showDrag.idle += (now - (showDrag.last || now)) / 1000;
+      showDrag.last = now;
+      if (showDrag.idle > 3 && !showDrag.on) showDrag.yaw += 0.7 * (now - (showDrag.lastSpin || now)) / 1000;
+      showDrag.lastSpin = now;
+      preview.group.rotation.y = SR.yaw !== null ? SR.yaw : Math.PI + showDrag.yaw;
       if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: SR.ready !== null ? SR.ready : Math.floor(t / 3.5) % 2 === 1 }); // the showroom shows both holds in turn: pistol in one hand, then both hands as when a skill is ready
       else if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
       preview.group.position.y = SHOWROOM.y;
@@ -2474,7 +2499,7 @@ function render(dt, now) {
     eyeCur += (eyeH(me) - eyeCur) * Math.min(1, dt * 16);
     camera.position.set(me.x + errOff.x, me.y + eyeCur + errOff.y, me.z + errOff.z);
     camera.rotation.set(pitch, yaw, 0);
-    gun.visible = true;
+    gun.visible = !gun.userData.hudHide;
   } else if (spec && sp2.free) {
     const sp = (keys.ShiftLeft || keys.ShiftRight ? 3 : 1) * sp2.speed * dt;
     const fx = -Math.sin(sp2.yaw), fz = -Math.cos(sp2.yaw), rx = Math.cos(sp2.yaw), rz = -Math.sin(sp2.yaw);
@@ -2498,6 +2523,7 @@ function render(dt, now) {
   // viewmodel recoil + muzzle flash
   kick = Math.max(0, kick - dt * 0.5);
   flashT = Math.max(0, flashT - dt);
+  applyViewmodelHud();
   gun.position.z = GUN_Z + kick * 2;
   gun.rotation.x = 0.05 + kick * 3.2; // the muzzle climbs with each shot
   gun.userData.flash.visible = flashT > 0;
@@ -2667,7 +2693,8 @@ window.__aim = {
 // HUD customization: drag, resize and hide the parts of the in-game HUD
 fetch('/api/hudlayout').then((r) => r.json()).then((j) => { if (j && j.layout) { setHudDefault(j.layout); applyHudLayout(); } }).catch(() => {});
 applyHudLayout();
-$('hudlbtn').onclick = () => editHudLayout();
+hudBind({ token: () => token, account: () => account, onStyle: (j) => { Object.assign(hs, DEFAULT_HS, j); applyHudStyle(); }, openPlates: () => openHs() });
+$('hudlbtn').textContent = '\u25A6 HUD editor'; $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
 loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });

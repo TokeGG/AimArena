@@ -530,13 +530,13 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   const all = { model: 'raider', helm: 7, shoulder: 5, back: 6, mat: 7, fx: 7, gun: 9, c1: '#112233', c2: '#445566', glow: '#778899' };
   const l1 = clampLook(all, 1);
   assert.deepEqual([l1.helm, l1.shoulder, l1.back, l1.mat, l1.fx], [DEFAULT_LOOK.helm, DEFAULT_LOOK.shoulder, DEFAULT_LOOK.back, DEFAULT_LOOK.mat, DEFAULT_LOOK.fx]);
-  assert.equal(clampLook(all, 24).fx, 0, 'Void collapse needs level 25');
+  assert.equal(clampLook(all, 24).fx, 0, 'Smoke implosion needs level 25');
   assert.equal(clampLook(all, 25).fx, 7);
   assert.equal(decodeLook('urban', encodeLook(all)).fx, 7, 'fx survives the snapshot string');
   assert.equal(decodeLook('urban', '0,1,1,0,111111,222222,333333').fx, 0, 'old 7-field strings still decode');
   assert.equal(l1.model, 'raider'); assert.equal(l1.c1, '#112233');
   assert.deepEqual(clampLook(all, 30), all);
-  assert.ok(unlocksAt(4).includes('Horned'));
+  assert.ok(unlocksAt(4).includes('Boonie hat'));
   for (const k of Object.keys(LOOK_UNLOCK)) assert.ok(LOOK_UNLOCK[k][DEFAULT_LOOK[k]] === 1, 'defaults must be free');
 }
 

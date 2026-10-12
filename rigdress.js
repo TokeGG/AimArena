@@ -2,7 +2,7 @@
 // procedural soldiers wear, fitted to each body from its own measurements and carried by its bones. An option other than the first
 // replaces the body's own helm / pauldrons / back piece; the armour finish and main colour tint the body's own skin.
 import * as THREE from 'three';
-import { buildCosmeticParts, finishTexture } from './character.js';
+import { buildCosmeticParts, finishTexture, shoulderOnArm } from './character.js';
 
 const FIT = 1.85 / 1.8; // the rigged bodies stand 1.85 m, the procedural ones 1.8 m
 const fits = {}; // look key → measurements of the body at rest
@@ -13,9 +13,9 @@ function measure(kn, key) {
   kn.updateMatrixWorld(true);
   const bones = kn.userData.bones;
   const v = new THREE.Vector3();
-  const f = { headHalf: 0.125, backZ: 0.125, shoulderHalf: 0.235 };
+  const f = { head: { cx: 0, cy: 1.7, cz: 0, W: 0.25, H: 0.29, D: 0.27 }, backZ: 0.125, shoulderHalf: 0.235 };
   let backZ = -Infinity;
-  const hx = [];
+  const hx = [], hy = [], hz = [];
   kn.traverse((m) => {
     if (!m.isSkinnedMesh || /axe/i.test(m.name)) return;
     const si = m.geometry.getAttribute('skinIndex'), sw = m.geometry.getAttribute('skinWeight'), n = m.geometry.getAttribute('position').count;
@@ -26,11 +26,15 @@ function measure(kn, key) {
       const nm = bone.name;
       if (nm !== 'chest' && nm !== 'spine' && nm !== 'head') continue;
       m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld);
-      if (nm === 'head') hx.push(Math.abs(v.x));
+      if (nm === 'head') { hx.push(Math.abs(v.x)); hy.push(v.y); hz.push(v.z); }
       else backZ = Math.max(backZ, v.z);
     }
   });
-  if (hx.length) { hx.sort((a, b) => a - b); f.headHalf = hx[Math.floor(hx.length * 0.9)]; } // 90th percentile: ignores an antenna or a strap sticking out
+  if (hx.length > 20) { // the head's own extent (helmet or balaclava included); percentiles ignore an antenna or a strap sticking out
+    const q = (arr, t) => { arr.sort((a, b) => a - b); return arr[Math.min(arr.length - 1, Math.floor(arr.length * t))]; };
+    const y0 = q(hy, 0.02), y1 = q(hy, 0.99), z0 = q(hz, 0.02), z1 = q(hz, 0.98);
+    f.head = { cx: 0, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2, W: 2 * q(hx, 0.9), H: y1 - y0, D: z1 - z0 };
+  }
   if (Number.isFinite(backZ)) f.backZ = backZ;
   const wl = bones.upperarm_l.getWorldPosition(new THREE.Vector3()), wr = bones.upperarm_r.getWorldPosition(new THREE.Vector3());
   f.shoulderHalf = Math.abs(wl.x - wr.x) / 2;
@@ -104,12 +108,11 @@ export function dressRigged(kn, look, teamColor, key) {
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) finish(mat, look);
   }
 
-  // headwear: worn over the body's own head (the face and its own helmet stay underneath, so the hat is a little roomier than the skull)
+  // headwear: worn over the body's own head (the face and its own helmet stay underneath, so the hat is a little roomier than the skull); sized and centred on the head as measured
   if (look.helm > 0 && bones.head) {
-    const hc = u.meta && u.meta.headCenter ? u.meta.headCenter : [0, 2, 0];
-    const at = new THREE.Vector3(-hc[0] * u.scale, hc[1] * u.scale, -hc[2] * u.scale); // the file faces +Z: the pivot turns it half way
-    const sx = clamp((f.headHalf / 0.125) * 1.1, 0.8, 1.3) * FIT; // the soldiers' heads are narrower than the stand-in's, but as deep
-    carry(kn, bones.head, parts.helm, place(new THREE.Vector3(0, 1.585, 0), at, sx, FIT, FIT));
+    const h = f.head;
+    const sx = clamp((h.W / 0.25) * 1.12, 0.72, 1.3), sy = clamp(h.H / 0.29, 0.85, 1.2), sz = clamp(h.D / 0.27, 0.85, 1.2);
+    carry(kn, bones.head, parts.helm, place(new THREE.Vector3(0, 1.585, 0), new THREE.Vector3(h.cx, h.cy, h.cz), sx, sy, sz));
   }
   // shoulders: replace the body's own pauldrons, spread to its own shoulder width
   if (look.shoulder > 0 && bones.chest) {
@@ -117,7 +120,11 @@ export function dressRigged(kn, look, teamColor, key) {
     const wl = bones.upperarm_l.getWorldPosition(new THREE.Vector3()), wr = bones.upperarm_r.getWorldPosition(new THREE.Vector3());
     const at = wl.clone().add(wr).multiplyScalar(0.5);
     const sx = clamp(f.shoulderHalf / 0.235, 0.9, 1.4);
-    carry(kn, bones.chest, parts.shoulders, place(new THREE.Vector3(0, 1.405, 0), at, sx * FIT, FIT, FIT));
+    const m = place(new THREE.Vector3(0, 1.405, 0), at, sx * FIT, FIT, FIT);
+    if (shoulderOnArm(look.shoulder)) { // plates, tabs and patches ride on the upper arms; each half goes to the arm on its side
+      const neg = wl.x < wr.x ? bones.upperarm_l : bones.upperarm_r, pos = neg === bones.upperarm_l ? bones.upperarm_r : bones.upperarm_l;
+      carry(kn, neg, parts.armNeg, m); carry(kn, pos, parts.armPos, m);
+    } else carry(kn, bones.chest, parts.shoulders, m);
   }
   // back item: replaces the body's own back piece, set behind the body's own chest
   if (look.back > 0 && bones.chest) {

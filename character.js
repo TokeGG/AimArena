@@ -142,7 +142,7 @@ function paintFinish(ctx, S, mat, c1, rng) {
       const v = rng(); ctx.fillStyle = css(cols[v < 0.4 ? 0 : v < 0.65 ? 1 : v < 0.9 ? 2 : 3]); ctx.fillRect(gx * cell, gy * cell, cell, cell);
     }
   } else { // Standard: plain weave in the main colour, darkened
-    fill(mixRgb(c1, [0, 0, 0], 0.5));
+    fill(mixRgb(c1, [0, 0, 0], 0.55));
     ctx.strokeStyle = css([255, 255, 255], 0.05);
     for (let i = 0; i <= S; i += 4) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke(); }
     speckle(500, 0.06);
@@ -240,8 +240,9 @@ function mx(p, r, s) {
 const vec3 = (v) => (Array.isArray(v) ? v : [v, v, v]);
 
 class Kit {
-  constructor() { this.lists = {}; }
+  constructor() { this.lists = {}; this.only = 0; } // only = -1 / 1 keeps just the parts on that side of x = 0 (for items carried by one arm)
   push(slot, geo, m) {
+    if (this.only && Math.sign(m.elements[12]) !== this.only) { geo.dispose(); return; }
     geo.applyMatrix4(m);
     (this.lists[slot] || (this.lists[slot] = [])).push(geo);
   }
@@ -425,12 +426,12 @@ function buildHelm(K, L, st, bare) {
     case 2: // Boonie hat
       cyl('cloth', [0, 0.085, 0.01], 0.108, 0.136, 0.095, { n: 16 });
       dome('cloth', [0, 0.132, 0.01], 0.108, 0.4, PI / 2);
-      cyl('cloth', [0, 0.04, 0.01], 0.21, 0.245, 0.02, { n: 20 });
+      cyl('cloth', [0, 0.04, 0.01], 0.185, 0.215, 0.02, { n: 20 });
       torus('suit', [0, 0.06, 0.01], 0.135, 0.01, { rs: 4, ts: 18, r: [PI / 2, 0, 0] });
       break;
     case 3: // Night-vision goggles
-      torus('suit', [0, 0.02, 0.01], 0.14, 0.012, { rs: 4, ts: 18, r: [PI / 2, 0, 0], s: [1, 1.05, 1] });
       box('trim', [0, 0.05, -0.145], 0.05, 0.05, 0.035);
+      seg('suit', [0, 0.07, -0.13], [0, 0.11, -0.04], 0.012, 0.012, { n: 5 });
       box('trim', [0, 0.0, -0.135], 0.1, 0.03, 0.03);
       cyl('trim', [0.043, -0.003, -0.158], 0.03, 0.036, 0.085, { m: true, n: 10, r: [PI / 2, 0, 0] });
       torus('suit', [0.043, -0.003, -0.2], 0.028, 0.006, { m: true, rs: 4, ts: 10 });
@@ -607,6 +608,8 @@ function makeMaterials(L, teamColor, textures) {
   };
 }
 
+/** Shoulder options that ride on the upper arms (plates, tabs, patches); the others stay on the chest. */
+const SHOULDER_ON_ARM = [1, 3, 5];
 const SLOT_ORDER = ['armor', 'cloth', 'suit', 'trim', 'glow', 'team', 'skin'];
 
 /** Build the soldier. `look` as returned by sanitizeLook; `teamColor` is 0xrrggbb. */
@@ -638,13 +641,17 @@ export function buildCharacter(look, teamColor) {
  * The helm, shoulders and back item of a look as three separate groups (character space: feet at the origin, facing -Z), built on the
  * Striker's proportions whatever the model, for dressing the rigged bodies (rigdress.js). Materials are shared between the groups.
  */
+export const shoulderOnArm = (i) => SHOULDER_ON_ARM.includes(i);
 export function buildCosmeticParts(look, teamColor) {
   const L = normLook(look);
   const st = STYLES.striker;
   const mats = makeMaterials(L, teamColor, getTextures(L));
   const out = { mats };
-  for (const [name, fn] of [['helm', buildHelm], ['shoulders', buildShoulders], ['back', buildBack]]) {
+  const jobs = [['helm', buildHelm, 0], ['shoulders', buildShoulders, 0], ['back', buildBack, 0], ['armNeg', buildShoulders, -1], ['armPos', buildShoulders, 1]];
+  for (const [name, fn, only] of jobs) {
+    if ((name === 'armNeg' || name === 'armPos') && !SHOULDER_ON_ARM.includes(L.shoulder)) continue;
     const K = new Kit();
+    K.only = only;
     fn(K, L, st);
     const g = new THREE.Group();
     g.name = `cosmetic:${name}`;

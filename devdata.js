@@ -1,6 +1,7 @@
 // Validation for what devs upload and save in the dev panel: 3D models (.glb), sounds, animation numbers, the models and
 // sounds in use, and custom maps. Pure functions so the tests can run them without a server.
-export const LIMITS = { modelBytes: 600 * 1024, soundBytes: 300 * 1024, items: 40 };
+export const LIMITS = { modelBytes: 600 * 1024, soundBytes: 300 * 1024, imageBytes: 200 * 1024, items: 60 };
+export const UPLOAD_URL = /^\/uploads\/i[0-9a-f]{10}\.(png|webp|jpg)$/;
 export const SOUND_EVENTS = ['shot', 'hit', 'headshot', 'kill', 'death', 'dash', 'heal', 'shield'];
 export const ANIM_KEYS = { stride: [0, 1.4], armSwing: [0, 1], bob: [0, 0.12], gunRaise: [0.4, 1.6], offHand: [0.4, 1.6], lean: [-0.2, 0.4], crouch: [0.5, 1], speed: [0.4, 2.5] };
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -23,6 +24,15 @@ export function checkSound(buf) {
   if (h === 'OggS') return { type: 'audio/ogg' };
   if (h.startsWith('ID3') || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) return { type: 'audio/mpeg' };
   return { error: 'Use a .wav, .mp3 or .ogg file.' };
+}
+/** PNG, WebP or JPEG by their first bytes (skill art). Returns { type, ext } or { error }. */
+export function checkImage(buf) {
+  if (!buf || buf.length < 24) return { error: 'That file is too small to be a picture.' };
+  if (buf.length > LIMITS.imageBytes) return { error: `Pictures can be ${Math.round(LIMITS.imageBytes / 1024)} KB at most (this one is ${Math.round(buf.length / 1024)} KB). Make it smaller (128 x 128 is plenty).` };
+  if (buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG' && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) return { type: 'image/png', ext: 'png' };
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { type: 'image/jpeg', ext: 'jpg' };
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return { type: 'image/webp', ext: 'webp' };
+  return { error: 'Use a .png, .webp or .jpg picture.' };
 }
 export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
 

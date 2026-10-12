@@ -31,6 +31,50 @@ export async function loadTuning(SPELLS, MAPS, ICON) {
 }
 
 const $el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const IMG_MAX = 200 * 1024;
+/** A skill's picture: the art in /icons, an uploaded picture (/uploads/...), or an emoji. `id` is the skill id (its own art shows when the icon is the built-in one). */
+const artNode = (icon, id, size = 24) => {
+  const own = !icon || (baseIcons && icon === baseIcons[id]);
+  if (own || (typeof icon === 'string' && icon.startsWith('/uploads/'))) {
+    const im = document.createElement('img'); im.src = own ? `/icons/${id}.webp` : icon; im.alt = ''; im.draggable = false; im.style.cssText = `width:${size}px;height:${size}px;object-fit:cover;border-radius:${Math.round(size / 6)}px;vertical-align:middle`;
+    im.onerror = () => { if (own && icon) { const t = document.createElement('span'); t.textContent = icon; im.replaceWith(t); } };
+    return im;
+  }
+  return $el('span', '', icon);
+};
+/** Client-side check before an upload (the server checks again). Returns an error text or ''. */
+const checkImageFile = (f) => !f ? 'No file.' : !/\.(png|webp|jpe?g)$/i.test(f.name) && !/^image\/(png|webp|jpeg)$/.test(f.type) ? 'Use a .png, .webp or .jpg picture.' : f.size > IMG_MAX ? `Pictures can be ${IMG_MAX / 1024} KB at most (this one is ${Math.round(f.size / 1024)} KB).` : f.size < 24 ? 'That file is too small.' : '';
+const toBase64 = (f) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(f); });
+/** Make `elm` accept dropped (or pasted) pictures; `onFile(file)` gets each valid one, `onBad(text)` the rejected ones. Shows a dashed outline while dragging. */
+function imageDrop(elm, onFile, onBad) {
+  elm.classList.add('dzone');
+  const has = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+  for (const ev of ['dragenter', 'dragover']) elm.addEventListener(ev, (e) => { if (!has(e)) return; e.preventDefault(); e.stopPropagation(); elm.classList.add('dropping'); });
+  elm.addEventListener('dragleave', (e) => { if (e.target === elm || !elm.contains(e.relatedTarget)) elm.classList.remove('dropping'); });
+  elm.addEventListener('drop', (e) => {
+    if (!has(e)) return; e.preventDefault(); e.stopPropagation(); elm.classList.remove('dropping');
+    for (const f of [...e.dataTransfer.files].slice(0, 5)) { const bad = checkImageFile(f); if (bad) onBad && onBad(`${f.name}: ${bad}`); else onFile(f); }
+  });
+}
+/** A drop box with a "choose a file" button: shows what it takes, previews the picture before it is sent. */
+function dropBox(label, onFile, onBad) {
+  const box = $el('div', 'dbox'); box.append($el('div', 'dboxt', label), $el('small', '', `.png .webp .jpg, up to ${IMG_MAX / 1024} KB. Drop it here or`));
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg'; inp.style.display = 'none';
+  const pick = $el('button', 'dsmall', 'Choose a file…'); pick.onclick = () => inp.click();
+  inp.onchange = () => { const f = inp.files[0]; inp.value = ''; if (!f) return; const bad = checkImageFile(f); if (bad) onBad && onBad(bad); else onFile(f); };
+  const prev = $el('div', 'dprev'); box.append(pick, inp, prev);
+  imageDrop(box, onFile, onBad);
+  box.preview = (f) => { prev.innerHTML = ''; const im = document.createElement('img'); im.src = URL.createObjectURL(f); im.onload = () => URL.revokeObjectURL(im.src); prev.append(im, $el('small', '', `${f.name} · ${Math.round(f.size / 1024)} KB · uploading…`)); };
+  return box;
+}
+const DZ_CSS = `#devp .dzone.dropping{outline:3px dashed #b58cff;outline-offset:2px;background:rgba(120,80,190,.18)}
+#devp .dbox{border:2px dashed #4a3d68;border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:8px 0;color:#cdbf9a;flex:1;min-width:240px}
+#devp .dboxt{font:700 12px var(--serif);letter-spacing:2px;text-transform:uppercase;color:var(--gold);width:100%}
+#devp .dprev{display:flex;gap:8px;align-items:center;width:100%} #devp .dprev img{width:48px;height:48px;object-fit:cover;border-radius:8px}
+#devp .dartrow{display:flex;gap:14px;align-items:center;margin-bottom:10px;flex-wrap:wrap} #devp .dartbig{width:84px;height:84px;display:flex;align-items:center;justify-content:center;font-size:54px;border:1px solid #3d3352;border-radius:12px;background:#0d0c11}
+#devp .dgal{display:flex;flex-wrap:wrap;gap:8px} #devp .dgi{position:relative;width:86px;border:1px solid #3d3352;border-radius:8px;padding:4px;text-align:center;background:#0d0c11} #devp .dgi.on{border-color:var(--gold)}
+#devp .dgi img{width:72px;height:72px;object-fit:cover;border-radius:6px;cursor:pointer} #devp .dgi small{display:block;font-size:10px;color:#8b8372;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #devp .dgi button{position:absolute;top:2px;right:2px;padding:0 5px}
+#devp .dnavic img{display:block}`;
 const GROUPS = [
   ['Movement', ['dash', 'blink', 'grapple']],
   ['Defence', ['shield', 'heal', 'smoke', 'decoy']],
@@ -62,6 +106,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     return r.json().catch(() => ({ ok: false, error: 'The server did not answer properly.' }));
   };
 
+  if (!document.getElementById('devdzcss')) { const st = document.createElement('style'); st.id = 'devdzcss'; st.textContent = DZ_CSS; document.head.appendChild(st); }
   const root = $el('div'); root.id = 'devp';
   const card = $el('div', 'dcard'); root.appendChild(card);
   // ---- top tabs: Dev | Admin
@@ -112,6 +157,19 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   const collapsed = new Set();
   const say = (t) => { note.textContent = t; };
   const refreshCount = () => { changes.textContent = `Changes (${pending()})`; };
+  // upload a skill picture; returns the stored item ({ id, url ... }) or null
+  const uploadImage = async (f) => {
+    const bad = checkImageFile(f); if (bad) { say(bad); return null; }
+    say(`Uploading ${f.name}…`);
+    const r = await api('/api/admin/asset', { kind: 'image', name: f.name.replace(/\.[^.]+$/, ''), data: await toBase64(f) });
+    if (!r.ok) { say(r.error || 'Upload failed.'); return null; }
+    itemsList = r.items; assetState.items = r.items; say(`Uploaded ${r.item.name}.`); return r.item;
+  };
+  const setArt = async (id, f, box) => {
+    if (box && box.preview) box.preview(f);
+    const it = await uploadImage(f); if (!it) return;
+    draft[id].icon = it.url; refreshCount(); paint(); say(`${draft[id].name} now uses ${it.name}. Press "Keep for everyone" to publish.`);
+  };
 
   const paintSteps = () => {
     stepRow.innerHTML = '';
@@ -139,10 +197,12 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       for (const id of shown) {
         seen.add(id);
         const b = $el('button', 'dnavitem' + (id === selected ? ' on' : ''));
-        const ic = $el('span', 'dnavic', (page === 'icons' ? draft[id].icon : draft[id].icon) || (ICON && ICON[id]) || '•');
+        const ic = $el('span', 'dnavic'); ic.appendChild(artNode(draft[id].icon || (ICON && ICON[id]), id));
         b.append(ic, $el('span', 'dnavname', draft[id].name), $el('small', '', SPELLS[id].aim ? 'aimed' : 'instant'));
         if (['cd', 'cost', 'name', 'desc', 'icon'].some((k) => String(draft[id][k]) !== String(liveVals[id][k]))) b.classList.add('chg');
         b.onclick = () => { selected = id; paint(); };
+        imageDrop(b, (f) => { selected = id; setArt(id, f); }, say);
+        b.title = 'Drop a picture here to replace this skill\'s art';
         nav.appendChild(b);
       }
     }
@@ -172,6 +232,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const chips = $el('div', 'dchips');
     for (const t of [sp.aim ? 'Aimed: press, then shoot' : 'Instant', `${d.cd}s cooldown`, `Costs ${d.cost} point${d.cost > 1 ? 's' : ''}`, 'Max 5 points per loadout']) chips.appendChild($el('span', 'dchip', t));
     detail.appendChild(chips);
+    const artRow = $el('div', 'dartrow'); const artBig = $el('div', 'dartbig'); artBig.appendChild(artNode(d.icon || (ICON && ICON[id]), id, 72));
+    const artBox = dropBox('Skill art', (f) => setArt(id, f, artBox), say); artRow.append(artBig, artBox); detail.appendChild(artRow);
     detail.appendChild($el('div', 'dsummary', `${d.name} · ${d.desc}`));
     const sec = $el('div', 'dsec', 'Values'); detail.appendChild(sec);
     const nm = $el('input'); nm.type = 'text'; nm.maxLength = 24; nm.value = d.name; nm.oninput = () => { d.name = nm.value; refreshCount(); head.firstChild.textContent = nm.value; };
@@ -191,12 +253,24 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const rs = $el('button', 'dsmall', '↺ Reset this'); rs.onclick = () => { d.icon = b.icon; refreshCount(); paint(); };
     head.appendChild(rs); detail.appendChild(head);
     detail.appendChild($el('div', 'dsummary', 'Pick the picture shown for this skill on the skill bar and in the menu. Looks only: never changes a match.'));
-    const big = $el('div', 'dbigicon', d.icon || (ICON && ICON[id]) || '?'); detail.appendChild(big);
+    const big = $el('div', 'dbigicon'); big.appendChild(artNode(d.icon || (ICON && ICON[id]), id, 96)); detail.appendChild(big);
+    const iBox = dropBox('Drop a picture for this skill', (f) => setArt(id, f, iBox), say); detail.appendChild(iBox);
+    const mine = (itemsList || []).filter((i) => i.kind === 'image');
+    detail.appendChild($el('div', 'dsec', `Uploaded pictures (${mine.length})`));
+    const gal = $el('div', 'dgal');
+    for (const it of mine) {
+      const c = $el('div', 'dgi' + (d.icon === it.url ? ' on' : '')); const im = document.createElement('img'); im.src = it.url; im.alt = it.name; im.title = `Use ${it.name} for ${d.name}`;
+      im.onclick = () => { d.icon = it.url; refreshCount(); paint(); };
+      const x = $el('button', 'dsmall', '✕'); x.title = 'Delete this picture'; x.onclick = async () => { if (!confirm(`Delete ${it.name}? Skills using it go back to their own art.`)) return; const r = await api('/api/admin/asset/delete', { id: it.id }); if (!r.ok) return say(r.error || 'Failed.'); itemsList = r.items; assetState.items = r.items; for (const k of Object.keys(draft)) { if (draft[k].icon === it.url) draft[k].icon = baseOf(k).icon; if (liveVals[k].icon === it.url) liveVals[k].icon = baseOf(k).icon; if (ICON && ICON[k] === it.url) ICON[k] = baseOf(k).icon; } refreshCount(); paint(); };
+      c.append(im, $el('small', '', `${it.name} · ${Math.round(it.bytes / 1024)} KB`), x); gal.appendChild(c);
+    }
+    if (!mine.length) gal.appendChild($el('div', 'dim', 'Nothing uploaded yet.'));
+    detail.appendChild(gal);
     const grid = $el('div', 'dicons');
     for (const ch of ICON_PICKS) { const x = $el('button', 'dicon' + (d.icon === ch ? ' on' : ''), ch); x.onclick = () => { d.icon = ch; refreshCount(); paint(); }; grid.appendChild(x); }
     detail.appendChild(grid);
-    const custom = $el('input'); custom.type = 'text'; custom.maxLength = 4; custom.placeholder = 'or type your own emoji'; custom.value = ICON_PICKS.includes(d.icon) ? '' : d.icon;
-    custom.oninput = () => { d.icon = custom.value.trim(); refreshCount(); big.textContent = d.icon || '?'; };
+    const custom = $el('input'); custom.type = 'text'; custom.maxLength = 4; custom.placeholder = 'or type your own emoji'; custom.value = ICON_PICKS.includes(d.icon) || String(d.icon).startsWith('/') ? '' : d.icon;
+    custom.oninput = () => { d.icon = custom.value.trim(); refreshCount(); big.replaceChildren(artNode(d.icon, id, 96)); };
     detail.appendChild(field('Your own', custom, '', ''));
   };
 
@@ -725,7 +799,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   ahead.append(asum, $el('span', 'dgrow'), refresh); admView.appendChild(ahead);
   const atabs = $el('div', 'databs'); const abody = $el('div', 'dabody'); admView.append(atabs, abody);
   let permOpen = ''; const permDraft = {}; // which dev is open in Permissions, and unsaved power edits
-  const ATABS = [['dashboard', 'Dashboard'], ['players', 'Players'], ...(may('players') || may('ratings') ? [['accounts', 'Accounts']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []), ...(may('maintain') ? [['announce', 'Announce']] : []),
+  const ATABS = [['dashboard', 'Dashboard'], ...(may('players') || may('ratings') ? [['accounts', 'Players']] : []), ['players', 'Online'], ...(may('matchctl') || may('watchall') ? [['matches', 'Matches']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []),
     ...(may('botmatch') || may('botadmin') || may('botnames') ? [['bots', 'Bots']] : []), ['requests', 'Requests'], ...(may('maintain') || may('hudall') || may('redeploy') ? [['server', 'Server']] : []), ...(powers === null ? [['permissions', 'Permissions']] : []), ['log', 'Log']];
   let atab = 'dashboard', data = null;
   const esc = (v) => String(v ?? '');
@@ -749,30 +823,26 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     if (atab === 'dashboard') {
       const cards = $el('div', 'dcards');
       const up = data.uptime >= 3600 ? `${Math.floor(data.uptime / 3600)} h` : `${Math.max(1, Math.round(data.uptime / 60))} min`;
-      for (const [n, l] of [[data.online.length, 'Online'], [data.rooms, 'Live matches'], [(data.bans || []).length, 'Active bans'], [data.edits.skills, 'Skills changed'], [data.edits.maps, 'Maps changed'], [up, 'Uptime']]) { const c = $el('div', 'dcard2'); c.append($el('b', '', String(n)), $el('small', '', l)); cards.appendChild(c); }
+      for (const [n, l] of [[data.online.length, 'Online'], [data.rooms, 'Live matches'], [(data.bans || []).length, 'Active bans'], [data.edits.skills, 'Skills changed'], [data.edits.maps, 'Maps changed'], [up, 'Uptime'], ['v' + data.version, 'Version']]) { const c = $el('div', 'dcard2'); c.append($el('b', '', String(n)), $el('small', '', l)); cards.appendChild(c); }
       abody.appendChild(cards);
       abody.appendChild($el('h4', '', `Online now (${data.online.length})`));
       abody.appendChild(tbl(['Name', 'Account', 'Room'], data.online.map((o) => [o.name, o.uid || 'guest', `${o.room} (${o.mode})`]), 'Nobody is online.'));
       abody.appendChild($el('h4', '', 'Recent actions'));
       abody.appendChild(tbl(['When', 'What'], data.log.slice().reverse().slice(0, 12).map((e) => [new Date(e.t).toLocaleString(), `${esc(e.who)}: ${esc(e.kind)} ${esc(e.detail)}`]), 'Nothing yet.'));
-    } else if (['accounts', 'bots', 'requests', 'server'].includes(atab)) {
-      staffTab(atab, abody, { api, say: (t) => { asum.textContent = t; }, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload: loadAdmin });
+    } else if (['accounts', 'bots', 'requests', 'server', 'matches'].includes(atab)) {
+      staffTab(atab, abody, { api, say: (t) => { asum.textContent = t; }, may, owner: powers === null, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch: (rid) => { root.remove(); watch(rid); }, tbl, reload: loadAdmin });
     } else if (atab === 'players') {
       abody.appendChild(tbl(['Name', 'Account', 'IP hash', 'Room', ''], data.online.map((o) => { const w = $el('span'); if (o.uid) { const b = $el('button', 'dsmall', 'Ban account'); b.onclick = () => doBan('user', o.uid); w.appendChild(b); } const b2 = $el('button', 'dsmall', 'Ban IP'); b2.onclick = () => doBan('ip', o.ip); w.appendChild(b2); return [o.name, o.uid || 'guest', o.ip, `${o.room} (${o.mode})`, w]; }), 'Nobody is online right now.'));
     } else if (atab === 'moderation') {
       abody.appendChild($el('h4', '', 'Active bans'));
       abody.appendChild(tbl(['Type', 'Id', 'Until', 'Reason', ''], (data.bans || []).map((b) => { const u = $el('button', 'dsmall', 'Unban'); u.onclick = async () => { await api('/api/admin/unban', { type: b.type, id: b.id }); loadAdmin(); }; return [b.type, b.id, b.until ? new Date(b.until).toLocaleString() : 'permanent', b.reason, u]; }), 'No active bans.'));
+      abody.appendChild($el('h4', '', 'Reports and flags'));
+      abody.appendChild(tbl(['When', 'What', 'Who', 'Detail', ''], data.log.filter((e) => e.kind === 'report' || e.kind === 'flag').slice().reverse().slice(0, 40).map((e) => { const b = $el('button', 'dsmall', 'Ban'); b.onclick = () => doBan(/^[0-9a-f]{8,}$/.test(String(e.who)) ? 'ip' : 'user', e.who); return [new Date(e.t).toLocaleString(), esc(e.kind) + (e.flag ? ' / ' + esc(e.flag) : ''), esc(e.who), esc(e.reason || e.detail), b]; }), 'No reports or flags.'));
       abody.appendChild($el('h4', '', 'Ban someone'));
       const f = $el('div', 'dacts'); const ty = document.createElement('select'); ty.innerHTML = '<option value="user">Account</option><option value="ip">IP hash</option>';
       const id = $el('input'); id.type = 'text'; id.placeholder = 'account name or IP hash'; const hr = $el('input'); hr.type = 'number'; hr.placeholder = 'hours (0 = permanent)'; hr.style.width = '150px'; const rs = $el('input'); rs.type = 'text'; rs.placeholder = 'reason'; rs.style.flex = '1';
       const go = $el('button', 'dgold', 'Ban'); go.onclick = async () => { const r = await api('/api/admin/ban', { type: ty.value, id: id.value, hours: Number(hr.value) || 0, reason: rs.value }); asum.textContent = r.ok ? 'Banned.' : (r.error || 'Failed.'); loadAdmin(); };
       f.append(ty, id, hr, rs, go); abody.appendChild(f);
-    } else if (atab === 'announce') {
-      abody.appendChild($el('div', 'dsummary', 'A banner for players, in Aim Arena, MMO Arena, or both.'));
-      const f = $el('div', 'dacts'); const tx = $el('input'); tx.type = 'text'; tx.maxLength = 200; tx.placeholder = 'Announcement'; tx.style.flex = '1';
-      const to = document.createElement('select'); to.innerHTML = '<option value="aim">Aim Arena</option><option value="mmo">MMO Arena</option><option value="both">Both games</option>';
-      const go = $el('button', 'dgold', 'Send'); go.onclick = async () => { asum.textContent = 'Sending…'; const r = await api('/api/admin/announce', { text: tx.value, target: to.value }); asum.textContent = r.ok ? ('Announcement sent. ' + (r.note || '')) : (r.error || 'Failed.'); if (r.ok) tx.value = ''; };
-      f.append(tx, to, go); abody.appendChild(f);
     } else if (atab === 'permissions') {
       abody.appendChild($el('h4', '', 'Owner'));
       abody.appendChild($el('div', 'dsummary', (data.owners && data.owners.length) ? `Owner: ${data.owners.join(', ')}. The owner account is shared with MMO Arena.` : 'No owner set.'));
