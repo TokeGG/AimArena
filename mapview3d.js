@@ -2,7 +2,17 @@
 import * as THREE from 'three';
 import { Stage } from '/devmodels.js';
 
-const KIND_COLOR = { temple: 0xb9a98a, shield: 0x59b8ff, cover: 0x8a8f9c, low: 0x7a6a52 };
+const KIND_COLOR = { temple: 0xb9a98a, shield: 0x59b8ff, cover: 0x8a8f9c, low: 0x7a6a52, ramp: 0xc9b57a, walkway: 0x6fa5a0 };
+/** A wedge from the ground (or y0) up to h, rising toward `ramp` ('px' | 'nx' | 'pz' | 'nz'); centred on (0, 0). */
+function wedge(r) {
+  const x0 = -r.w / 2, x1 = r.w / 2, z0 = -r.d / 2, z1 = r.d / 2, lo = r.y0 || 0;
+  const u = (x, z) => { const a = r.ramp === 'px' ? (x - x0) / r.w : r.ramp === 'nx' ? (x1 - x) / r.w : r.ramp === 'pz' ? (z - z0) / r.d : (z1 - z) / r.d; return lo + (r.h - lo) * a; };
+  const C = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], P = (i, up) => [C[i][0], up ? u(C[i][0], C[i][1]) : 0, C[i][1]];
+  const quads = [[P(0, 1), P(3, 1), P(2, 1), P(1, 1)], [P(0, 0), P(1, 0), P(2, 0), P(3, 0)]];
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quads.push([P(i, 0), P(j, 0), P(j, 1), P(i, 1)]); }
+  const pos = []; for (const q of quads) for (const k of [0, 1, 2, 0, 2, 3]) pos.push(...q[k]);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
+}
 
 /** `getRows()` returns the current wall rows ({kind,cx,cz,w,d,h}); `m` is the map definition (size, theme, spawns, hazards). */
 export function mapView3D(m, getRows, size = 520) {
@@ -30,8 +40,11 @@ export function mapView3D(m, getRows, size = 520) {
     if (s === sig) return; sig = s;
     for (const c of [...walls.children]) { walls.remove(c); c.geometry.dispose(); c.material.dispose(); }
     for (const r of rows) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h, r.d), new THREE.MeshStandardMaterial({ color: KIND_COLOR[r.kind] ?? marble, roughness: 0.8, transparent: r.kind === 'shield', opacity: r.kind === 'shield' ? 0.55 : 1 }));
-      mesh.position.set(r.cx, r.h / 2, r.cz); walls.add(mesh);
+      const mat = new THREE.MeshStandardMaterial({ color: KIND_COLOR[r.kind] ?? marble, roughness: 0.8, transparent: r.kind === 'shield', opacity: r.kind === 'shield' ? 0.55 : 1 });
+      if (r.ramp) { const mesh = new THREE.Mesh(wedge(r), mat); mesh.position.set(r.cx, 0, r.cz); walls.add(mesh); continue; }
+      const lo = r.y0 || 0; // a walkway floats from y0 up to h
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h - lo, r.d), mat);
+      mesh.position.set(r.cx, lo + (r.h - lo) / 2, r.cz); walls.add(mesh);
     }
   };
   stage.show(g, [0, 0, 0], [0, SZ * 1.5, SZ * 1.5]);

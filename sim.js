@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.23.0'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.24.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -76,8 +76,8 @@ export const SLOW_FACTOR = 0.55;
 // ---------------------------------------------------------------- map
 // Map layouts live in maps.js. The sim works on ONE "current" map at a time (WALLS / HAZARDS):
 // the server calls useMap(room.mapId) before it steps a room, the browser calls it once on join.
-import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS } from './maps.js';
-export { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS };
+import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, WALKWAY_MIN, RAMP_DIRS, cleanWallPiece } from './maps.js';
+export { WALKWAY_MIN, RAMP_DIRS, cleanWallPiece, MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS };
 export const SHIELD_WALL_H = 3.5;
 export let WALLS = MAPS[DEFAULT_MAP].walls;
 export let HAZARDS = MAPS[DEFAULT_MAP].hazards;
@@ -110,10 +110,32 @@ export function ffaSpawn(i) {
 export const ffaSpawnCount = () => (curDef.ffaSpawns || []).length || 1;
 
 // ---------------------------------------------------------------- movement
+// A wall is a box from `y0` (default 0, the ground) to `h`. A walkway is a box with y0 > 0 (players walk under it and stand on it);
+// a ramp (`ramp`: 'px' | 'nx' | 'pz' | 'nz', the way it rises) slopes from y0 at its low end to h at its high end and is solid below.
+export const STEP_UP = 0.45; // how much higher than the feet a ramp or kerb can be and still be walked onto
+/** Height of a wall's top surface at (x, z) (the point is clamped into the footprint). */
+export function wallTop(w, x, z) {
+  if (!w.ramp) return w.h;
+  const lo = w.y0 || 0;
+  const cx = Math.min(Math.max(x, w.minX), w.maxX), cz = Math.min(Math.max(z, w.minZ), w.maxZ);
+  let u;
+  switch (w.ramp) {
+    case 'px': u = (cx - w.minX) / (w.maxX - w.minX); break;
+    case 'nx': u = (w.maxX - cx) / (w.maxX - w.minX); break;
+    case 'pz': u = (cz - w.minZ) / (w.maxZ - w.minZ); break;
+    default: u = (w.maxZ - cz) / (w.maxZ - w.minZ);
+  }
+  return lo + (w.h - lo) * u;
+}
+/** Height of a wall's underside (0 for anything that reaches the ground, ramps included). */
+const wallBottom = (w) => (w.ramp ? 0 : w.y0 || 0);
+
 function floorAt(x, z, y) {
   let f = 0;
   for (const w of WALLS) {
-    if (w.h > f && y >= w.h - 0.02 && x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ) f = w.h;
+    if (x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
+    const top = wallTop(w, x, z);
+    if (top > f && y >= top - (w.ramp ? STEP_UP : 0.02)) f = top;
   }
   return f;
 }
@@ -121,9 +143,11 @@ function floorAt(x, z, y) {
 export function resolveWalls(p) {
   for (let iter = 0; iter < 2; iter++) {
     for (const w of WALLS) {
-      if (p.y >= w.h - 0.05) continue; // feet above the top: no horizontal collision
       const cx = Math.min(Math.max(p.x, w.minX), w.maxX);
       const cz = Math.min(Math.max(p.z, w.minZ), w.maxZ);
+      const top = w.ramp ? wallTop(w, cx, cz) : w.h;
+      if (p.y >= top - (w.ramp ? STEP_UP : 0.05)) continue; // feet above the top (or able to step onto it): no horizontal collision
+      if (w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05) continue; // walking under a walkway
       const dx = p.x - cx, dz = p.z - cz;
       const d2 = dx * dx + dz * dz;
       if (d2 >= PLAYER_R * PLAYER_R) continue;
@@ -173,12 +197,19 @@ export function stepPlayer(p, inp, dt) {
   const k = Math.min(1, (grounded ? 16 : 3) * dt);
   p.vx += (wx * speed - p.vx) * k;
   p.vz += (wz * speed - p.vz) * k;
-  if (inp.jump && grounded && !rooted && !p.crouch) p.vy = JUMP_V;
+  let jumped = false;
+  if (inp.jump && grounded && !rooted && !p.crouch) { p.vy = JUMP_V; jumped = true; }
   p.vy -= GRAVITY * dt;
 
   let ny = p.y + p.vy * dt;
   const nf = floorAt(p.x, p.z, p.y);
   if (ny <= nf) { ny = nf; p.vy = 0; }
+  if (p.vy > 0) { // head against the underside of a walkway
+    for (const w of WALLS) {
+      if (!w.y0 || w.ramp || p.x < w.minX || p.x > w.maxX || p.z < w.minZ || p.z > w.maxZ) continue;
+      if (p.y + PLAYER_H <= w.y0 + 0.02 && ny + PLAYER_H > w.y0) { ny = w.y0 - PLAYER_H; p.vy = 0; }
+    }
+  }
   p.y = ny;
 
   p.x += p.vx * dt;
@@ -190,6 +221,11 @@ export function stepPlayer(p, inp, dt) {
     if (p.dashT <= 0) { p.dashT = 0; p.dvx = 0; p.dvz = 0; }
   }
   resolveWalls(p);
+  // stay glued to a ramp (up and down) and step onto kerbs while walking
+  if (grounded && !jumped && p.vy <= 0) {
+    const f2 = floorAt(p.x, p.z, p.y + STEP_UP);
+    if (f2 !== p.y && Math.abs(f2 - p.y) <= STEP_UP + 0.02) p.y = f2;
+  }
 }
 
 // ---------------------------------------------------------------- rays
@@ -214,9 +250,15 @@ export function rayWalls(ox, oy, oz, dx, dy, dz, maxT) {
   for (const w of WALLS) {
     _t.min = 0; _t.max = maxT;
     if (!slab(ox, dx, w.minX, w.maxX)) continue;
-    if (!slab(oy, dy, 0, w.h)) continue;
+    if (!slab(oy, dy, w.ramp ? 0 : w.y0 || 0, w.h)) continue;
     if (!slab(oz, dz, w.minZ, w.maxZ)) continue;
-    if (_t.min < best) best = _t.min;
+    let t = _t.min;
+    if (w.ramp) { // inside the box, but only solid below the slope: find where the ray goes under it
+      const f = (tt) => oy + dy * tt - wallTop(w, ox + dx * tt, oz + dz * tt);
+      const fa = f(_t.min), fb = f(_t.max);
+      if (fa > 0) { if (fb >= 0) continue; t = _t.min + (_t.max - _t.min) * fa / (fa - fb); }
+    }
+    if (t < best) best = t;
   }
   return best;
 }

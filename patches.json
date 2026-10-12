@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.24.0",
+  "date": "2026-10-12",
+  "at": "2026-10-12T08:00:00Z",
+  "title": "Ramps and walkways",
+  "changes": [
+   "Custom maps can now have ramps you can run up and raised walkways you can walk under and stand on.",
+   "Bullets and line of sight follow ramps and walkways, so you can fight from up high or hide underneath."
+  ]
+ },
+ {
   "version": "0.23.0",
   "date": "2026-10-12",
   "at": "2026-10-12T07:00:00Z",

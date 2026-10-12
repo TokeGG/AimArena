@@ -429,3 +429,31 @@ export function registerCustomMap(def) {
 export function hideCustomMap(id) {
   for (const list of [TEAM_MAP_IDS, FFA_MAP_IDS]) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); }
 }
+
+// ---------------------------------------------------------------- wall pieces from the editor (shared by the server, the dev panel and the tests)
+export const WALKWAY_MIN = 2.2; // the lowest a walkway's underside may be (a player is 1.8 tall)
+export const RAMP_DIRS = ['px', 'nx', 'pz', 'nz'];
+export const WALL_KINDS_BASIC = ['cover', 'low', 'shield', 'temple', 'walkway', 'ramp'];
+/**
+ * One piece from the editor, checked and rounded: { minX, maxX, minZ, maxZ, h, kind } plus `y0` for a walkway (underside height) or
+ * `y0` + `ramp` for a ramp (low end height and the way it rises). Returns { wall } or { error }.
+ */
+export function cleanWallPiece(w, lim) {
+  if (!w || typeof w !== 'object') return { error: 'A piece is not valid.' };
+  const [minX, maxX, minZ, maxZ, h] = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
+  if (![minX, maxX, minZ, maxZ, h].every(Number.isFinite) || minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return { error: 'A piece has a size or position that does not fit the arena.' };
+  const out = { minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2) };
+  const y0 = Number(w.y0) || 0;
+  if (RAMP_DIRS.includes(w.ramp)) {
+    if (y0 < 0 || y0 > h - 0.3) return { error: 'A ramp must rise by at least 0.3 m.' };
+    const run = w.ramp === 'px' || w.ramp === 'nx' ? maxX - minX : maxZ - minZ;
+    if ((h - y0) / run > 1.0001) return { error: 'A ramp is too steep: it must be at least as long as it is high.' };
+    return { wall: { ...out, kind: 'ramp', ramp: w.ramp, y0: +y0.toFixed(2) } };
+  }
+  if (y0 > 0) {
+    if (y0 < WALKWAY_MIN || h - y0 < 0.2) return { error: `A walkway's underside must be at least ${WALKWAY_MIN} m up and it must be at least 0.2 m thick.` };
+    return { wall: { ...out, kind: 'walkway', y0: +y0.toFixed(2) } };
+  }
+  out.kind = ['cover', 'low', 'shield', 'temple'].includes(w.kind) ? w.kind : h < 2 ? 'low' : 'cover';
+  return { wall: out };
+}

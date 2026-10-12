@@ -27,6 +27,7 @@ export function checkSound(buf) {
 export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
 
 import { cleanRig } from './rigfx.js';
+import { cleanWallPiece } from './maps.js';
 export function cleanAnim(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
@@ -41,7 +42,12 @@ export function cleanAnim(raw) {
     }
     if (Object.keys(fx).length) out.fx = fx;
   }
-  Object.assign(out, cleanRig(raw)); // bones, pose and style of the rigged warrior
+  Object.assign(out, cleanRig(raw));
+  if (raw.looks && typeof raw.looks === 'object') {
+    const looks = {};
+    for (const id of ['phantom', 'warden', 'vanguard']) { const c = cleanRig(raw.looks[id]); if (Object.keys(c).length) looks[id] = c; }
+    if (Object.keys(looks).length) out.looks = looks;
+  }; // bones, pose and style of the rigged warrior
   return out;
 }
 export const FX_BOUNDS = { walking: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, crouch: { depth: [0, 2.5], stride: [0, 2.5], speed: [0.3, 3] }, jump: { legTuck: [0, 2.5], armSwing: [0, 2.5], landingDip: [0, 2.5] }, running: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, idle: { breathing: [0, 2.5] } };
@@ -72,13 +78,7 @@ export function cleanCustomMap(raw, MAPS) {
   if (!base || base.custom || base.range) return { error: 'Pick a built-in map to start from.' };
   if (!Array.isArray(raw.walls) || raw.walls.length > 120) return { error: 'Too many pieces (120 at most).' };
   const lim = base.size + 4, walls = [];
-  for (const w of raw.walls) {
-    if (!w || typeof w !== 'object') return { error: 'A piece is not valid.' };
-    const [minX, maxX, minZ, maxZ, h] = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
-    if (![minX, maxX, minZ, maxZ, h].every(Number.isFinite) || minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return { error: 'A piece has a size or position that does not fit the arena.' };
-    const kind = ['cover', 'low', 'shield', 'temple'].includes(w.kind) ? w.kind : h < 2 ? 'low' : 'cover';
-    walls.push({ minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2), kind });
-  }
+  for (const w of raw.walls) { const c = cleanWallPiece(w, lim); if (c.error) return { error: c.error }; walls.push(c.wall); }
   const out = { from: raw.from, name: cleanName(raw.name, 'Custom map').slice(0, 28), walls };
   const pts = (list, yaw, cap) => {
     if (!Array.isArray(list)) return undefined;

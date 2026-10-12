@@ -94,6 +94,7 @@ function dropZone(elm, onFile, note) {
 export function modelsPage({ nav, detail, ctx }) {
   const { draft, items, api, say, paint, refreshCount } = ctx;
   nav.innerHTML = '';
+  const BODY_LOOKS = [['warrior', 'Warrior'], ['phantom', 'Phantom'], ['warden', 'Warden'], ['vanguard', 'Vanguard']];
   const slots = [['body', 'Player body', 'the soldier everyone sees'], ['gun', 'Gun', 'held in the hand and in first person']];
   nav.appendChild(el('div', 'dgroup', '▼ Slots'));
   for (const [id, name, sub] of slots) {
@@ -102,6 +103,15 @@ export function modelsPage({ nav, detail, ctx }) {
     b.append(el('span', 'dnavic', id === 'body' ? '🧍' : '🔫'), el('span', 'dnavname', name), el('small', '', using ? 'custom' : 'built-in'));
     if (JSON.stringify(using) !== JSON.stringify(ctx.saved.active[id])) b.classList.add('chg');
     b.title = sub; b.onclick = () => { ctx.modelSlot = id; paint(); }; nav.appendChild(b);
+  }
+  if (ctx.modelSlot !== 'gun') {
+    nav.appendChild(el('div', 'dgroup', '▼ Built-in bodies'));
+    for (const [id, name] of BODY_LOOKS) {
+      const b = el('button', 'dnavitem' + ((ctx.bodyLook || 'warrior') === id ? ' on' : '')); b.append(el('span', 'dnavic', '🧍'), el('span', 'dnavname', name));
+      const mine = id === 'warrior' ? { bones: draft.anim.bones, pose: draft.anim.pose, style: draft.anim.style, hold: draft.anim.hold } : (draft.anim.looks || {})[id];
+      if (mine && Object.values(mine).some(Boolean)) b.appendChild(el('small', '', 'edited'));
+      b.onclick = () => { ctx.bodyLook = id; ctx.modelSlot = 'body'; paint(); }; nav.appendChild(b);
+    }
   }
   nav.appendChild(el('div', 'dgroup', '▼ Uploaded models'));
   const files = items().filter((a) => a.kind === 'model');
@@ -113,11 +123,13 @@ export function modelsPage({ nav, detail, ctx }) {
   }
 
   const slot = ctx.modelSlot; const a = draft.active[slot];
+  const look = ctx.bodyLook || 'warrior';
+  const rigAnim = look === 'warrior' ? draft.anim : ((draft.anim.looks ||= {})[look] ||= {}); // this body's own edits
   detail.innerHTML = '';
   const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', slot === 'body' ? 'Player body' : 'Gun'));
   const rs = el('button', 'dsmall', '↺ Back to built-in'); rs.onclick = () => { draft.active[slot] = null; paint(); }; head.appendChild(rs); detail.appendChild(head);
   const chips = el('div', 'dchips');
-  for (const t of [a ? `Custom: ${(items().find((x) => x.id === a.id) || {}).name || '?'}` : slot === 'body' ? 'Built-in: the Warrior' : 'Built-in: the AK', slot === 'body' ? 'Fits 1.8 m tall' : 'Barrel points forward']) chips.appendChild(el('span', 'dchip', t));
+  for (const t of [a ? `Custom: ${(items().find((x) => x.id === a.id) || {}).name || '?'}` : slot === 'body' ? `Built-in: the ${(BODY_LOOKS.find((x) => x[0] === look) || [])[1]}` : 'Built-in: the AK', slot === 'body' ? 'Fits 1.8 m tall' : 'Barrel points forward']) chips.appendChild(el('span', 'dchip', t));
   detail.appendChild(chips);
 
   const split = el('div', 'dmapwrap');
@@ -133,9 +145,9 @@ export function modelsPage({ nav, detail, ctx }) {
     const g = new THREE.Group();
     if (a) { const src = await preloadModel(a.id); const m = src ? previewModel(a, slot) : null; if (m) g.add(m); else say('That file could not be read as a model.'); }
     else if (slot === 'body') {
-      const kn = buildKnight(0x25437d);
+      const kn = buildKnight(0x25437d, undefined, look);
       if (kn) { giveRifle(kn); stage.tick = (t) => { poseKnight(kn, t, { x: 0, y: 0, z: 0, yaw: 0, speed: 0 }); if (boxes) boxes.update(); }; const turn = new THREE.Group(); turn.rotation.y = Math.PI; turn.add(kn); g.add(turn); knightNow = kn; } // the soldier faces -Z in the game: turn it to face the preview camera
-      else { loadKnight().then((ok) => { if (ok && !stage.dead) showCurrent(); }); const w = buildWarrior(0x25437d, { outlines: true }); poseWarrior(w, 0, 0, { ...DEFAULT_ANIM }, { holdingGun: false }); g.add(w); }
+      else { loadKnight(look).then((ok) => { if (ok && !stage.dead) showCurrent(); }); const w = buildWarrior(0x25437d, { outlines: true }); poseWarrior(w, 0, 0, { ...DEFAULT_ANIM }, { holdingGun: false }); g.add(w); }
     }
     else { const r = buildRifle(0, '#35e0ff', {}); r.scale.setScalar(1); r.position.y = 0.9; g.add(r); }
     stage.show(g, slot === 'body' ? [0, 0.9, 0] : [0, 0.9, 0], slot === 'body' ? [2.4, 1.6, 3.4] : [1.4, 1.3, 1.8], keep);
@@ -159,10 +171,10 @@ export function modelsPage({ nav, detail, ctx }) {
   right.appendChild(el('div', 'dim', `Binary glTF only, up to ${ctx.limits.modelBytes / 1024} KB. Models without a rig stand still; the body loses the knight's walk.`));
   if (slot === 'body' && !a) {
     let later = 0, sliders = null;
-    boxes = makeBoxEditor({ stage, anim: draft.anim, el, onEdit: (final) => { refreshCount(); clearTimeout(later); later = setTimeout(() => { showCurrent(); if (final && sliders) sliders(); }, final ? 0 : 50); } });
+    boxes = makeBoxEditor({ stage, anim: rigAnim, key: look, el, onEdit: (final) => { refreshCount(); clearTimeout(later); later = setTimeout(() => { showCurrent(); if (final && sliders) sliders(); }, final ? 0 : 50); } });
     left.appendChild(boxes.panel);
     const det = el('details'); det.appendChild(el('summary', '', 'Exact numbers'));
-    sliders = bodyParts(det, ctx, () => { refreshCount(); showCurrent(); }); right.appendChild(det);
+    sliders = bodyParts(det, rigAnim, ctx, () => { refreshCount(); showCurrent(); }); right.appendChild(det);
     if (knightNow) boxes.attach(knightNow);
   }
   if (a) {
@@ -178,8 +190,7 @@ export function modelsPage({ nav, detail, ctx }) {
 }
 
 /** The rigged skeleton's editor (MMO's Models page options): every body part's turn, tilt, twist, size and position, plus pose and style. */
-function bodyParts(right, ctx, changed) {
-  const anim = ctx.draft.anim;
+function bodyParts(right, anim, ctx, changed) {
   let timer = 0; const later = () => { clearTimeout(timer); timer = setTimeout(changed, 60); };
   right.appendChild(el('div', 'dsec', 'Body parts (the skeleton)'));
   right.appendChild(el('div', 'dim', 'Pick a part and change how it sits on top of the animation. Everything here applies to the walk, run, crouch and jump too.'));

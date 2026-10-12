@@ -19,10 +19,10 @@ const JOINT_LIMITS = [
 const jointLimit = (bone, key) => (JOINT_LIMITS.find(([re]) => re.test(bone)) || [])[1]?.[key] || null;
 const BONES = BONE_GROUPS.flatMap(([, l]) => l);
 
-let restBoxes = null; // bone name → Box3 in the bone's own space, measured once on an unedited soldier
-function measure() {
-  if (restBoxes) return restBoxes;
-  const kn = buildKnight(0x25437d, {}); if (!kn) return null;
+const restBoxes = {}; // look → { bone name → Box3 in the bone's own space }, measured once on an unedited body
+function measure(key) {
+  if (restBoxes[key]) return restBoxes[key];
+  const kn = buildKnight(0x25437d, {}, key); if (!kn) return null;
   kn.updateMatrixWorld(true);
   const out = {}; const v = new THREE.Vector3();
   kn.traverse((m) => {
@@ -39,10 +39,10 @@ function measure() {
       (out[bone.name] ||= new THREE.Box3()).expandByPoint(v);
     }
   });
-  return (restBoxes = out);
+  return (restBoxes[key] = out);
 }
 
-export function makeBoxEditor({ stage, anim, onEdit, el }) {
+export function makeBoxEditor({ stage, anim, onEdit, el, key = 'warrior' }) {
   const raycaster = new THREE.Raycaster();
   const st = { on: true, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
   const panel = el('div', 'bxpanel'); const arrows = el('div', 'bxarrows'); const bar = el('div', 'dmapbar');
@@ -60,7 +60,7 @@ export function makeBoxEditor({ stage, anim, onEdit, el }) {
   function clear() { for (const h of st.holders) h.removeFromParent(); st.holders = []; st.objs = []; if (st.gizmo) { st.gizmo.removeFromParent(); st.gizmo = null; } st.gkey = ''; }
   function attach(kn) {
     clear(); st.kn = kn; if (!kn || !st.on) return;
-    const boxes = measure(); if (!boxes) return;
+    const boxes = measure(key); if (!boxes) return;
     const bones = kn.userData.bones; const selBone = st.sel && st.sel !== 'weapon' ? st.sel : null;
     for (const name of BONES) {
       const host = bones[name], box = boxes[name]; if (!host || !box || box.isEmpty() || (selBone && selBone !== name)) continue;

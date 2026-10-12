@@ -1,7 +1,7 @@
 // Visual themes for every arena (see maps.js for the theme data): night sky, dark stone, gold trim, torch light.
 // Everything here is decoration; collision comes from the map's walls in maps.js.
 import * as THREE from 'three';
-import { MAPS, DEFAULT_MAP } from './sim.js';
+import { MAPS, DEFAULT_MAP, wallTop } from './sim.js';
 import { makeSurfaceSet, TILE } from './textures.js';
 import { dressMaterial } from './kit.js';
 import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './character.js';
@@ -251,9 +251,40 @@ function styleAccent(scene, w, cx, cz, sx, sz) {
   else if (STYLE === 'crypt') box(scene, sx + 0.07, 0.4, sz + 0.07, cx, 0.2, cz, MOSS);
   else if (STYLE === 'brick') box(scene, sx + 0.16, 0.14, sz + 0.16, cx, w.h + 0.07, cz, SAND_DARK);
 }
+/** A ramp: a wedge from the ground (or `y0`) up to `h`, rising the way `w.ramp` says. Flat-shaded, with world-space texture coordinates. */
+function rampMesh(w, material) {
+  const top = (x, z) => wallTop(w, x, z);
+  const C = [[w.minX, w.minZ], [w.maxX, w.minZ], [w.maxX, w.maxZ], [w.minX, w.maxZ]];
+  const P = (i, up) => [C[i][0], up ? top(C[i][0], C[i][1]) : 0, C[i][1]];
+  const quads = [[P(0, 1), P(3, 1), P(2, 1), P(1, 1)], [P(0, 0), P(1, 0), P(2, 0), P(3, 0)]]; // top, bottom
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quads.push([P(i, 0), P(j, 0), P(j, 1), P(i, 1)]); } // sides
+  const pos = [], uv = [];
+  for (const q of quads) for (const k of [0, 1, 2, 0, 2, 3]) { const v = q[k]; pos.push(...v); uv.push((v[0] + v[2]) * 0.25, v[1] * 0.25 + (v[0] - v[2]) * 0.1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, material); m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
 function buildWallMesh(scene, w) {
   const sx = w.maxX - w.minX, sz = w.maxZ - w.minZ;
   const cx = (w.minX + w.maxX) / 2, cz = (w.minZ + w.maxZ) / 2;
+  if (w.ramp) { // a ramp: marble slope with a gold lip along its high edge
+    scene.add(rampMesh(w, MARBLE));
+    const alongX = w.ramp === 'px' || w.ramp === 'nx';
+    const sgn = w.ramp === 'px' || w.ramp === 'pz' ? 1 : -1;
+    if (alongX) box(scene, 0.25, 0.2, sz + 0.1, sgn > 0 ? w.maxX - 0.125 : w.minX + 0.125, w.h + 0.1, cz, GOLD_MAT);
+    else box(scene, sx + 0.1, 0.2, 0.25, cx, w.h + 0.1, sgn > 0 ? w.maxZ - 0.125 : w.minZ + 0.125, GOLD_MAT);
+    return;
+  }
+  if (w.y0) { // a walkway: a floating slab (no posts: players walk under it), gold trim round the top edge
+    const th = w.h - w.y0;
+    box(scene, sx, th, sz, cx, w.y0 + th / 2, cz, MARBLE);
+    box(scene, sx + 0.2, 0.12, sz + 0.2, cx, w.h + 0.06, cz, GOLD_MAT);
+    box(scene, sx + 0.1, 0.16, sz + 0.1, cx, w.y0 - 0.08, cz, MARBLE_DARK);
+    return;
+  }
   if (w.kind === 'temple') {
     box(scene, sx + 1.4, 0.3, sz + 1.4, cx, 0.15, cz, SAND_DARK);
     box(scene, sx + 0.7, 0.3, sz + 0.7, cx, 0.45, cz, SAND);

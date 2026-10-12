@@ -82,12 +82,16 @@ export function loadKnight(key = 'warrior') {
   return loadings[key];
 }
 
-let knightCfg = {}; // the dev's body-part edits ({ bones, pose, style }, see rigfx.js cleanRig)
+let knightCfgs = {}; // the dev's body-part edits per look ({ warrior: { bones, pose, style, hold }, phantom: … }, see rigfx.js cleanRig)
 /** The dev's animation numbers ({ fx: { running: { lean: 1.2 } }, bones, pose, style }) reach the animator through rigfx and buildKnight. */
-export function applyKnightAnim(anim) { setFx(anim && anim.fx); knightCfg = cleanRig(anim); }
+export function applyKnightAnim(anim) {
+  setFx(anim && anim.fx);
+  knightCfgs = { warrior: cleanRig(anim) };
+  for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
+}
 const RAD = Math.PI / 180;
 /** The animator's options and per-bone adjustments from a body-parts config (degrees in, radians out). */
-export function rigOptions(cfg = knightCfg, key = 'warrior') {
+export function rigOptions(cfg = {}, key = 'warrior') {
   const pose = { ...(BODIES[key]?.pose || KNIGHT_POSE) }; const radian = ['armRest', 'elbow', 'armIn', 'legIn'];
   for (const [k, v] of Object.entries(cfg.pose || {})) pose[k] = radian.includes(k) ? v * RAD : v;
   pose.style = { ...(pose.style || KNIGHT_STYLE), ...(cfg.style || {}) };
@@ -96,10 +100,10 @@ export function rigOptions(cfg = knightCfg, key = 'warrior') {
 }
 
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
-export function buildKnight(teamColor, cfg = knightCfg, key = 'warrior') {
+export function buildKnight(teamColor, cfg, key = 'warrior') {
+  cfg = cfg || knightCfgs[key] || {};
   const asset = assets[key];
   if (!asset) return null;
-  if (key !== 'warrior') cfg = {}; // the dev's body-part edits are for the Warrior
   const src = cloneSkinned(asset.scene);
   const root = new THREE.Group();
   const bones = {}, attach = {}, meshes = [];

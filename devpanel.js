@@ -1,6 +1,6 @@
 // Staff panel (owner only), laid out like MMO Arena's: Dev | Admin tabs, a step row of pages, a searchable list on the left and the
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
-import { registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS } from '/sim.js';
+import { registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS, cleanWallPiece } from '/sim.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
@@ -36,14 +36,18 @@ const GROUPS = [
   ['Offence', ['firepool', 'barbed', 'overcharge', 'mark']],
 ];
 const ICON_PICKS = ['⚡', '✨', '❤️', '🛡️', '💨', '🔥', '❄️', '🌀', '🎯', '💥', '🧲', '🪝', '🐑', '👁️', '🗡️', '🏹', '💣', '🧪', '☠️', '💀', '💎', '⭐', '🌑', '🌩️', '🧙', '👹', '🥷', '🪄', '🔮', '🧿'];
-const KINDS = ['cover', 'low', 'shield', 'temple'];
+const KINDS = ['cover', 'low', 'shield', 'temple', 'ramp', 'walkway'];
 /** The map editor's palette: what a new piece is (kind, height, and the size a plain click places; dragging draws any size). */
 const PIECES = [
   ['Wall', 'cover', 3, 4, 0.5], ['Tall wall', 'cover', 5, 6, 0.6], ['Low wall', 'low', 1, 4, 0.5], ['Pillar', 'cover', 4.5, 1, 1], ['Thick pillar', 'cover', 4.5, 2, 2],
   ['Crate', 'low', 1.3, 1.5, 1.5], ['Big block', 'cover', 3, 4, 4], ['Barrier', 'low', 1.1, 3, 0.6], ['Shield', 'shield', 2.4, 2.5, 0.4], ['Temple block', 'temple', 3.5, 3, 3], ['Long corridor wall', 'cover', 3.5, 10, 0.5],
+  ['Jump-up platform', 'low', 1.1, 6, 6],
+  ['Ramp (2 m up)', 'ramp', 2, 6, 3, { ramp: 'px', y0: 0 }], ['Long ramp (3 m up)', 'ramp', 3, 9, 3, { ramp: 'px', y0: 0 }], ['Wide ramp (1.5 m up)', 'ramp', 1.5, 5, 6, { ramp: 'px', y0: 0 }],
+  ['Walkway (raised, 2.6 m)', 'walkway', 3, 10, 3, { y0: 2.6 }], ['Long walkway', 'walkway', 3, 18, 3, { y0: 2.6 }], ['High walkway (4 m)', 'walkway', 4.4, 10, 3, { y0: 4 }],
 ];
 let tool = 0;
-const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a' };
+const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a', ramp: '#b0a070', walkway: '#6fa5a0' };
+const DIRS = [['px', 'rises toward +X (right)'], ['nx', 'rises toward −X (left)'], ['pz', 'rises toward +Z (down)'], ['nz', 'rises toward −Z (up)']];
 
 export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null, powers = null, watch = () => {} }) {
   const may = (id) => !powers || powers.includes(id); // what the owner left on for this dev (null = everything)
@@ -196,8 +200,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 
   // ---- maps
   let rows = [], focus = -1, cv = null, spSt = null; // spSt: the spawn points being edited { id, team: [{x,z,yaw}], ffa: [{x,z}] }
-  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h }));
-  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h }));
+  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h, ...(w.ramp ? { ramp: w.ramp } : {}), ...(w.y0 ? { y0: w.y0 } : {}) }));
+  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, ...(r.ramp ? { ramp: r.ramp } : {}), ...(r.y0 ? { y0: r.y0 } : {}) }));
   const drawMap = () => {
     const m = MAPS[mapSel]; if (!m || !cv) return;
     const g = cv.getContext('2d'), S = cv.width, sc = (S - 20) / (2 * m.size);
@@ -293,6 +297,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         if (Math.abs(r.cx) + r.w / 2 > SZ + 4 || Math.abs(r.cz) + r.d / 2 > SZ + 4) out.push(`Piece ${i + 1} sticks out of the arena.`);
         for (const sp of [...spSt.team, ...spSt.team.map((s) => ({ x: -s.x, z: -s.z })), ...spSt.ffa]) if (Math.abs(sp.x - r.cx) < r.w / 2 + 0.6 && Math.abs(sp.z - r.cz) < r.d / 2 + 0.6) { out.push(`Piece ${i + 1} covers a spawn point.`); break; }
       });
+      rows.forEach((r, i) => { const c = cleanWallPiece({ minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, y0: r.y0, ramp: r.ramp, kind: r.kind }, SZ + 4); if (c.error) out.push(`Piece ${i + 1}: ${c.error}`); });
       if (rows.length > 120) out.push('Too many pieces (120 at most).');
       if (!spList().length) out.push('The map has no spawn points.');
       return out;
@@ -306,6 +311,17 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       rows.forEach((r, i) => {
         g.globalAlpha = i === sel ? 1 : 0.8; g.fillStyle = COLORS[r.kind] || '#8a7a5a';
         g.fillRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * SC, r.d * SC);
+        if (r.ramp) { // light at the high end, dark at the low end, an arrow up the slope
+          const px = r.ramp === 'px' || r.ramp === 'nx', up = r.ramp === 'px' || r.ramp === 'pz' ? 1 : -1;
+          const x0 = X(r.cx - r.w / 2), x1 = X(r.cx + r.w / 2), z0 = Z(r.cz - r.d / 2), z1 = Z(r.cz + r.d / 2);
+          const gr = px ? g.createLinearGradient(up > 0 ? x0 : x1, 0, up > 0 ? x1 : x0, 0) : g.createLinearGradient(0, up > 0 ? z0 : z1, 0, up > 0 ? z1 : z0);
+          gr.addColorStop(0, 'rgba(20,16,10,.55)'); gr.addColorStop(1, 'rgba(255,240,190,.55)'); g.fillStyle = gr; g.fillRect(x0, z0, x1 - x0, z1 - z0);
+          g.strokeStyle = '#fff6d0'; g.lineWidth = 2; g.beginPath();
+          const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, L = (px ? x1 - x0 : z1 - z0) * 0.3 * up;
+          if (px) { g.moveTo(mx - L, mz); g.lineTo(mx + L, mz); g.lineTo(mx + L - 6 * up, mz - 5); g.moveTo(mx + L, mz); g.lineTo(mx + L - 6 * up, mz + 5); }
+          else { g.moveTo(mx, mz - L); g.lineTo(mx, mz + L); g.lineTo(mx - 5, mz + L - 6 * up); g.moveTo(mx, mz + L); g.lineTo(mx + 5, mz + L - 6 * up); }
+          g.stroke(); g.lineWidth = 1;
+        } else if (r.y0) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([5, 4]); g.strokeRect(X(r.cx - r.w / 2) + 2, Z(r.cz - r.d / 2) + 2, r.w * SC - 4, r.d * SC - 4); g.setLineDash([]); }
         if (i === sel) { g.strokeStyle = '#ffd24a'; g.lineWidth = 2; g.strokeRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * SC, r.d * SC); g.fillStyle = '#ffd24a'; g.fillRect(X(r.cx + r.w / 2) - 5, Z(r.cz + r.d / 2) - 5, 10, 10); g.lineWidth = 1; }
       });
       g.globalAlpha = 1;
@@ -332,7 +348,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       }
       const h = hit(px, py);
       if (h) { sel = h.i; const r = rows[h.i]; drag = { kind: h.handle ? 'size' : 'move', ox: wx(px) - r.cx, oz: wz(py) - r.cz, moved: false }; }
-      else { sel = -1; const x = sn(wx(px)), z = sn(wz(py)); drag = { kind: 'new', x0: x, z0: z, r: { kind: PIECES[tool][1], cx: x, cz: z, w: 0, d: 0, h: PIECES[tool][2] } }; }
+      else { sel = -1; const x = sn(wx(px)), z = sn(wz(py)); drag = { kind: 'new', x0: x, z0: z, r: { kind: PIECES[tool][1], cx: x, cz: z, w: 0, d: 0, h: PIECES[tool][2], ...(PIECES[tool][5] || {}) } }; }
       refresh(true);
     };
     cv.onpointermove = (e) => {
@@ -340,14 +356,14 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       if (drag.kind === 'spawn') { const sp = spList()[ssel]; if (sp && !drag.added) { sp.x = Math.max(-SZ, Math.min(SZ, sn(x - drag.ox))); sp.z = Math.max(-SZ, Math.min(SZ, sn(z - drag.oz))); drag.moved = true; draw(); } return; }
       if (drag.kind === 'move') { const r = rows[sel]; r.cx = sn(x - drag.ox); r.cz = sn(z - drag.oz); clampR(r); drag.moved = true; }
       else if (drag.kind === 'size') { const r = rows[sel]; const x1 = r.cx - r.w / 2, z1 = r.cz - r.d / 2; const nx = Math.max(x1 + 0.5, sn(x)), nz = Math.max(z1 + 0.5, sn(z)); r.w = nx - x1; r.d = nz - z1; r.cx = x1 + r.w / 2; r.cz = z1 + r.d / 2; drag.moved = true; }
-      else { const x1 = sn(x), z1 = sn(z); drag.r = { kind: PIECES[tool][1], cx: (drag.x0 + x1) / 2, cz: (drag.z0 + z1) / 2, w: Math.abs(x1 - drag.x0), d: Math.abs(z1 - drag.z0), h: PIECES[tool][2] }; }
+      else { const x1 = sn(x), z1 = sn(z); drag.r = { kind: PIECES[tool][1], cx: (drag.x0 + x1) / 2, cz: (drag.z0 + z1) / 2, w: Math.abs(x1 - drag.x0), d: Math.abs(z1 - drag.z0), h: PIECES[tool][2], ...(PIECES[tool][5] || {}) }; }
       draw();
     };
     cv.onpointerup = () => {
       if (!drag) return; const d = drag; drag = null;
       if (d.kind === 'spawn') { if (d.added) commit('Spawn point added.'); else if (d.moved) commit(); else refresh(true); return; }
       if (d.kind === 'new') {
-        if (d.r.w < 0.5 && d.r.d < 0.5) { const [, k, h, w, dd] = PIECES[tool]; d.r = { kind: k, cx: d.x0, cz: d.z0, w, d: dd, h }; clampR(d.r); } // a plain click drops the palette piece at its own size
+        if (d.r.w < 0.5 && d.r.d < 0.5) { const [, k, h, w, dd, ex] = PIECES[tool]; d.r = { kind: k, cx: d.x0, cz: d.z0, w, d: dd, h, ...(ex || {}) }; clampR(d.r); } // a plain click drops the palette piece at its own size
         if (d.r.w >= 0.5 && d.r.d >= 0.5) { rows.push(d.r); sel = rows.length - 1; commit('Piece added.'); } else draw(); }
       else if (d.moved) commit(); else refresh(true);
     };
@@ -374,9 +390,18 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       side.appendChild($el('div', 'dsec', sel >= 0 ? `Piece ${sel + 1}` : 'Nothing selected'));
       if (sel < 0) side.appendChild($el('div', 'dim', 'Click a piece, or drag on empty ground to draw a new one.'));
       else {
-        const r = rows[sel]; const ks = document.createElement('select'); for (const k of KINDS) { const o = document.createElement('option'); o.value = k; o.textContent = k; ks.appendChild(o); } ks.value = r.kind; ks.onchange = () => { r.kind = ks.value; commit(); };
+        const r = rows[sel]; const ks = document.createElement('select'); for (const k of KINDS) { const o = document.createElement('option'); o.value = k; o.textContent = k; ks.appendChild(o); } ks.value = r.kind; ks.onchange = () => {
+          r.kind = ks.value;
+          if (r.kind === 'ramp') { r.ramp = r.ramp || 'px'; r.y0 = 0; r.h = Math.min(r.h, 2); } else delete r.ramp;
+          if (r.kind === 'walkway') { r.y0 = r.y0 || 2.6; r.h = Math.max(r.h, r.y0 + 0.4); } else if (r.kind !== 'ramp') delete r.y0;
+          commit();
+        };
         const kr = $el('label', 'dsideRow', 'Kind'); kr.appendChild(ks); side.appendChild(kr);
-        side.append(num('X', 'cx', -80, 80, 0.5), num('Z', 'cz', -80, 80, 0.5), num('Wide', 'w', 0.5, 80, 0.5), num('Deep', 'd', 0.5, 80, 0.5), num('High', 'h', 0.4, 8, 0.25));
+        side.append(num('X', 'cx', -80, 80, 0.5), num('Z', 'cz', -80, 80, 0.5), num('Wide', 'w', 0.5, 80, 0.5), num('Deep', 'd', 0.5, 80, 0.5), num(r.ramp ? 'High end' : r.y0 ? 'Top' : 'High', 'h', 0.4, 8, 0.25));
+        if (r.ramp) {
+          const ds = document.createElement('select'); for (const [v, l] of DIRS) { const o = document.createElement('option'); o.value = v; o.textContent = l; ds.appendChild(o); } ds.value = r.ramp; ds.onchange = () => { r.ramp = ds.value; commit(); };
+          const dr = $el('label', 'dsideRow', 'Direction'); dr.appendChild(ds); side.append(dr, num('Low end', 'y0', 0, 7, 0.25), $el('div', 'dim', 'Players walk up it from the low end. It must be at least as long as it is high.'));
+        } else if (r.y0) side.append(num('Underside', 'y0', 2.2, 7.5, 0.25), $el('div', 'dim', 'Players walk under it and can stand on top. The underside must be at least 2.2 m up.'));
         const row = $el('div', 'dsidebtns');
         const dup = $el('button', '', 'Duplicate'); dup.title = 'Copy the selected piece (D)'; dup.onclick = () => { rows.push({ ...r, cx: r.cx + 2, cz: r.cz + 2 }); sel = rows.length - 1; commit('Duplicated.'); };
         const tw = $el('button', '', 'Add mirrored twin'); tw.title = 'Same piece turned around the centre, how maps stay fair for both teams'; tw.onclick = () => { rows.push({ ...r, cx: -r.cx, cz: -r.cz }); commit('Twin added.'); };
@@ -395,7 +420,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const copyBtn = $el('button', '', 'Copy to my maps'); copyBtn.title = 'Start a custom map from this one (the built-in map stays as it is)';
     copyBtn.onclick = async () => { say('Copying…'); const r = await api('/api/admin/custommap', { from: m.custom ? m.from : mapSel, name: `${m.name} copy`.slice(0, 28), walls: toWalls(), ...spPayload() }); if (!r.ok) return say(r.error || 'Could not copy.'); registerCustomMap(r.map); mapSel = r.map.id; rows = toRows(MAPS[mapSel].walls); spSt = null; say('Copied to My maps.'); paint(); };
     save.onclick = async () => {
-      if (problems().some((p) => p.includes('Too many'))) return say('Fix the problems first.');
+      if (problems().some((p) => p.includes('Too many') || /^Piece \d+: /.test(p))) return say('Fix the problems first.');
       say('Saving…');
       if (m.custom) { const rc = await api('/api/admin/custommap', { id: mapSel, from: m.from, name: nameIn ? nameIn.value : m.name, walls: toWalls(), ...spPayload() }); if (!rc.ok) return say(rc.error || 'Could not save.'); registerCustomMap(rc.map); rows = toRows(MAPS[mapSel].walls); spSt = null; say('Saved. Everyone can play it.'); return paint(); }
       const r = await api('/api/admin/maps', { id: mapSel, walls: toWalls() });
@@ -421,7 +446,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     bar.append(save, tryBtn, copyBtn, reset); 
     exp.onclick = () => { const blob = new Blob([JSON.stringify({ aimArenaMap: 1, id: mapSel, name: m.name, walls: toWalls() }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${mapSel}-map.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
     imp.onclick = () => fileIn.click();
-    fileIn.onchange = async () => { try { const j = JSON.parse(await fileIn.files[0].text()); if (!j || !Array.isArray(j.walls)) throw 0; rows = toRows(j.walls.map((w) => ({ kind: w.kind || 'cover', minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3 }))); sel = -1; commit('Imported. Press Save map to keep it.'); } catch { say('That file is not a map from this editor.'); } fileIn.value = ''; };
+    fileIn.onchange = async () => { try { const j = JSON.parse(await fileIn.files[0].text()); if (!j || !Array.isArray(j.walls)) throw 0; rows = toRows(j.walls.map((w) => ({ kind: w.kind || 'cover', minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3, ramp: w.ramp, y0: +w.y0 || 0 }))); sel = -1; commit('Imported. Press Save map to keep it.'); } catch { say('That file is not a map from this editor.'); } fileIn.value = ''; };
     const key = (e) => {
       if (!document.getElementById('devp') || !cv.isConnected) { removeEventListener('keydown', key); return; }
       if (/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;

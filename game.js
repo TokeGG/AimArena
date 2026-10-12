@@ -1039,6 +1039,7 @@ export function useNav(mapId) {
         let b = Math.abs(cx) > half - NAV_CLEAR || Math.abs(cz) > half - NAV_CLEAR;
         if (!b) {
           for (const w of walls) {
+            if (w.y0 && !w.ramp) continue; // bots walk under walkways (they steer round ramps rather than climb them)
             if (cx > w.minX - NAV_CLEAR && cx < w.maxX + NAV_CLEAR && cz > w.minZ - NAV_CLEAR && cz < w.maxZ + NAV_CLEAR) { b = true; break; }
           }
         }

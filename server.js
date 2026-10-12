@@ -12,7 +12,7 @@ import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './aut
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS } from './devdata.js';
-import { resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
+import { resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -105,15 +105,7 @@ function cleanWalls(id, raw) {
   const m = MAPS[id];
   if (!m || !Array.isArray(raw) || raw.length > 120) return null;
   const lim = m.size + 4, out = [];
-  for (const w of raw) {
-    if (!w || typeof w !== 'object') return null;
-    const v = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
-    if (v.some((n) => !Number.isFinite(n))) return null;
-    const [minX, maxX, minZ, maxZ, h] = v;
-    if (minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return null;
-    const kind = WALL_KINDS.has(w.kind) ? w.kind : (h < 2 ? 'low' : 'cover');
-    out.push({ minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2), kind });
-  }
+  for (const w of raw) { const c = cleanWallPiece(w, lim); if (c.error) return null; out.push(c.wall); }
   return out;
 }
 function applyMapEdits(raw) {
