@@ -71,7 +71,7 @@ function applyTune(raw) {
   const out = {};
   for (const id of Object.keys(SPELLS)) {
     const o = raw && typeof raw === 'object' ? raw[id] : null;
-    SPELLS[id].cd = BASE_SPELLS[id].cd; SPELLS[id].cost = BASE_SPELLS[id].cost; SPELLS[id].name = BASE_SPELLS[id].name; SPELLS[id].desc = BASE_SPELLS[id].desc;
+    SPELLS[id].cd = BASE_SPELLS[id].cd; SPELLS[id].cost = BASE_SPELLS[id].cost; SPELLS[id].name = BASE_SPELLS[id].name; SPELLS[id].desc = BASE_SPELLS[id].desc; delete SPELLS[id].icon;
     if (!o) continue;
     const cd = Number(o.cd), cost = Number(o.cost);
     const e = {};
@@ -79,6 +79,7 @@ function applyTune(raw) {
     if (Number.isInteger(cost) && cost >= 1 && cost <= 5 && cost !== BASE_SPELLS[id].cost) { SPELLS[id].cost = cost; e.cost = cost; }
     if (typeof o.name === 'string' && o.name.trim() && o.name.trim().length <= 24 && o.name.trim() !== BASE_SPELLS[id].name) { SPELLS[id].name = o.name.trim(); e.name = SPELLS[id].name; }
     if (typeof o.desc === 'string' && o.desc.trim() && o.desc.trim().length <= 220 && o.desc.trim() !== BASE_SPELLS[id].desc) { SPELLS[id].desc = o.desc.trim(); e.desc = SPELLS[id].desc; }
+    if (typeof o.icon === 'string' && [...o.icon.trim()].length >= 1 && [...o.icon.trim()].length <= 4) { SPELLS[id].icon = o.icon.trim(); e.icon = SPELLS[id].icon; }
     if (Object.keys(e).length) out[id] = e;
   }
   spellTune = out;
@@ -182,7 +183,8 @@ async function handleAdmin(req, res, route) {
   }
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
-    return sendJson(res, 200, { ok: true, log: mod.list(200), bans: mod.bans(), online, owners: [...ownerSet] });
+    const liveRooms = rooms.filter((r) => r.humans().length > 0 && !r.range).length;
+    return sendJson(res, 200, { ok: true, log: mod.list(200), bans: mod.bans(), online, owners: [...ownerSet], rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
   }
   if (route === '/api/admin/announce' && req.method === 'POST') { // a banner for Aim Arena, MMO Arena, or both
     const ab = await readJson(req);

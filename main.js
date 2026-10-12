@@ -10,7 +10,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.16.0';
+const CLIENT_VERSION = '0.17.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1455,7 +1455,7 @@ setInterval(() => {
 }, 30000);
 setTimeout(checkFriends, 1500);
 
-$('adminbtn').onclick = () => { location.href = '/admin'; };
+$('adminbtn').onclick = () => { if (account && account.owner) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'admin' }); else location.href = '/admin'; };
 
 
 // ---- profile editor
@@ -1541,6 +1541,25 @@ function specCycle(dir) {
 $('specnext').onclick = () => specCycle(1);
 $('specprev').onclick = () => specCycle(-1);
 $('specleave').onclick = () => location.reload();
+// spectator camera + HUD options (same ideas as MMO Arena: follow / third person / free camera, three HUD levels)
+const sp2 = { free: false, third: false, drag: false, x: 0, y: 8, z: 0, yaw: 0, pit: -0.4, speed: 12 };
+let specHudLvl = 0;
+function specHud(l) {
+  specHudLvl = l;
+  document.body.classList.toggle('spec-hud-1', l >= 1); document.body.classList.toggle('spec-hud-2', l >= 2);
+  $('spechud').textContent = l === 0 ? '\u{1F441} HUD: full' : l === 1 ? '\u{1F441} HUD: names only' : '\u{1F441} HUD: hidden';
+  $('specshow').classList.toggle('hidden', l < 2);
+}
+function specFree(on) {
+  sp2.free = on; $('specfree').classList.toggle('on', on);
+  if (on) { sp2.x = camera.position.x; sp2.y = camera.position.y + 2; sp2.z = camera.position.z; sp2.yaw = camera.rotation.y; sp2.pit = -0.3; }
+  $('spechint').textContent = on ? 'WASD fly \u00b7 Space/Ctrl up/down \u00b7 Shift fast \u00b7 wheel speed \u00b7 drag to look \u00b7 F back to following' : 'Click or arrow keys to switch player \u00b7 F free cam \u00b7 V third person \u00b7 H HUD';
+}
+function specThird(on) { sp2.third = on; $('specthird').classList.toggle('on', on); }
+$('spechud').onclick = () => specHud((specHudLvl + 1) % 3);
+$('specshow').onclick = () => specHud(0);
+$('specfree').onclick = () => specFree(!sp2.free);
+$('specthird').onclick = () => specThird(!sp2.third);
 
 function startSpectate(roomId) {
   searching = false;
@@ -1760,7 +1779,13 @@ window.addEventListener('keydown', (e) => {
   if (!playing || listening) return;
   if (e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
-  if (spec) { if (e.code === 'ArrowRight' || e.code === 'KeyD') specCycle(1); else if (e.code === 'ArrowLeft' || e.code === 'KeyA') specCycle(-1); return; }
+  if (spec) {
+    if (e.code === 'KeyH') { specHud((specHudLvl + 1) % 3); return; }
+    if (e.code === 'KeyF') { specFree(!sp2.free); return; }
+    if (e.code === 'KeyV') { specThird(!sp2.third); return; }
+    if (sp2.free) { keys[e.code] = true; if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); return; }
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') specCycle(1); else if (e.code === 'ArrowLeft' || e.code === 'KeyA') specCycle(-1); return;
+  }
   if (locked || e.code !== binds.shoot) pressCode(e.code);
   if (e.code === 'Space' || e.code === binds.jump || e.code.startsWith('Arrow')) e.preventDefault();
 });
@@ -1769,11 +1794,13 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; s
 canvas.addEventListener('mousedown', (e) => {
   if (!playing || listening) return;
   e.preventDefault();
-  if (spec) { specCycle(e.button === 2 ? -1 : 1); return; }
+  if (spec) { if (sp2.free) { sp2.drag = true; return; } specCycle(e.button === 2 ? -1 : 1); return; }
   if (!locked) { lockPointer(); return; }
   pressCode(`Mouse${e.button}`);
 });
-window.addEventListener('mouseup', (e) => { keys[`Mouse${e.button}`] = false; if (e.button > 2 && locked) e.preventDefault(); });
+window.addEventListener('mousemove', (e) => { if (spec && sp2.free && sp2.drag) { sp2.yaw -= e.movementX * 0.003; sp2.pit = Math.max(-1.5, Math.min(1.5, sp2.pit - e.movementY * 0.003)); } });
+window.addEventListener('wheel', (e) => { if (spec && sp2.free) sp2.speed = Math.max(2, Math.min(60, sp2.speed * (e.deltaY < 0 ? 1.15 : 0.87))); }, { passive: true });
+window.addEventListener('mouseup', (e) => { sp2.drag = false; keys[`Mouse${e.button}`] = false; if (e.button > 2 && locked) e.preventDefault(); });
 window.addEventListener('auxclick', (e) => { if (locked) e.preventDefault(); });
 // Mouse wheel binds: each notch is a quick press and release.
 window.addEventListener('wheel', (e) => {
@@ -2260,6 +2287,18 @@ function render(dt, now) {
     camera.position.set(me.x + errOff.x, me.y + eyeCur + errOff.y, me.z + errOff.z);
     camera.rotation.set(pitch, yaw, 0);
     gun.visible = true;
+  } else if (spec && sp2.free) {
+    const sp = (keys.ShiftLeft || keys.ShiftRight ? 3 : 1) * sp2.speed * dt;
+    const fx = -Math.sin(sp2.yaw), fz = -Math.cos(sp2.yaw), rx = Math.cos(sp2.yaw), rz = -Math.sin(sp2.yaw);
+    const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), u = (keys.Space ? 1 : 0) - (keys.ControlLeft || keys.ControlRight ? 1 : 0);
+    sp2.x += (fx * f + rx * r) * sp; sp2.z += (fz * f + rz * r) * sp; sp2.y = Math.max(0.5, sp2.y + u * sp);
+    camera.position.set(sp2.x, sp2.y, sp2.z); camera.rotation.set(sp2.pit, sp2.yaw, 0);
+    gun.visible = false;
+  } else if (spectateTarget && spec && sp2.third) {
+    const t = spectateTarget, d = 4.2;
+    camera.position.set(t.x + Math.sin(t.yaw) * d * Math.cos(t.pit), t.y + t.eye + 1.2 - Math.sin(t.pit) * d, t.z + Math.cos(t.yaw) * d * Math.cos(t.pit));
+    camera.rotation.set(t.pit - 0.12, t.yaw, 0);
+    gun.visible = false;
   } else if (spectateTarget) {
     camera.position.set(spectateTarget.x, spectateTarget.y + spectateTarget.eye, spectateTarget.z);
     camera.rotation.set(spectateTarget.pit, spectateTarget.yaw, 0);
@@ -2435,8 +2474,8 @@ applyHudLayout();
 $('hudlbtn').onclick = () => editHudLayout();
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
-loadTuning(SPELLS, MAPS);
-$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, token: () => token });
+loadTuning(SPELLS, MAPS, ICON);
+$('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev' });
 setInterval(() => { $('devbtn').classList.toggle('hidden', !(account && account.owner)); }, 2000);
 
 // full screen button and F11, like MMO Arena

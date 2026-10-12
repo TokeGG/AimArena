@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.17.0",
+  "date": "2026-10-12",
+  "title": "Spectator options",
+  "changes": [
+   "Watching a match now has a free camera (F), a third-person view (V) and three HUD levels (H) with a Show HUD button, like MMO Arena."
+  ]
+ },
+ {
   "version": "0.16.0",
   "date": "2026-10-12",
   "title": "Live map and skill tuning",
