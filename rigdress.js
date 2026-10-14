@@ -68,7 +68,7 @@ function finish(mat, look) {
         float lum = dot(b0, vec3(0.299, 0.587, 0.114));
         float skin = smoothstep(0.03, 0.12, b0.r - b0.b) * step(b0.g, b0.r) * step(0.2, lum);
         if (uAmt > 0.0) { vec3 pc = texture2D(uPat, vMapUv * 3.0).rgb; b0 = mix(b0, pc * (0.72 + 1.5 * lum), uAmt * (1.0 - skin)); }
-        if (uGold > 0.0) { float st = 0.88 + 0.22 * sin((vMapUv.x * 3.0 + vMapUv.y * 3.0) * 40.0); b0 = mix(b0, vec3(1.0, 0.76, 0.2) * (0.8 + 2.2 * lum) * st, uGold * (1.0 - skin)); }
+        if (uGold > 0.0) { float st = 0.88 + 0.22 * sin((vMapUv.x * 3.0 + vMapUv.y * 3.0) * 40.0); b0 = mix(b0, vec3(1.0, 0.68, 0.1) * (0.8 + 2.2 * lum) * st, uGold * (1.0 - skin)); }
         diffuseColor.rgb = b0;
       }`);
   };

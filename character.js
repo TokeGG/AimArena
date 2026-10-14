@@ -128,7 +128,7 @@ function paintFinish(ctx, S, mat, c1, rng) {
     const [w, a, b] = hexes(['#e9edf0', '#c8d1da', '#a9b6c3']);
     fill(w); blobs([a, b, a], 24, 8, 24); speckle(300, 0.03);
   } else if (mat === 6) { // Gold trim: gold cloth with darker gold bands and fine dark pinstripes
-    const gold = [212, 160, 40];
+    const gold = [226, 158, 24];
     fill(gold);
     ctx.fillStyle = css([158, 112, 22]);
     for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 10, 0); ctx.lineTo(i + 10 + S, S); ctx.lineTo(i + S, S); ctx.closePath(); ctx.fill(); }
@@ -479,9 +479,9 @@ function buildShoulders(K, L, st) {
   const k = st.pk, sx = st.sx;
   switch (L.shoulder) {
     case 1: { // Shoulder armour plates
-      K.blob('armor', [sx + 0.025, 1.418, 0], [0.105 * k, 0.05 * k, 0.115 * k], { m: true, w: 12, h: 8, r: [0, 0, -0.32] });
-      K.blob('armor', [sx + 0.048, 1.375, 0], [0.095 * k, 0.04 * k, 0.108 * k], { m: true, w: 12, h: 8, r: [0, 0, -0.55] });
-      K.torus('trim', [sx + 0.02, 1.402, 0], 0.078 * k, 0.007 * k, { m: true, rs: 4, ts: 14, r: [PI / 2, 0, -0.32], s: [1, 1.1, 1] });
+      K.blob('armor', [sx + 0.01, 1.418, 0], [0.105 * k, 0.05 * k, 0.115 * k], { m: true, w: 12, h: 8, r: [0, 0, -0.32] });
+      K.blob('armor', [sx + 0.032, 1.375, 0], [0.095 * k, 0.04 * k, 0.108 * k], { m: true, w: 12, h: 8, r: [0, 0, -0.55] });
+      K.torus('trim', [sx + 0.005, 1.402, 0], 0.078 * k, 0.007 * k, { m: true, rs: 4, ts: 14, r: [PI / 2, 0, -0.32], s: [1, 1.1, 1] });
       K.blob('trim', [sx + 0.0, 1.466, 0], [0.012, 0.01, 0.012], { m: true, w: 6, h: 4 });
       break;
     }
@@ -578,12 +578,12 @@ function buildBack(K, L, st) {
     }
     default: { // Sniper-rifle case, slung diagonally
       const a = 0.38, ca = Math.cos(a), sa = Math.sin(a);
-      const at = (t, dz = 0) => [0.03 - sa * t, 1.22 + ca * t, Z + 0.06 + dz];
-      K.box('trim', at(0), 0.1, 0.94, 0.085, { r: [0, 0, a] });
-      for (const t of [-0.28, 0.0, 0.28]) K.box('suit', at(t, 0.0), 0.108, 0.032, 0.093, { r: [0, 0, a] });
-      for (const t of [-0.12, 0.14]) K.box('armor', at(t, 0.046), 0.03, 0.022, 0.01, { r: [0, 0, a] });
-      K.box('cloth', at(0.46), 0.1, 0.02, 0.085, { r: [0, 0, a] });
-      K.box('cloth', at(-0.46), 0.1, 0.02, 0.085, { r: [0, 0, a] });
+      const at = (t, dz = 0) => [0.03 - sa * t, 1.2 + ca * t, Z + 0.05 + dz];
+      K.box('trim', at(0), 0.1, 0.8, 0.075, { r: [0, 0, a] });
+      for (const t of [-0.24, 0.0, 0.24]) K.box('suit', at(t, 0.0), 0.108, 0.032, 0.083, { r: [0, 0, a] });
+      for (const t of [-0.12, 0.12]) K.box('armor', at(t, 0.04), 0.03, 0.022, 0.01, { r: [0, 0, a] });
+      K.box('cloth', at(0.4), 0.1, 0.02, 0.075, { r: [0, 0, a] });
+      K.box('cloth', at(-0.4), 0.1, 0.02, 0.075, { r: [0, 0, a] });
       break;
     }
   }
