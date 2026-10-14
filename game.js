@@ -4,8 +4,10 @@ import {
   LOADOUT_BUDGET, loadoutCost, resolveWalls, unstick, PLAYER_R, num,
   WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT, HAZARD_DPS,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
+  HEAD_Y, CROUCH_HEAD_Y,
   ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, ffaSpawn, ffaSpawnCount,
 } from './sim.js';
+import { paramsFor, heatGoal } from './botlearn.js'; // the bot brain (numbers bots play with; learned from real matches)
 
 export { WIN_ROUNDS, ROUND_TIME, FFA_KILLS, FFA_TIME }; // live rules: they are defined in sim.js (RULES_INFO) so the dev panel can change them
 export const MATCH_END_TIME = 15; // seconds players get to re-pick champion + skills after a match
@@ -61,7 +63,7 @@ function newAI() {
   return {
     tgt: null, retargetT: 0, strafe: 1, strafeT: 0, seenT: 0, noiseY: 0, noiseP: 0, noiseT: 0,
     stuckT: 0, lx: 0, lz: 0, avoidT: 0, avoidDir: 1, burstT: 0.3, bursting: false,
-    navCell: -1, navAt: 0, field: null,
+    navCell: -1, navAt: 0, field: null, stop: false, crouchT: 0, heat: null, heatT: 0,
   };
 }
 
@@ -1137,7 +1139,8 @@ function dummyThink(room, p, dt) {
 
 function botThink(room, p, dt) {
   const ai = p.ai, skill = p.skill;
-  const inp = { seq: 0, mx: 0, mz: 0, yaw: p.yaw, pitch: p.pitch, jump: false, shoot: false, q: false, e: false, r: false, vt: 0 };
+  const inp = { seq: 0, mx: 0, mz: 0, yaw: p.yaw, pitch: p.pitch, jump: false, crouch: false, shoot: false, q: false, e: false, r: false, vt: 0 };
+  const B = paramsFor(room, p.team); // the brain's numbers for this bot's level and map
 
   ai.retargetT -= dt;
   if (ai.retargetT <= 0 || !ai.tgt || !ai.tgt.alive) {
@@ -1159,12 +1162,13 @@ function botThink(room, p, dt) {
   const dist = Math.hypot(dx, dz);
   const ex = p.x, ey = p.y + eyeH(p), ez = p.z;
   const ddx = t.x - ex, ddy = t.y + (t.crouch ? 0.65 : 1.2) - ey, ddz = t.z - ez;
+  const aimDy = B.headAim > 0 ? ddy + B.headAim * ((t.crouch ? CROUCH_HEAD_Y : HEAD_Y) + 0.1 - (t.crouch ? 0.65 : 1.2)) : ddy; // 0 = chest, 1 = head
   const d3 = Math.hypot(ddx, ddy, ddz);
   const visible = rayWalls(ex, ey, ez, ddx / d3, ddy / d3, ddz / d3, d3) >= d3 - 0.3;
   ai.seenT = visible ? ai.seenT + dt : 0;
 
   const wantYaw = Math.atan2(-dx, -dz);
-  const wantPitch = Math.atan2(ddy, Math.hypot(ddx, ddz));
+  const wantPitch = Math.atan2(aimDy, Math.hypot(ddx, ddz));
   let aimed = false;
 
   if (visible) {
@@ -1174,30 +1178,45 @@ function botThink(room, p, dt) {
       ai.noiseY = (Math.random() - 0.5) * 2 * (1 - skill) * BOT_NOISE_YAW;
       ai.noiseP = (Math.random() - 0.5) * 2 * (1 - skill) * BOT_NOISE_PITCH;
     }
-    const turn = Math.min(1, (BOT_TURN + skill * 8) * dt);
+    const turn = Math.min(1, (BOT_TURN + skill * 8) * B.turnMul * dt);
     inp.yaw = p.yaw + angDiff(wantYaw + ai.noiseY, p.yaw) * turn;
     inp.pitch = clamp(p.pitch + (wantPitch + ai.noiseP - p.pitch) * turn, -1.4, 1.4);
 
-    inp.mz = dist > BOT_FAR ? 1 : dist < BOT_NEAR ? -1 : 0;
+    const near = BOT_NEAR * B.nearMul, far = Math.max(near + 2, BOT_FAR * B.farMul);
+    inp.mz = dist > far ? 1 : dist < near ? -1 : 0;
     ai.strafeT -= dt;
-    if (ai.strafeT <= 0) { ai.strafeT = rand(0.5, 1.7); ai.strafe = Math.random() < 0.5 ? -1 : 1; }
-    inp.mx = ai.strafe;
-    if (Math.random() < 0.004) inp.jump = true;
+    if (ai.strafeT <= 0) { ai.strafeT = rand(B.strafeMin, B.strafeMax); ai.strafe = Math.random() < 0.5 ? -1 : 1; ai.stop = B.stopRate > 0 && Math.random() < B.stopRate; }
+    inp.mx = ai.stop ? 0 : ai.strafe;
+    if (Math.random() < B.jumpRate * dt) inp.jump = true;
+    if (B.crouchRate > 0) {
+      ai.crouchT -= dt;
+      if (ai.crouchT <= 0 && Math.random() < B.crouchRate * dt) ai.crouchT = B.crouchHold;
+      if (ai.crouchT > 0) { inp.crouch = true; inp.jump = false; }
+    }
 
     const err = Math.abs(angDiff(wantYaw, inp.yaw)) + Math.abs(wantPitch - inp.pitch);
     aimed = err < 0.06;
     ai.burstT -= dt;
     if (ai.burstT <= 0) {
       ai.bursting = !ai.bursting;
-      ai.burstT = ai.bursting ? rand(0.6, 1.1) : rand(0.25, 0.65);
+      ai.burstT = ai.bursting ? rand(0.6, 1.1) * B.burstMul : rand(0.25, 0.65) * B.pauseMul;
     }
-    inp.shoot = ai.bursting && ai.seenT > BOT_REACT + (1 - skill) * BOT_REACT_SLOW && aimed;
+    inp.shoot = ai.bursting && ai.seenT > (BOT_REACT + (1 - skill) * BOT_REACT_SLOW) * B.reactMul && aimed;
   } else {
     // Chase: head for the target, steer around walls.
     if (moved < 0.03) ai.stuckT += dt; else ai.stuckT = Math.max(0, ai.stuckT - dt);
     if (ai.stuckT > 0.35) { ai.avoidT = 0.9; ai.avoidDir = Math.random() < 0.5 ? -1 : 1; ai.stuckT = 0; }
     // follow the walkable route (distance field from the target), not a straight line
-    const tc = navCellOf(t.x, t.z);
+    // sometimes head for a place where people fight (the brain's heat map) instead of straight at the target
+    if (B.heatPull > 0) {
+      ai.heatT -= dt;
+      if (ai.heatT <= 0) { ai.heatT = 4; ai.heat = Math.random() < B.heatPull ? heatGoal(room.mapId) : null; }
+    }
+    let gx = t.x, gz = t.z;
+    if (ai.heat && dist > 12) {
+      if (Math.hypot(ai.heat.x - p.x, ai.heat.z - p.z) < 3) { ai.heat = null; ai.heatT = 3; } else { gx = ai.heat.x; gz = ai.heat.z; }
+    }
+    const tc = navCellOf(gx, gz);
     if (!ai.field || tc !== ai.navCell || room.time - ai.navAt > 0.6) {
       ai.field = navField(tc);
       ai.navCell = tc;
@@ -1227,25 +1246,28 @@ function botThink(room, p, dt) {
     if (p.cd[s] > 0) continue;
     const id = p.loadout[s];
     let want = false;
+    const use = B[`${id}.use`]; // how eagerly the brain plays this skill (0 = never)
+    const go = use === undefined || use >= 1 || Math.random() < use; // a condition that is true is acted on this tick
+    const chance = (perSec) => Math.random() < perSec * dt * (use === undefined ? 1 : use);
     switch (id) {
-      case 'heal': want = p.hp < p.maxHp * 0.5; break;
-      case 'shield': want = visible && ai.seenT > 0.1 && room.time - p.lastHurt < 1.0; break;
-      case 'shockwave': want = visible && aimed && dist < 20 && ai.seenT > 0.2; break;
-      case 'dash': want = visible && Math.random() < 0.01; break;
-      case 'pushback': want = visible && dist < 5.5; break;
-      case 'nova': want = visible && dist < 4.5; break;
-      case 'bind': want = visible && p.bindBuffT <= 0 && dist < 30 && ai.seenT > 0.2; break;
-      case 'firepool': want = visible && dist < 26 && Math.random() < 0.02; break;
-      case 'barbed': want = visible && ai.seenT > 0.2 && p.bleedBuffT <= 0 && dist < 30; break;
-      case 'blink': want = visible && dist > 12 && Math.random() < 0.01; break;
-      case 'grapple': want = visible && dist > 16 && Math.random() < 0.008; break;
-      case 'smoke': want = visible && room.time - p.lastHurt < 0.5 && Math.random() < 0.08; break;
-      case 'decoy': want = visible && room.time - p.lastHurt < 1.0 && Math.random() < 0.1; break;
-      case 'slowtrap': want = Math.random() < 0.004 && !visible; break;
-      case 'mark': want = visible && aimed && dist < 45 && ai.seenT > 0.2; break;
-      case 'gravity': want = visible && dist < 24 && Math.random() < 0.02; break;
-      case 'polymorph': want = visible && aimed && dist < 30 && ai.seenT > 0.2; break;
-      case 'overcharge': want = visible && aimed && p.overT <= 0 && ai.seenT > 0.3; break;
+      case 'heal': want = go && p.hp < p.maxHp * B['heal.hp']; break;
+      case 'shield': want = go && visible && ai.seenT > 0.1 && room.time - p.lastHurt < B['shield.win']; break;
+      case 'shockwave': want = go && visible && aimed && dist < B['shockwave.dist'] && ai.seenT > 0.2; break;
+      case 'dash': want = visible && chance(B['dash.rate']); break;
+      case 'pushback': want = go && visible && dist < B['pushback.dist']; break;
+      case 'nova': want = go && visible && dist < B['nova.dist']; break;
+      case 'bind': want = go && visible && p.bindBuffT <= 0 && dist < B['bind.dist'] && ai.seenT > 0.2; break;
+      case 'firepool': want = visible && dist < B['firepool.dist'] && chance(B['firepool.rate']); break;
+      case 'barbed': want = go && visible && ai.seenT > 0.2 && p.bleedBuffT <= 0 && dist < B['barbed.dist']; break;
+      case 'blink': want = visible && dist > B['blink.dist'] && chance(B['blink.rate']); break;
+      case 'grapple': want = visible && dist > B['grapple.dist'] && chance(B['grapple.rate']); break;
+      case 'smoke': want = visible && room.time - p.lastHurt < 0.5 && chance(B['smoke.rate']); break;
+      case 'decoy': want = visible && room.time - p.lastHurt < B['decoy.win'] && chance(B['decoy.rate']); break;
+      case 'slowtrap': want = chance(B['slowtrap.rate']) && !visible; break;
+      case 'mark': want = go && visible && aimed && dist < B['mark.dist'] && ai.seenT > 0.2; break;
+      case 'gravity': want = visible && dist < B['gravity.dist'] && chance(B['gravity.rate']); break;
+      case 'polymorph': want = go && visible && aimed && dist < B['polymorph.dist'] && ai.seenT > 0.2; break;
+      case 'overcharge': want = go && visible && aimed && p.overT <= 0 && ai.seenT > B['overcharge.seen']; break;
       default: break;
     }
     if (want) inp[SLOT_FLAG[s]] = true;
