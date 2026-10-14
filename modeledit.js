@@ -1,6 +1,6 @@
 // Editing helpers for the Models and Animations pages: undo / redo history, the change list (what differs from the saved numbers, each with a revert),
 // copy / paste / mirror / "apply to all bodies", and the check of an uploaded rigged model. Plain data in, plain data out (no 3D here).
-import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, FX_INFO } from './rigfx.js';
+import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, HAND_FIELDS, FX_INFO } from './rigfx.js';
 import { unpackModel } from './modelpack.js';
 
 export const BODY_IDS = ['urban', 'tactical', 'raider', 'shadow'];
@@ -47,6 +47,7 @@ const leafPaths = (o, p = [], out = {}) => {
 export function describe(path) {
   let p = [...path], who = BODY_NAMES.urban, st = '';
   if (p[0] === 'looks') { who = BODY_NAMES[p[1]] || p[1]; p = p.slice(2); }
+  { const hm = /^hand([RL])(Ready)?$/.exec(p[0] || ''); if (hm) return { who: hm[1] === 'R' ? 'Right hand (first person)' : 'Left hand (first person)', what: (HAND_FIELDS[p[1]] || [p[1]])[0] + (hm[2] ? ' (skill ready)' : '') }; }
   if (p[0] === 'ready') { p = p.slice(1); st = ' (skill ready)'; }
   if (p[0] === 'gunReady') { p = ['gun', ...p.slice(1)]; st = ' (skill ready)'; }
   const d = describe0(p, who); d.what += st; return d;
@@ -113,7 +114,7 @@ export function resetPistol(anim) {
   for (const id of BODY_IDS) { const s = id === 'urban' ? anim : (anim.looks || {})[id]; if (s) { delete s.grip; if (s.ready) delete s.ready.grip; } }
   pruneEmpty(anim);
 }
-export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id); delete anim.gun; delete anim.gunReady; }
+export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id); delete anim.gun; delete anim.gunReady; for (const h of ['handR', 'handL', 'handRReady', 'handLReady']) delete anim[h]; }
 /** Copy one state's body-part and grip numbers (this body) and the pistol's numbers onto the other state: only when asked for. */
 export function copyState(anim, id, from, to) {
   const s = bodyStore(anim, id), src = from === 'ready' ? s.ready || {} : s, dst = to === 'ready' ? (s.ready ||= {}) : s;

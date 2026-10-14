@@ -35,10 +35,10 @@ export function wikiMarkdown() {
 
   p('## Skills', '', 'Skills marked **aimed** are armed with their key and then fired by your next shot (no ammo used). The others cast at once.', '',
     '| Skill | Points | Cooldown | Type | What it does |', '| --- | --- | --- | --- | --- |');
-  for (const [id, s] of Object.entries(SPELLS)) p(`| [${s.name}](#${anchor(id)}) | ${s.cost} | ${s.cd}s | ${s.aim ? 'aimed' : 'instant'} | ${cell(fillDesc(id))} |`);
+  for (const [id, s] of Object.entries(SPELLS)) p(`| [${s.name}](#${anchor(id)}) | ${s.cost} | ${s.cd}s | ${s.aim || s.buff ? 'aimed' : 'instant'} | ${cell(fillDesc(id))} |`);
   p('');
   for (const [id, s] of Object.entries(SPELLS)) {
-    p(`### ${s.name} <a id="${anchor(id)}"></a>`, '', fillDesc(id), '', `- Cooldown: **${s.cd}s**`, `- Skill points: **${s.cost}** of ${LOADOUT_BUDGET}`, `- ${s.aim ? 'Aimed: press the key, then shoot where you want it to go.' : 'Instant: it happens when you press the key.'}`, '');
+    p(`### ${s.name} <a id="${anchor(id)}"></a>`, '', fillDesc(id), '', `- Cooldown: **${s.cd}s**`, `- Skill points: **${s.cost}** of ${LOADOUT_BUDGET}`, `- ${s.aim || s.buff ? 'Aimed: press the key, then shoot where you want it to go.' : 'Instant: it happens when you press the key.'}`, '');
   }
 
   p('## Maps', '', `${MAP_IDS.filter(builtIn).length} built-in maps.`, '',

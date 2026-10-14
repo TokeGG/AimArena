@@ -117,13 +117,35 @@ export const GUN_FIELDS = {
   vpx: ['First-person pistol sideways (m)', -0.1, 0.1, 0.002, 0, 'Moves the pistol in your own hands.'],
   vpy: ['First-person pistol up / down (m)', -0.1, 0.1, 0.002, 0, 'Moves the pistol in your own hands.'],
   vpz: ['First-person pistol forward / back (m)', -0.1, 0.1, 0.002, 0, 'Moves the pistol in your own hands.'],
-  vrx: ['First-person pistol tilt (°)', -45, 45, 1, 0, 'Points the pistol up or down in your own hands.'],
-  vry: ['First-person pistol turn (°)', -45, 45, 1, 0, 'Turns the pistol left or right in your own hands.'],
-  vrz: ['First-person pistol roll (°)', -45, 45, 1, 0, 'Rolls the pistol in your own hands.'],
+  vrx: ['First-person pistol tilt (°)', -90, 90, 1, 0, 'Points the pistol up or down in your own hands.'],
+  vry: ['First-person pistol turn (°)', -90, 90, 1, 0, 'Turns the pistol left or right in your own hands.'],
+  vrz: ['First-person pistol roll (°)', -90, 90, 1, 0, 'Rolls the pistol in your own hands.'],
   fx: ['Muzzle flash sideways (m)', -0.1, 0.1, 0.002, 0, 'Moves the muzzle flash to the left or right.'],
   fy: ['Muzzle flash up / down (m)', -0.1, 0.1, 0.002, 0, 'Moves the muzzle flash up or down.'],
   fz: ['Muzzle flash forward (m)', -0.2, 0.2, 0.002, 0, 'Moves the muzzle flash along the barrel (also moves the first-person flash).'],
 };
+/** A hand of the first-person viewmodel (right = the shooting hand, left = the support hand), placed relative to the pistol: its own numbers, separate from the pistol's. Also kept for the one-handed
+ *  hold and the skill-ready hold separately (handR / handL and handRReady / handLReady); the game blends them as the support hand comes up. */
+export const HAND_FIELDS = {
+  x: ['Hand sideways (m)', -0.12, 0.12, 0.001, 0, 'Moves the hand (and its arm) left or right along the pistol.'],
+  y: ['Hand up / down (m)', -0.12, 0.12, 0.001, 0, 'Moves the hand up or down along the grip.'],
+  z: ['Hand forward / back (m)', -0.12, 0.12, 0.001, 0, 'Moves the hand along the barrel.'],
+  rx: ['Hand tilt (°)', -90, 90, 1, 0, 'Tips the hand up or down.'],
+  ry: ['Hand turn (°)', -90, 90, 1, 0, 'Turns the hand left or right.'],
+  rz: ['Hand roll (°)', -90, 90, 1, 0, 'Rolls the hand about the arm.'],
+  size: ['Hand size', 0.5, 1.8, 0.01, 1, 'Scales the hand and its arm.'],
+  curl: ['Finger curl', -1, 1.5, 0.02, 0, 'How far the fingers wrap round the grip (0 is the default hold).'],
+  thumb: ['Thumb curl', -1, 1.5, 0.02, 0, 'How far the thumb folds in (0 is the default hold).'],
+};
+let handValues = {};
+/** The saved hand numbers ({ handR, handL, handRReady, handLReady }), for viewmodel.js. */
+export function setHands(v) { handValues = v && typeof v === 'object' ? v : {}; }
+/** A hand number at grip amount k (0 one-handed, 1 skill ready): side 'r' or 'l'. */
+export function handNum(side, key, k = 0) {
+  const g = (o) => { const v = o && o[key]; return typeof v === 'number' && Number.isFinite(v) ? v : HAND_FIELDS[key][4]; };
+  const a = g(handValues[side === 'r' ? 'handR' : 'handL']);
+  return k > 0 ? a + (g(handValues[side === 'r' ? 'handRReady' : 'handLReady']) - a) * Math.min(1, k) : a;
+}
 /** One body's own grip offset, added on top of the pistol's placement (so a bulky body can hold it a bit differently). */
 export const GRIP_FIELDS = Object.fromEntries(['size', 'px', 'py', 'pz', 'rx', 'ry', 'rz'].map((k) => [k, [GUN_FIELDS[k][0].replace('Pistol', 'Grip'), GUN_FIELDS[k][1], GUN_FIELDS[k][2], GUN_FIELDS[k][3], GUN_FIELDS[k][4], 'This body only. ' + GUN_FIELDS[k][5]]]));
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -137,7 +159,7 @@ export function cleanRig(raw) {
     for (const [k, f] of Object.entries(BONE_FIELDS)) { const v = Number(o[k]); if (Number.isFinite(v) && v !== f[4]) (bones[b] ??= {})[k] = clampTo(v, f[1], f[2]); }
   }
   if (Object.keys(bones).length) out.bones = bones;
-  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS], ['hold', HOLD_FIELDS], ['gun', GUN_FIELDS], ['gunReady', GUN_FIELDS], ['grip', GRIP_FIELDS]]) {
+  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS], ['hold', HOLD_FIELDS], ['gun', GUN_FIELDS], ['gunReady', GUN_FIELDS], ['handR', HAND_FIELDS], ['handL', HAND_FIELDS], ['handRReady', HAND_FIELDS], ['handLReady', HAND_FIELDS], ['grip', GRIP_FIELDS]]) {
     const o = raw[name]; if (!o || typeof o !== 'object') continue; const r = {};
     for (const [k, f] of Object.entries(fields)) { const v = Number(o[k]); if (Number.isFinite(v) && Math.abs(v - f[4]) > 1e-9) r[k] = clampTo(v, f[1], f[2]); }
     if (Object.keys(r).length) out[name] = r;

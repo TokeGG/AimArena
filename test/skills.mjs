@@ -35,7 +35,7 @@ function act(room, p, target, flags, keyOnly = false) {
   // aimed skills: the key only arms them, the next shot fires them (keyOnly = test the arming step by itself)
   if (!keyOnly && !p.isBot) {
     for (const [k, s] of [['q', 0], ['e', 1], ['r', 2]]) {
-      if (flags[k] && SPELLS[p.loadout[s]] && SPELLS[p.loadout[s]].aim && p.armed === s) {
+      if (flags[k] && SPELLS[p.loadout[s]] && (SPELLS[p.loadout[s]].aim || SPELLS[p.loadout[s]].buff) && p.armed === s) {
         p.fireCd = 0;
         room.queueInput(p, { seq: ++seq, ...base, shoot: true, q: false, e: false, r: false });
         room.step();
@@ -57,7 +57,8 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
 {
   const { room, shooter, enemy } = setup(['shockwave', 'dash', 'smoke']);
   for (const id of ['shockwave', 'firepool', 'grapple', 'smoke', 'decoy', 'slowtrap', 'mark', 'gravity', 'polymorph']) assert.ok(SPELLS[id].aim, `${id} should be an aimed skill`);
-  for (const id of ['dash', 'shield', 'heal', 'pushback', 'nova', 'blink', 'bind', 'barbed', 'overcharge']) assert.ok(!SPELLS[id].aim, `${id} should not need a shot`);
+  for (const id of ['dash', 'shield', 'heal', 'pushback', 'nova', 'blink']) assert.ok(!SPELLS[id].aim, `${id} should not need a shot`);
+  for (const id of ['bind', 'barbed', 'overcharge']) assert.ok(SPELLS[id].buff && !SPELLS[id].aim, `${id} is armed, then carried by your next pistol shot`);
   assert.ok(Object.values(SPELLS).filter((s) => s.aim).length + 3 > Object.keys(SPELLS).length / 2, 'most skills should be shot-based');
   const ammo0 = shooter.ammo;
   act(room, shooter, [enemy.x, 1.0, enemy.z], { q: true }, true);
@@ -102,11 +103,13 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
 // ---- Bind: next rifle shot roots its target, who then cannot move; wears off
 {
   const { room, shooter, enemy } = setup(['bind', 'dash', 'heal']);
-  act(room, shooter, [enemy.x, 1.0, enemy.z], { q: true });
-  assert.ok(shooter.bindBuffT > 5, 'bind buff not active');
-  assert.equal(enemy.rootT, 0, 'casting bind itself must not root anyone');
-  assert.equal(room.snapshot().p.find((p) => p.id === shooter.id).bf & 8, 8, 'snapshot missing bind buff flag');
+  act(room, shooter, [enemy.x, 1.0, enemy.z], { q: true }, true);
+  assert.equal(shooter.armed, 0, 'the key only readies bind');
+  assert.equal(shooter.cd[0], 0, 'bind must not go on cooldown before the shot');
+  assert.equal(shooter.bindBuffT, 0);
+  assert.equal(enemy.rootT, 0, 'readying bind itself must not root anyone');
   act(room, shooter, [enemy.x, 1.0, enemy.z], { shoot: true });
+  assert.ok(shooter.cd[0] > 0, 'bind goes on cooldown when the shot is fired');
   assert.ok(enemy.rootT > 1.5, `enemy should be rooted by the next shot (rootT=${enemy.rootT})`);
   assert.equal(shooter.bindBuffT, 0, 'bind buff should be used up by the shot');
   const x0 = enemy.x, z0 = enemy.z;
@@ -118,7 +121,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   assert.equal(enemy.y, 0, 'rooted player jumped');
   // a missed shot still uses the bind up
   const { room: r2, shooter: s2, enemy: e2 } = setup(['bind', 'dash', 'heal']);
-  act(r2, s2, [e2.x + 6, 1.0, e2.z], { q: true });
+  act(r2, s2, [e2.x + 6, 1.0, e2.z], { q: true }, true);
   act(r2, s2, [e2.x + 6, 1.0, e2.z], { shoot: true });
   assert.equal(e2.rootT, 0, 'missed bind shot rooted someone');
   assert.equal(s2.bindBuffT, 0, 'missed shot should still use the bind up');
@@ -192,7 +195,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
 {
   const mk = () => {
     const { room, shooter, enemy } = setup(['barbed', 'dash', 'heal']);
-    act(room, shooter, [enemy.x, 1.0, enemy.z], { q: true });
+    act(room, shooter, [enemy.x, 1.0, enemy.z], { q: true }, true);
     act(room, shooter, [enemy.x, 1.0, enemy.z], { shoot: true });
     assert.ok(enemy.bleedT > 3, 'target not bleeding');
     return { room, enemy };
@@ -452,8 +455,9 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   }
   {
     const { room, shooter, enemy } = setup(['overcharge', 'dash', 'heal']);
-    act(room, shooter, [enemy.x, 1.0, enemy.z], { q: true });
-    assert.equal(room.snapshot().p.find((p) => p.id === shooter.id).bf & 4, 4);
+    act(room, shooter, [enemy.x, 1.0, enemy.z], { q: true }, true);
+    assert.equal(shooter.armed, 0, 'overcharge is readied by its key and goes off with the shot');
+    assert.equal(shooter.cd[0], 0);
     const hp = enemy.hp;
     act(room, shooter, [enemy.x, 0.9, enemy.z], { shoot: true });
     assert.ok(hp - enemy.hp >= 40, `overcharged shot should be double (${hp - enemy.hp})`);

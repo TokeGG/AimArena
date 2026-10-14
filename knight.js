@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
-import { setFx, setGun, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
+import { setFx, setGun, setHands, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
@@ -123,6 +123,7 @@ export function applyKnightAnim(anim) {
   setFx(anim && anim.fx);
   knightCfgs = { urban: cleanRig(anim) };
   setGun(knightCfgs.urban.gun, knightCfgs.urban.gunReady);
+  setHands(knightCfgs.urban);
   for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
 }
 const RAD = Math.PI / 180;

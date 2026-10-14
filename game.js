@@ -531,14 +531,20 @@ export class Room {
     for (let s = 0; s < SLOT_COUNT; s++) {
       if (!inp[SLOT_FLAG[s]] || !this.skillsOn) continue;
       const sp = SPELLS[p.loadout[s]];
-      if (sp && sp.aim && !p.isBot) { // aimed skill: the key arms it (press again to put it away), the next shot fires it
+      if (sp && (sp.aim || sp.buff) && !p.isBot) { // aimed skill: the key arms it (press again to put it away), the next shot fires it
         if (p.armed === s) p.armed = -1;
         else if (p.cd[s] <= 0) p.armed = s;
       } else if (p.cd[s] <= 0) this.cast(p, s, inp);
     }
     // small tolerance: semi-auto clients send one shot per click, so a packet landing a tick early must not be dropped
     if (inp.shoot && p.fireCd <= FIRE_TOLERANCE) {
-      if (p.armed >= 0) this.fireArmed(p, inp);
+      if (p.armed >= 0 && SPELLS[p.loadout[p.armed]]?.buff) { // buff skill: the shot is a normal one, and carries the buff
+        if (p.ammo > 0 || this.infAmmo) {
+          const slot = p.armed; p.armed = -1;
+          if (p.cd[slot] <= 0) this.cast(p, slot, inp);
+          this.shoot(p, inp);
+        }
+      } else if (p.armed >= 0) this.fireArmed(p, inp);
       else if (p.ammo > 0 || this.infAmmo) this.shoot(p, inp);
     }
   }

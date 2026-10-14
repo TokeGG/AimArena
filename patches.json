@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.26.1",
+  "date": "2026-10-14",
+  "at": "2026-10-14T20:00:00Z",
+  "title": "Skills ready up and fire with your shot",
+  "changes": [
+   "Bind, Barbed Rounds and Overcharge no longer start their cooldown when you press the key. The key readies them, and the cooldown starts when your next shot goes off, like the other aimed skills. Press the key again to put it away.",
+   "Instant skills like Shield, Heal, Dash, Blink, Pushback and Frost Nova still go off on the key."
+  ]
+ },
+ {
   "version": "0.26.0",
   "date": "2026-10-14",
   "at": "2026-10-14T18:00:00Z",

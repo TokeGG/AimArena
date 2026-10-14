@@ -23,7 +23,7 @@ const restBoxes = {}; // look → { bone name → Box3 in the bone's own space }
 function measure(key) {
   if (restBoxes[key]) return restBoxes[key];
   const kn = buildKnight(0x25437d, {}, key); if (!kn) return null;
-  kn.updateMatrixWorld(true);
+  kn.updateWorldMatrix(true, true);
   const out = {}; const v = new THREE.Vector3();
   kn.traverse((m) => {
     if (!m.isSkinnedMesh) return;
@@ -172,7 +172,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   const ray = (e) => { const r = stage.canvas.getBoundingClientRect(); raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), stage.camera); };
   function pickGizmo(e) { if (!st.gizmo) return null; ray(e); st.gizmo.updateMatrixWorld(true); const h = raycaster.intersectObjects(st.gpick, false)[0]; return h ? h.object.userData.dir : null; }
   function pickBox(e) {
-    if (!st.kn || !st.objs.length) return null; st.kn.updateMatrixWorld(true); ray(e);
+    if (!st.kn || !st.objs.length) return null; st.kn.updateWorldMatrix(true, true); ray(e);
     const hits = raycaster.intersectObjects(st.objs, false);
     return hits.find((h) => h.object.userData.role === 'corner') || hits.find((h) => h.object.userData.role === 'joint') || hits[0] || null;
   }
@@ -199,7 +199,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   const toLocal = (obj, v) => { obj.updateWorldMatrix(true, false); const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(); return v.clone().applyMatrix4(inv).sub(new THREE.Vector3().applyMatrix4(inv)); };
   /** The change to the item's stored {px,py,pz} that moves it by `dw` (metres, world) on screen. */
   function storedDelta(sel, dw) {
-    const kn = st.kn; if (!kn) return null; kn.updateMatrixWorld(true);
+    const kn = st.kn; if (!kn) return null; kn.updateWorldMatrix(true, true);
     if (sel === 'pistol' || sel === 'grip') return toLocal(kn.userData.rig.armR.parent, dw);
     if (sel === 'flash') { const fl = kn.userData.pistol && kn.userData.pistol.userData.flash; if (!fl) return null; const l = toLocal(fl.parent, dw); return new THREE.Vector3(l.x, l.y, -l.z); }
     const b = kn.userData.bones[sel]; if (!b || !b.parent) return null;
@@ -212,7 +212,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   }
   /** Turn the pistol (or its grip) by `ang` radians about a world axis through its grip (the middle of the handle), so it pivots in the hand and the barrel follows the arrow. */
   function rotateGun(sel, axisW, ang, final) {
-    const kn = st.kn; if (!kn) return; kn.updateMatrixWorld(true);
+    const kn = st.kn; if (!kn) return; kn.updateWorldMatrix(true, true);
     const palm = kn.userData.rig.armR, pistol = kn.userData.pistol, par = palm.parent, pq = par.getWorldQuaternion(new THREE.Quaternion());
     const grip = pistol.getWorldPosition(new THREE.Vector3()); // stays where it is
     const qNew = pq.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(axisW, ang)).multiply(pq).multiply(palm.quaternion);
@@ -228,6 +228,9 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   /** The axis and angle a turn arrow stands for: right / left about the screen's vertical, up / down about its horizontal, roll about the part's own length (clockwise as you see it). */
   function turnAxis(dir, along) {
     const c = camAxes();
+    // right / left / up / down: turn so that the far end of the part (the barrel's muzzle, the limb's tip, `along`) moves the way the arrow points ON SCREEN, whichever way it faces
+    const want = { right: c.r, left: c.r.clone().negate(), up: c.u, down: c.u.clone().negate() }[dir];
+    if (want && along) { const a = along.clone().normalize().cross(want); if (a.length() > 0.2) return [a.normalize(), 1]; }
     if (dir === 'right') return [c.u, 1]; if (dir === 'left') return [c.u, -1];
     if (dir === 'up') return [c.r, -1]; if (dir === 'down') return [c.r, 1];
     if (dir === 'rollR' || dir === 'rollL') { const a = along && along.dot(c.z) < 0 ? along.clone().negate() : (along || c.z); return [a, dir === 'rollR' ? -1 : 1]; }
@@ -332,5 +335,5 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   const onKey = (e) => { if (e.key === 'Escape' && st.sel && panel.isConnected) { e.stopImmediatePropagation(); e.preventDefault(); select(null); } };
   addEventListener('keydown', onKey, true);
   paint();
-  return { panel, attach, update, select, refresh: paint, moveWorld, rotateGun, step, axisFor, camAxes, barrelWorld, selected: () => st.sel, dispose() { stopHold(); clear(); removeEventListener('keydown', onKey, true); } };
+  return { panel, attach, update, select, refresh: paint, setLimits(on) { st.limits = !!on; }, moveWorld, rotateGun, step, axisFor, camAxes, barrelWorld, selected: () => st.sel, dispose() { stopHold(); clear(); removeEventListener('keydown', onKey, true); } };
 }
