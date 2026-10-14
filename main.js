@@ -1729,6 +1729,7 @@ $('specfree').onclick = () => specFree(!sp2.free);
 $('specthird').onclick = () => specThird(!sp2.third);
 
 function startSpectate(roomId) {
+  if (String(roomId).startsWith('replay:')) return startReplay(String(roomId).slice(7));
   searching = false;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
@@ -1737,6 +1738,36 @@ function startSpectate(roomId) {
   };
   ws.onmessage = wsHandler;
   ws.onclose = () => { if (playing) showMessage('Disconnected', 'The server connection was lost.'); };
+}
+// Replay player (staff, from the admin Replays tab): the saved snapshots go through the same path as a live spectated match.
+async function startReplay(id) {
+  searching = false;
+  let j = null;
+  try { const r = await fetch('/api/admin/replay?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } }); if (r.ok) j = await r.json(); } catch { j = null; }
+  if (!j || !j.frames || !j.frames.length) { showMessage('Replay', 'Could not load that replay.'); return; }
+  const m = j.meta, hz = m.hz || 10, n = j.frames.length;
+  wsHandler({ data: JSON.stringify({ t: 'welcome', spec: true, id: -1, team: 0, mode: m.mode, map: m.map, ranked: !!m.ranked, loadout: [], name: 'Replay' }) });
+  let pos = 0, playingR = true, speed = 1, last = performance.now(), shown = -1;
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;display:flex;gap:8px;align-items:center;background:#000a;color:#fff;padding:6px 10px;border-radius:8px;font:13px sans-serif';
+  const pb = document.createElement('button'), sp = document.createElement('select'), sk = document.createElement('input'), tm = document.createElement('span'), lv = document.createElement('button');
+  pb.textContent = 'Pause'; lv.textContent = 'Leave';
+  for (const v of [0.25, 0.5, 1, 2, 4]) { const o = document.createElement('option'); o.value = String(v); o.textContent = v + 'x'; if (v === 1) o.selected = true; sp.appendChild(o); }
+  sk.type = 'range'; sk.min = '0'; sk.max = String(n - 1); sk.value = '0'; sk.style.width = '240px';
+  bar.append(pb, sp, sk, tm, lv); document.body.appendChild(bar);
+  const show = (i) => { if (i === shown) return; shown = i; onSnapshot({ ...j.frames[i] }); sk.value = String(i); tm.textContent = `${Math.floor(i / hz / 60)}:${String(Math.floor(i / hz) % 60).padStart(2, '0')} / ${Math.floor((n - 1) / hz / 60)}:${String(Math.floor((n - 1) / hz) % 60).padStart(2, '0')}`; };
+  pb.onclick = () => { if (!playingR && pos >= n - 1) pos = 0; playingR = !playingR; pb.textContent = playingR ? 'Pause' : 'Play'; };
+  sp.onchange = () => { speed = Number(sp.value) || 1; };
+  sk.oninput = () => { pos = Number(sk.value); show(Math.floor(pos)); };
+  lv.onclick = () => location.reload();
+  show(0);
+  setInterval(() => {
+    const now = performance.now(), dt = (now - last) / 1000; last = now;
+    if (!playingR) return;
+    pos = Math.min(n - 1, pos + dt * hz * speed);
+    show(Math.floor(pos));
+    if (pos >= n - 1) { playingR = false; pb.textContent = 'Play'; }
+  }, 33);
 }
 async function loadGames() {
   const box = $('gamelist');

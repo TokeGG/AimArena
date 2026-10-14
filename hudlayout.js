@@ -103,7 +103,7 @@ body.hl-edit .hl-item.hl-own::before { content:attr(data-label) ' \\25CF'; }
 body.hl-edit #rangestats { display:flex !important; }
 body.hl-edit .hl-hide { display:block !important; opacity:.3 !important; }
 body.hl-edit #hdr { display:none !important; }
-#viewmodel { position:fixed; right:8vw; bottom:0; width:230px; height:170px; display:none; align-items:center; justify-content:center; color:#ffd24a; font:700 12px system-ui,sans-serif; background:rgba(255,210,74,.07); }
+#viewmodel { position:fixed; left:calc(50% + 7vh); top:calc(50% + 16.5vh); width:250px; height:220px; display:none; align-items:center; justify-content:center; color:#ffd24a; font:700 12px system-ui,sans-serif; background:rgba(255,210,74,.07); }
 body.hl-edit #viewmodel { display:flex; }
 #hl-bar, #hl-pop { position:fixed; z-index:90; padding:10px 12px; border:2px solid #6b5a35; border-radius:12px; background:linear-gradient(180deg,rgba(34,30,26,.96),rgba(16,14,12,.96)); box-shadow:0 10px 40px rgba(0,0,0,.7); color:#e9dcc0; font:13px system-ui,sans-serif; display:flex; flex-direction:column; gap:8px; }
 #hl-bar { right:12px; top:12px; width:262px; max-height:calc(100vh - 24px); overflow:auto; }

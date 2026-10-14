@@ -21,6 +21,9 @@ export const DEV_POWERS = [
   { id: 'suggestions', label: 'Suggestion box', hint: 'Read and delete what players send in', on: false },
   { id: 'takeover', label: 'Take over a bot in a match', hint: 'Secretly play a bot in a live match you are watching', on: false },
   { id: 'watchall', label: 'Watch any match, live', hint: 'Watch private matches and watch without the delay', on: false },
+  { id: 'time', label: 'Play time', hint: 'The Time tab: how long players spend in matches, per day and per player', on: false },
+  { id: 'rename', label: 'Rename accounts', hint: 'Rename a player\'s account from the Players tab (never the owner)', on: false },
+  { id: 'replays', label: 'Replays', hint: 'The Replays tab: list and watch saved matches (only the owner deletes them)', on: false },
   { id: 'changelog', label: 'The full staff log', hint: 'Every staff action in the Log tab, not only flags and reports', on: false },
 ];
 export const DEV_POWER_IDS = DEV_POWERS.map((p) => p.id);

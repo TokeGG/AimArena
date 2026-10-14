@@ -799,7 +799,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   ahead.append(asum, $el('span', 'dgrow'), refresh); admView.appendChild(ahead);
   const atabs = $el('div', 'databs'); const abody = $el('div', 'dabody'); admView.append(atabs, abody);
   let permOpen = ''; const permDraft = {}; // which dev is open in Permissions, and unsaved power edits
-  const ATABS = [['dashboard', 'Dashboard'], ...(may('players') || may('ratings') ? [['accounts', 'Players']] : []), ['players', 'Online'], ...(may('matchctl') || may('watchall') ? [['matches', 'Matches']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []),
+  const ATABS = [['dashboard', 'Dashboard'], ...(may('players') || may('ratings') ? [['accounts', 'Players']] : []), ['players', 'Online'], ...(may('matchctl') || may('watchall') ? [['matches', 'Matches']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []), ...(may('time') ? [['time', 'Time']] : []), ...(may('replays') ? [['replays', 'Replays']] : []),
     ...(may('botmatch') || may('botadmin') || may('botnames') ? [['bots', 'Bots']] : []), ['requests', 'Requests'], ...(may('maintain') || may('hudall') || may('redeploy') ? [['server', 'Server']] : []), ...(powers === null ? [['permissions', 'Permissions']] : []), ['log', 'Log']];
   let atab = 'dashboard', data = null;
   const esc = (v) => String(v ?? '');
@@ -829,8 +829,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       abody.appendChild(tbl(['Name', 'Account', 'Room'], data.online.map((o) => [o.name, o.uid || 'guest', `${o.room} (${o.mode})`]), 'Nobody is online.'));
       abody.appendChild($el('h4', '', 'Recent actions'));
       abody.appendChild(tbl(['When', 'What'], data.log.slice().reverse().slice(0, 12).map((e) => [new Date(e.t).toLocaleString(), `${esc(e.who)}: ${esc(e.kind)} ${esc(e.detail)}`]), 'Nothing yet.'));
-    } else if (['accounts', 'bots', 'requests', 'server', 'matches'].includes(atab)) {
-      staffTab(atab, abody, { api, say: (t) => { asum.textContent = t; }, may, owner: powers === null, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch: (rid) => { root.remove(); watch(rid); }, tbl, reload: loadAdmin });
+    } else if (['accounts', 'bots', 'requests', 'server', 'matches', 'time', 'replays'].includes(atab)) {
+      staffTab(atab, abody, { token, api, say: (t) => { asum.textContent = t; }, may, owner: powers === null, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch: (rid) => { root.remove(); watch(rid); }, tbl, reload: loadAdmin });
     } else if (atab === 'players') {
       abody.appendChild(tbl(['Name', 'Account', 'IP hash', 'Room', ''], data.online.map((o) => { const w = $el('span'); if (o.uid) { const b = $el('button', 'dsmall', 'Ban account'); b.onclick = () => doBan('user', o.uid); w.appendChild(b); } const b2 = $el('button', 'dsmall', 'Ban IP'); b2.onclick = () => doBan('ip', o.ip); w.appendChild(b2); return [o.name, o.uid || 'guest', o.ip, `${o.room} (${o.mode})`, w]; }), 'Nobody is online right now.'));
     } else if (atab === 'moderation') {

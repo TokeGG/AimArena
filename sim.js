@@ -179,6 +179,39 @@ export function resolveWalls(p) {
   const lim = ARENA - PLAYER_R;
   p.x = Math.min(Math.max(p.x, -lim), lim);
   p.z = Math.min(Math.max(p.z, -lim), lim);
+  // The arena clamp can shove a player back into a wall that sits less than a body width from the boundary
+  // (the wall pushes them out through the edge, the clamp pulls them back in): leave through the nearest free side instead.
+  for (let iter = 0; iter < 4; iter++) {
+    const w = wallOverlap(p);
+    if (!w) break;
+    let best = null, bd = Infinity;
+    for (const [nx, nz] of [[w.minX - PLAYER_R, p.z], [w.maxX + PLAYER_R, p.z], [p.x, w.minZ - PLAYER_R], [p.x, w.maxZ + PLAYER_R]]) {
+      if (Math.abs(nx) > lim + 1e-6 || Math.abs(nz) > lim + 1e-6) continue;
+      const d = Math.abs(nx - p.x) + Math.abs(nz - p.z);
+      if (d >= bd) continue;
+      const ox = p.x, oz = p.z;
+      p.x = nx; p.z = nz;
+      const free = !wallOverlap(p);
+      p.x = ox; p.z = oz;
+      if (free) { best = [nx, nz]; bd = d; }
+    }
+    if (!best) break;
+    p.x = best[0]; p.z = best[1];
+  }
+}
+
+/** The first wall the player's body (circle of PLAYER_R) overlaps at its current height, or null. */
+function wallOverlap(p) {
+  for (const w of WALLS) {
+    const cx = Math.min(Math.max(p.x, w.minX), w.maxX);
+    const cz = Math.min(Math.max(p.z, w.minZ), w.maxZ);
+    const top = w.ramp ? wallTop(w, cx, cz) : w.h;
+    if (p.y >= top - (w.ramp ? STEP_UP : 0.05)) continue;
+    if (w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05) continue;
+    const dx = p.x - cx, dz = p.z - cz;
+    if (dx * dx + dz * dz < (PLAYER_R - 0.02) * (PLAYER_R - 0.02)) return w;
+  }
+  return null;
 }
 
 /**

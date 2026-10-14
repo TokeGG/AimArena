@@ -74,6 +74,13 @@ export function publicProfile(user) {
   };
 }
 
+/** The signup rules for a username (also used by staff renames). Returns an error text, or '' when the name is fine. */
+export function usernameError(username) {
+  if (typeof username !== 'string' || !USER_RE.test(username)) return 'Username must be 3-14 letters, digits, _ or -';
+  if (RESERVED_RE.test(username)) return 'That username is reserved';
+  return '';
+}
+
 export function createAuth(store) {
   const userKey = (name) => `u:${String(name).toLowerCase()}`;
 
@@ -185,6 +192,36 @@ export function createAuth(store) {
         await ensureIndexed(username).catch(() => {});
         return { ok: true, token: await newSession(rec), user: sanitize(rec) };
       });
+    },
+
+    /**
+     * Staff rename: move an account to a new name (same rules as signup, must be free). The record, the leaderboard index and the
+     * saved HUD move over; the new record is written before the old one goes, so a crash never loses the account. Old sessions
+     * (they point at the old name) stop working: the player signs in again with the new name and the same password.
+     */
+    async rename(oldName, newName) {
+      const err = usernameError(newName);
+      if (err) return { ok: false, error: err };
+      if (typeof oldName !== 'string') return { ok: false, error: 'No account with that name.' };
+      const a = userKey(oldName), b = userKey(newName);
+      return serialise('rename', () => serialise(a, async () => {
+        const rec = await loadRecord(oldName);
+        if (!rec) return { ok: false, error: 'No account with that name.' };
+        if (a !== b && await store.get(b)) return { ok: false, error: 'Username taken' };
+        const from = rec.username;
+        rec.username = newName;
+        await loadIndex();
+        await store.set(b, JSON.stringify(rec));
+        if (a !== b) {
+          const hud = await store.get(`hud:${a.slice(2)}`);
+          if (hud) { await store.set(`hud:${b.slice(2)}`, hud); await store.del(`hud:${a.slice(2)}`); }
+          known.delete(a.slice(2)); known.add(b.slice(2));
+          await serialise('idx', async () => { await store.set('idx:users', JSON.stringify([...known])); });
+          await store.del(a);
+        }
+        lbCache.at = 0;
+        return { ok: true, from, to: newName };
+      }));
     },
 
     async logout(token) {

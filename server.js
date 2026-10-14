@@ -8,6 +8,9 @@ import { attachWebSocket } from './ws-lite.js';
 import { createStore } from './store.js';
 import { createSharedAuth, SHARED_OWNERS } from './shared-auth.js';
 import { createSocial } from './social.js';
+import { createPlayTime } from './playtime.js';
+import { ReplayRecorder, createReplayStore, unpackReplay, REPLAY_HZ } from './replays.js';
+import zlib from 'node:zlib';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
@@ -59,6 +62,8 @@ const signupLimit = makeLimiter(6, 3_600_000); // new accounts per IP per hour (
 const loginUserLimit = makeLimiter(10, 300_000); // login tries per account per 5 min (stops distributed password guessing)
 
 const mod = createModeration(store);
+const playtime = createPlayTime(store);
+const replays = createReplayStore({ kind: store.kind, dir: process.env.DATA_DIR || './data' });
 
 // The owner(s): may wear a free-form title / icon / name colour. Set from the admin page (saved in the store) or the OWNER_USERS env var.
 const ownerSet = new Set(String(process.env.OWNER_USERS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
@@ -186,7 +191,7 @@ function cleanHud(raw) {
   return Object.keys(out).length ? out : null;
 }
 const hudSaveLimit = makeLimiter(60, 60_000);
-const STAFF_KINDS = new Set(['tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover']);
+const STAFF_KINDS = new Set(['rename', 'replay', 'tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover']);
 const suggestLimit = makeLimiter(3, 3_600_000);
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
@@ -230,7 +235,7 @@ async function handleAdmin(req, res, route) {
   const tk = bearer(req);
   if (tk) { try { const su = await auth.userFromToken(tk); sessionOwner = !!su && isOwner(su.username); if (su) sessionName = su.username; if (su && !sessionOwner && isDev(su.username)) sessionDev = su.username; } catch { /* fall back to the key */ } }
   // devs get the dev tools and moderation; owner-only: who is owner or dev, titles, announcements
-  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
+  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant|replay\/delete|replays\/prune)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
   if (!sessionOwner && !sessionDev) {
   if (ADMIN_KEY.length < 12) return sendJson(res, 503, { ok: false, error: 'Admin is switched off on the server. On Render open Environment, add ADMIN_KEY (12 or more characters), save and let it redeploy, then type that same key here.' });
   if (!sameKey(String(req.headers['x-admin-key'] || '').trim(), ADMIN_KEY.trim())) {
@@ -241,7 +246,7 @@ async function handleAdmin(req, res, route) {
   }
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
     const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
-      [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
+      [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/playtime$/, 'time'], [/^\/api\/admin\/rename$/, 'rename'], [/^\/api\/admin\/replays?$/, 'replays'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
       [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
     if (/^\/api\/admin\/assets?(\/|$)/.test(route) && !can(sessionDev, 'models') && !(can(sessionDev, 'tuning') && route !== '/api/admin/assets/active')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // skill art needs Skills tuning, models and sounds need Models
     if (/^\/api\/admin\/match(es|\/)/.test(route) && !can(sessionDev, 'matchctl') && !can(sessionDev, 'watchall')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
@@ -306,6 +311,55 @@ async function handleAdmin(req, res, route) {
     if (!u) return sendJson(res, 404, { ok: false, error: 'No account with that name.' });
     mod.add({ kind: 'player', who: actor, detail: `${name}: ${b.action === 'rating' ? `rating set to ${u.rating}` : 'stats reset'}` });
     return sendJson(res, 200, { ok: true, user: { username: u.username, rating: u.rating } });
+  }
+  if (route === '/api/admin/playtime' && req.method === 'GET') { // time tab: minutes played per day (all accounts) and the top players
+    const who = String(new URL(req.url, 'http://x').searchParams.get('user') || '').trim().toLowerCase();
+    const rep = await playtime.report(40);
+    if (who) { const r = await playtime.get(who); rep.user = { name: who, totalMinutes: Math.round(r.total / 60), days: Object.fromEntries(Object.entries(r.days).map(([d, s]) => [d, Math.round(s / 60)])) }; }
+    return sendJson(res, 200, { ok: true, ...rep });
+  }
+  if (route === '/api/admin/rename' && req.method === 'POST') { // rename an account (same rules as signup)
+    const b = await readJson(req);
+    const from = String(b.from || '').trim().toLowerCase(), to = String(b.to || '').trim();
+    if (auth.shared) return sendJson(res, 400, { ok: false, error: 'Accounts are shared with MMO Arena. Rename them there.' });
+    if (!/^[a-z0-9_ .-]{2,24}$/.test(from)) return sendJson(res, 400, { ok: false, error: 'Type the account name.' });
+    if (isOwner(from)) return sendJson(res, 403, { ok: false, error: 'The owner account cannot be renamed here (the owner is set by name).' });
+    if (mod.isBanned('user', from)) return sendJson(res, 400, { ok: false, error: 'Unban the account first (bans are kept by name).' });
+    const r = await auth.rename(from, to);
+    if (!r.ok) return sendJson(res, 400, { ok: false, error: r.error });
+    const lo = to.toLowerCase();
+    if (lo !== from) {
+      await playtime.rename(from, lo).catch(() => {});
+      if (devSet.delete(from)) { devSet.add(lo); saveDevs(); }
+      if (devGrants.has(from)) { devGrants.set(lo, devGrants.get(from)); devGrants.delete(from); saveDevPowers(); }
+      for (const w of sockets) if (w.player && String(w.player.uid || "").toLowerCase() === from) { send(w, { t: 'error', msg: 'Your account was renamed. Sign in again with the new name.' }); setTimeout(() => w.terminate(), 50); }
+    }
+    mod.add({ kind: 'rename', who: actor, detail: `${from} -> ${to}` });
+    return sendJson(res, 200, { ok: true, from, to });
+  }
+  if (route === '/api/admin/replays' && req.method === 'GET') { // saved matches, newest first
+    const list = (await replays.list()).map((m) => ({ ...m, old: m.ver !== VERSION }));
+    return sendJson(res, 200, { ok: true, enabled: replays.enabled, backend: replays.backend, version: VERSION, canDelete: sessionOwner || !sessionDev, replays: list });
+  }
+  if (route === '/api/admin/replay' && req.method === 'GET') { // one replay: the frames (gzip) to play, or ?raw=1 the stored file
+    const q = new URL(req.url, 'http://x').searchParams, id = String(q.get('id') || '');
+    const gz = await replays.get(id);
+    if (!gz) return sendJson(res, 404, { ok: false, error: 'That replay is gone.' });
+    if (q.get('raw')) { res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="aim-replay-${id}.json.gz"`, 'Cache-Control': 'no-store', ...SEC_HEADERS }); return res.end(gz); }
+    let out; try { out = zlib.gzipSync(JSON.stringify(unpackReplay(gz))); } catch { return sendJson(res, 500, { ok: false, error: 'That replay is damaged.' }); }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store', ...SEC_HEADERS });
+    return res.end(out);
+  }
+  if (route === '/api/admin/replay/delete' && req.method === 'POST') {
+    const b = await readJson(req);
+    if (!(await replays.remove(String(b.id || '')))) return sendJson(res, 404, { ok: false, error: 'That replay is gone.' });
+    mod.add({ kind: 'replay', who: actor, detail: `deleted replay ${String(b.id).slice(0, 20)}` });
+    return sendJson(res, 200, { ok: true });
+  }
+  if (route === '/api/admin/replays/prune' && req.method === 'POST') {
+    const n = await replays.prune();
+    mod.add({ kind: 'replay', who: actor, detail: `deleted all replays (${n})` });
+    return sendJson(res, 200, { ok: true, removed: n });
   }
   if (route === '/api/admin/botlevels') {
     if (req.method === 'POST') { const b = await readJson(req); applyBotLevels(b.levels === null ? null : b.levels); await saveKey('cfg:botlevels', b.levels === null ? null : b.levels); mod.add({ kind: 'botlevels', who: actor, detail: b.levels === null ? 'bot levels back to normal' : 'bot skill levels changed' }); }
@@ -1109,11 +1163,26 @@ setInterval(() => {
   lobby.sweep();
 }, 4);
 
+/** Keep this match for the Replays tab: every 3rd spectator snapshot (10 Hz), saved when the match ends. */
+function recordReplay(room, snap, nHumans) {
+  if (!replays.enabled) return;
+  if (!nHumans) { room.rec = null; return; }
+  const rec = room.rec || (room.rec = new ReplayRecorder({ every: 3 }));
+  rec.push(snap);
+  if (snap.ph !== 'matchEnd') return;
+  room.rec = null;
+  if (rec.length < 20) return;
+  const meta = { at: Date.now(), startedAt: rec.startedAt, dur: Math.round(rec.length / REPLAY_HZ), map: room.mapId, mapName: MAPS[room.mapId] ? MAPS[room.mapId].name : room.mapId, mode: room.mode, ffa: room.ffa ? 1 : 0, ranked: !!room.ranked, priv: !!room.private, custom: !!room.custom,
+    ver: VERSION, scores: room.scores, winner: room.winner, players: room.players.map((p) => ({ n: p.name, tm: p.team, b: p.isBot ? 1 : 0, k: p.kills, d: p.deaths })) };
+  replays.save(meta, rec.frames, rec.roster).catch((e) => console.error('replay save failed', e && e.message));
+}
+
 function broadcast(room) {
   const humans = room.humans();
   if (room.specs.size) room.emptyT = 0; // somebody is watching: keep the room alive
   if (humans.length || room.specs.size) {
     const snap = room.snapshot();
+    if (!room.range) recordReplay(room, snap, humans.length);
     for (const p of humans) {
       if (p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify({ ...room.viewSnapshot(snap, p), me: room.meFor(p) }));
     }
@@ -1144,6 +1213,19 @@ server.listen(PORT, () => {
   console.log(`Aim Arena v${VERSION} running on http://localhost:${PORT} (accounts stored in: ${store.kind})`);
 });
 
-const shutdown = async () => { try { await store.flush(); } catch { /* ignore */ } process.exit(0); };
+// Play time: one second per real person per second spent in a match (not the practice range, not the end screen, not while paused).
+{
+  let lastPt = Date.now(), n = 0;
+  setInterval(() => {
+    const t = Date.now(), sec = Math.min(2, (t - lastPt) / 1000); lastPt = t;
+    for (const room of rooms) {
+      if (room.range || room.paused || room.phase === 'matchEnd') continue;
+      for (const p of room.humans()) if (p.uid && p.ws && p.ws.readyState === 1) playtime.add(p.uid, sec, t);
+    }
+    if (++n % 60 === 0) playtime.flush().catch(() => {});
+  }, 1000).unref();
+}
+
+const shutdown = async () => { try { await playtime.flush(); } catch { /* ignore */ } try { await store.flush(); } catch { /* ignore */ } process.exit(0); };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

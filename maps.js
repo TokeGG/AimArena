@@ -111,8 +111,9 @@ const foundry = {
   walls: build([
     // two catwalks cross over the lava (a plus): walk the deck above the pit, or run the rim below it
     deck(0, 0, 18, 3),
-    deck(0, 0, 3, 18),
   ], [
+    // the north-south catwalk stops short of the crossing so two decks never share a coplanar top
+    deck(0, -5.25, 3, 7.5),
     // corner pocket: shield wall closing the corner on the centre side (open to the east)
     [-13, -10, 14, 1.2, SHIELD_H, 'shield'],
     // catwalk ramps (the twin climbs the opposite end)
@@ -350,7 +351,7 @@ const dunes = {
     [-6, -5, 1.6, 1.6, 3],
     [8, -16, 1.2, 6, 1.0],
     [14, 8, 4, 4, 3.5, 'temple'],
-    [-14, 28, 1.6, 1.6, 3],
+    [-14, 22, 1.6, 1.6, 3],
     [2, 30, 1.6, 1.6, 3],
     [-8, -26, 12, 1.2, 1.0],
     [16, -24, 1.6, 1.6, 3],
@@ -420,7 +421,7 @@ necroHalf.push([28, -39.5, 22, 1.2, 1.0], [44, -26, 1.2, 8, 3], [16, -28, 1.2, 8
 necroHalf.push([22, -18, 3, 3, 1.0], [36, -18, 3, 3, 1.0], [29, -26, 6, 6, 1.0], [29, -26, 1.4, 1.4, 3], [30, -13, 6, 1.2, 3]);
 // boulevards between the districts: tall walls and low barricades every ~15 m, plus two watch decks (ramp up, open ground below)
 necroHalf.push([-9, -30, 1.6, 6, 3], [5, -26, 6, 1.2, 1.0], [-27, 6, 1.6, 6, 3], [-24, -6, 6, 1.2, 1.0], [-20, 2, 1.2, 5, 3]);
-necroHalf.push([-41.5, -14, 5, 1.2, 3], [-44, 12, 1.2, 5, 3], [12, -8, 1.2, 5, 3], [38, -8, 5, 1.2, 1.0], [22, -8, 1.6, 1.6, 3]);
+necroHalf.push([-41.5, -14, 5, 1.2, 3], [-44, 12, 1.2, 5, 3], [12, -8, 1.2, 5, 3], [38, -13, 5, 1.2, 1.0], [22, -8, 1.6, 1.6, 3]);
 necroHalf.push(deck(-36, 4, 10, 8), ramp(-36, -3.25, 3, 6.5, 'pz'), deck(0, -36, 10, 6), ramp(8.25, -36, 6.5, 3, 'nx'));
 // a screen next to the spawns that could see the most of the map
 necroHalf.push([14, -20, 1.2, 6, 3], [-6, -44, 1.2, 4, 3], [-9, -14, 1.2, 5, 3], [-46, -20, 1.6, 6, 3], [-46, 36, 1.6, 6, 3]);
@@ -461,8 +462,9 @@ const ashpit = {
   walls: build([
     // two catwalks cross over the lava; the rim below them is the ground route
     deck(0, 0, 18, 3),
-    deck(0, 0, 3, 18),
   ], [
+    // the north-south catwalk stops short of the crossing so two decks never share a coplanar top
+    deck(0, -5.25, 3, 7.5),
     ramp(12.25, 0, 6.5, 3, 'nx'),
     ramp(0, 12.25, 3, 6.5, 'nz'),
     // pillars round the pit

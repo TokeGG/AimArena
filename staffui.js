@@ -6,11 +6,13 @@ const input = (type, ph, w) => { const i = $el('input'); i.type = type; if (ph) 
 const sel = (opts) => { const s = document.createElement('select'); for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); } return s; };
 
 export function staffTab(tab, body, k) {
-  const { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload, owner } = k;
+  const { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload, owner, token } = k;
   if (tab === 'matches') return matchesTab(body, { api, say, may, tbl, watch, owner });
   if (tab === 'bots') return botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch });
   if (tab === 'requests') return requestsTab(body, { api, say, tbl });
   if (tab === 'server') return serverTab(body, { api, say, may });
+  if (tab === 'time') return timeTab(body, { api, say, tbl });
+  if (tab === 'replays') return replaysTab(body, { api, say, tbl, watch, token });
   if (tab === 'accounts') return accountsTab(body, { api, say, may, tbl, reload, owner });
 }
 
@@ -138,6 +140,10 @@ async function accountsTab(body, { api, say, may, tbl, reload, owner }) {
         const rs = $el('button', 'dsmall', 'Reset stats'); rs.onclick = async () => { if (!confirm(`Reset all of ${u.username}'s stats and rating?`)) return; const x = await api('/api/admin/player', { username: u.username, action: 'reset' }); say(x.ok ? 'Reset.' : (x.error || 'Failed.')); run(); };
         act.append(sr, rs);
       }
+      if (may('rename') && !u.owner) {
+        const rn = $el('button', 'dsmall', 'Rename'); rn.onclick = async () => { const v = prompt(`New name for ${u.username} (3-14 letters, digits, _ or -)`, u.username); if (v === null || v === u.username) return; const x = await api('/api/admin/rename', { from: u.username, to: v.trim() }); say(x.ok ? `Renamed to ${x.to}. They sign in again with the new name.` : (x.error || 'Failed.')); run(); };
+        act.appendChild(rn);
+      }
       if (may('moderate') && !u.owner) {
         const bn = $el('button', 'dsmall', u.banned ? 'Unban' : 'Ban');
         bn.onclick = async () => {
@@ -167,6 +173,55 @@ async function matchesTab(body, { api, say, may, tbl, watch, owner }) {
       if (r.canStop) { const x = $el('button', 'dsmall', 'Stop'); x.onclick = async () => { if (!confirm(`End this ${m.mapName} match for everyone in it?`)) return; const z = await api('/api/admin/match/stop', { id: m.id }); say(z.ok ? 'Match ended.' : (z.error || 'Failed.')); setTimeout(draw, 400); }; act.appendChild(x); }
       return [`${m.mode === 'ffa' ? 'FFA' : m.mode + 'v' + m.mode}${m.ranked ? ' ranked' : ''}${m.priv ? ' private' : ''}${m.paused ? ' (paused)' : ''}`, m.mapName, m.humans.join(', ') + (m.bots ? ` +${m.bots} bots` : ''), `${m.round ?? ''} ${m.phase || ''}`, m.watching, act];
     }), 'No live matches.'));
+  };
+  await draw();
+}
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+
+/** Time tab: minutes played per day over the last 30 days (all players together) and the players who played most. */
+async function timeTab(body, { api, say, tbl }) {
+  body.appendChild($el('h4', '', 'Play time'));
+  body.appendChild($el('div', 'dsummary', 'Minutes real players spent inside matches (not the practice range, not menus). Days are UTC. Only staff with the Time power see this.'));
+  const r = await api('/api/admin/playtime', null, 'GET');
+  if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
+  const max = Math.max(1, ...r.days.map((d) => d.minutes)), W = 640, H = 150, bw = W / r.days.length;
+  const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H + 18}`); svg.style.cssText = 'width:100%;max-width:700px;background:#15111f;border-radius:8px';
+  r.days.forEach((d, i) => {
+    const h = Math.round((d.minutes / max) * H), rc = document.createElementNS(SVGNS, 'rect');
+    rc.setAttribute('x', String(i * bw + 2)); rc.setAttribute('y', String(H - h)); rc.setAttribute('width', String(bw - 4)); rc.setAttribute('height', String(Math.max(h, d.minutes ? 1 : 0))); rc.setAttribute('fill', '#ffd54a');
+    const tt = document.createElementNS(SVGNS, 'title'); tt.textContent = `${d.day}: ${fmtMin(d.minutes)}`; rc.appendChild(tt); svg.appendChild(rc);
+    if (i % 5 === 0 || i === r.days.length - 1) { const tx = document.createElementNS(SVGNS, 'text'); tx.setAttribute('x', String(i * bw)); tx.setAttribute('y', String(H + 13)); tx.setAttribute('fill', '#9a90b0'); tx.setAttribute('font-size', '10'); tx.textContent = d.day.slice(5); svg.appendChild(tx); }
+  });
+  body.appendChild(svg);
+  const total = r.days.reduce((a, d) => a + d.minutes, 0);
+  body.appendChild($el('div', 'dim', `Last 30 days: ${fmtMin(total)} in total, busiest day ${fmtMin(max === 1 && !total ? 0 : max)}. ${r.players} players recorded.`));
+  body.appendChild($el('h4', '', 'Top players'));
+  body.appendChild(tbl(['Player', 'Last 30 days', 'All time'], r.top.map((p) => [p.name, fmtMin(p.minutes30), fmtMin(p.totalMinutes)]), 'Nobody has played yet since play time started being counted.'));
+}
+
+/** Replays tab: saved matches. Play opens the spectator view and plays the frames back; only the owner deletes. */
+async function replaysTab(body, { api, say, tbl, watch, token }) {
+  const draw = async () => {
+    body.innerHTML = '';
+    const r = await api('/api/admin/replays', null, 'GET');
+    if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
+    const head = $el('div', 'dacts'); head.appendChild($el('h4', '', `Replays (${r.replays.length})`));
+    const rf = $el('button', 'dsmall', '↻ Refresh'); rf.onclick = draw; head.appendChild(rf);
+    if (r.canDelete && r.replays.length) { const pr = $el('button', 'dsmall', 'Delete all'); pr.onclick = async () => { if (!confirm('Delete every saved replay?')) return; const x = await api('/api/admin/replays/prune', {}); say(x.ok ? `Deleted ${x.removed}.` : (x.error || 'Failed.')); draw(); }; head.appendChild(pr); }
+    body.appendChild(head);
+    body.appendChild($el('div', 'dsummary', !r.enabled ? 'Replays are off: this server keeps its data in a remote database (Upstash), which is not meant for replay files.' : `The newest 40 finished matches are kept (${r.backend === 'file' ? 'saved in the data folder' : 'kept in memory only, lost on restart'}).`));
+    body.appendChild(tbl(['When', 'Map', 'Mode', 'Length', 'Players', 'Result', ''], r.replays.map((m) => {
+      const act = $el('span');
+      const pl = $el('button', 'dsmall', 'Play'); pl.onclick = () => watch('replay:' + m.id); act.appendChild(pl);
+      const dl = $el('button', 'dsmall', 'Download'); dl.onclick = async () => { const x = await fetch('/api/admin/replay?raw=1&id=' + m.id, { headers: { Authorization: 'Bearer ' + token() } }); if (!x.ok) return say('Could not download.'); const a = document.createElement('a'); a.href = URL.createObjectURL(await x.blob()); a.download = `aim-replay-${m.id}.json.gz`; a.click(); }; act.appendChild(dl);
+      if (r.canDelete) { const x = $el('button', 'dsmall', 'Delete'); x.onclick = async () => { if (!confirm('Delete this replay?')) return; const z = await api('/api/admin/replay/delete', { id: m.id }); say(z.ok ? 'Deleted.' : (z.error || 'Failed.')); draw(); }; act.appendChild(x); }
+      if (m.old) { const b = $el('span', 'dim', ` recorded on v${m.ver}`); b.title = 'Recorded on an older version: it still plays, but the map or skills may look different.'; act.appendChild(b); }
+      const names = (m.players || []).filter((p) => !p.b).map((p) => p.n).join(', ') || 'bots';
+      const res = m.ffa ? ((m.players || []).find((p) => p.tm === m.winner) || {}).n || '-' : m.winner < 0 ? 'Draw' : `Team ${m.winner === 0 ? 'Blue' : 'Red'} won ${(m.scores || [0, 0]).join('-')}`;
+      return [new Date(m.at).toLocaleString(), m.mapName, `${m.ffa ? 'FFA' : m.mode + 'v' + m.mode}${m.ranked ? ' ranked' : ''}${m.priv ? ' private' : ''}`, fmtMin(Math.max(1, Math.round(m.dur / 60))) + ` (${m.dur}s)`, names, res + (m.old ? ' (older version)' : ''), act];
+    }), r.enabled ? 'No replays yet. Finished matches with real players show up here.' : 'Replays are off.'));
   };
   await draw();
 }
