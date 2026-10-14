@@ -12,7 +12,7 @@ import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_F
 import { buildKnight, loadKnight, poseKnight, applyKnightAnim, knightReady, loadCustomRig } from '/knight.js';
 import { previewModel, preloadModel, previewSound, soundSamples, bumpAssetVer, state as live } from '/assets.js';
 import { Stage, ModelView, CLIPS, newPv, givePistol, el } from '/modelwin.js';
-import { BODY_IDS, BODY_NAMES, SECTIONS, SECTION_NAMES, bodyStore, makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, resetAll, bodyEdited, inspectModel, clone } from '/modeledit.js';
+import { BODY_IDS, BODY_NAMES, SECTIONS, SECTION_NAMES, bodyStore, makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, resetAll, bodyEdited, inspectModel, clone, pruneEmpty } from '/modeledit.js';
 import { SOUND_CATALOG, SOUND_GROUPS, playSteps, stepsLength } from '/soundcat.js';
 
 export { Stage };
@@ -124,6 +124,7 @@ const BODY_COLOR = 0x25437d;
 
 // =============================================================== models page
 export function modelsPage({ nav, detail, ctx }) {
+  window.__ctx = ctx;
   const { draft, items, api, say, paint, refreshCount } = ctx;
   nav.innerHTML = '';
   if (!ctx.hist || ctx.hist.anim !== draft.anim) { ctx.hist = makeHistory(draft.anim); ctx.hist.anim = draft.anim; }
@@ -181,7 +182,9 @@ export function modelsPage({ nav, detail, ctx }) {
   pickRow.append(el('b', 'mw2-lab', 'Use'), pick, up); detail.appendChild(pickRow);
   detail.appendChild(el('div', 'dim', `Binary glTF only, up to ${ctx.limits.modelBytes / 1024} KB. A body with the standard skeleton (hips, spine, chest, neck, head, shoulder, upper arm, forearm, hand, thigh, shin, foot on both sides) is posed with the game's own motions; anything else stands still.`));
 
-  if (a) customView(detail, ctx, slot, a, look); else editorView(detail, ctx, slot, look);
+  if (a) customView(detail, ctx, slot, a, look);
+  if (!a || slot === 'gun') editorView(detail, ctx, slot, look);
+  pruneEmpty(draft.anim); refreshCount();
 }
 
 /** An uploaded model in use: its report, a preview (animated when it has the standard skeleton) and the placement numbers. */
@@ -228,8 +231,10 @@ function editorView(detail, ctx, slot, look) {
   let boxes = null, timer = 0, sliders = null, preselect = slot === 'gun';
   const build = (side) => {
     const shipped = side === 'shipped'; const keep = getGun(); if (shipped) setGun({});
-    try { const kn = buildKnight(BODY_COLOR, shipped ? { shipped: true } : undefined, look); if (!kn) return null; givePistol(kn); return { kn, shipped }; } finally { if (shipped) setGun(keep); }
+    const keepG = live.active.gun; live.active.gun = draft.active.gun; // the pistol on show is the one being edited, saved or not
+    try { const kn = buildKnight(BODY_COLOR, shipped ? { shipped: true } : undefined, look); if (!kn) return null; givePistol(kn); return { kn, shipped }; } finally { live.active.gun = keepG; if (shipped) setGun(keep); }
   };
+  if (draft.active.gun) preloadModel(draft.active.gun.id).then(() => { if (ctx.mv && ctx.mv.root.isConnected) ctx.mv.refresh(); });
   const mv = new ModelView({ build, pv, tags: ['Edit', 'In the game'], shippedLabel: 'shipped', onPv: () => boxes && boxes.refresh() });
   ctx.stages.push(mv); ctx.mv = mv; window.__mv = mv; window.__draft = draft;
   const rebuild = () => { applyKnightAnim(draft.anim); if (!knightReady(look)) { loadKnight(look).then((ok) => { if (ok && mv.root.isConnected) rebuild(); }); mv.leftPane.querySelector('.mw2-tag').textContent = 'Loading the model…'; return; } mv.refresh(); };
@@ -288,8 +293,18 @@ function editorView(detail, ctx, slot, look) {
 
   // ---- exact numbers
   const det = el('details'); det.appendChild(el('summary', '', 'Exact numbers'));
-  sliders = bodyParts(det, rigAnim, draft.anim, ctx, () => { refreshCount(); rebuild(); boxes.refresh(); clearTimeout(ctx.numT); ctx.numT = setTimeout(() => { hist.commit('Edit a number'); paintChanges(); syncUndo(); }, 500); }, () => boxes.selected());
+  sliders = bodyParts(det, rigAnim, draft.anim, ctx, () => { refreshCount(); rebuild(); fpDraw(); boxes.refresh(); clearTimeout(ctx.numT); ctx.numT = setTimeout(() => { hist.commit('Edit a number'); paintChanges(); syncUndo(); }, 500); }, () => boxes.selected());
   detail.appendChild(det);
+  // ---- the pistol as you see it in your own hands (the HUD editor keeps its place on the screen)
+  const fpDet = el('details'); fpDet.appendChild(el('summary', '', 'First-person pistol (your own hands)'));
+  const fpStage = new Stage(320, 200); fpDet.appendChild(fpStage.canvas); ctx.stages.push(fpStage);
+  fpDet.appendChild(el('div', 'dim', 'The pistol and muzzle flash as you see them when you play. Change the numbers under Exact numbers (First-person pistol rows, Muzzle flash rows); where it sits on the screen is set in the HUD editor.'));
+  detail.appendChild(fpDet);
+  function fpDraw() {
+    const r = buildRifle(0, '#35e0ff', { flash: true, view: true }); if (r.userData.flash) r.userData.flash.visible = true; r.scale.setScalar(3);
+    fpStage.show(r, [0, 0, 0], [1.7, 0.5, 1.7]); fpStage.controls.autoRotate = false;
+  }
+  fpDraw();
 }
 
 /** The exact numbers of the body on show: the picked part, then pose, style, gun hold, the pistol (shared) and this body's grip offset. */
@@ -328,8 +343,8 @@ const FX_GROUPS = ['idle', 'walking', 'running', 'crouch', 'jump', 'shoot', 'rea
 const FX_ICON = { idle: '🧍', walking: '🚶', running: '🏃', crouch: '🦆', jump: '⤴', shoot: '💥', ready: '🤲', dead: '💀' };
 const FX_CLIP = { idle: 'idle', walking: 'walk', running: 'run', crouch: 'crouchwalk', jump: 'jump', shoot: 'shoot', ready: 'ready', dead: 'death' };
 export function animPage({ nav, detail, ctx }) {
+  window.__ctx = ctx;
   const { draft, refreshCount } = ctx;
-  draft.anim.fx = draft.anim.fx || {};
   if (!ctx.histA || ctx.histA.anim !== draft.anim) { ctx.histA = makeHistory(draft.anim); ctx.histA.anim = draft.anim; }
   const hist = ctx.histA;
   const sel = ctx.fxSel && (FX_GROUPS.includes(ctx.fxSel) || ctx.fxSel.startsWith('feel:') || ANIM_LABELS[ctx.fxSel]) ? ctx.fxSel : 'running';
@@ -338,7 +353,7 @@ export function animPage({ nav, detail, ctx }) {
   for (const g of FX_GROUPS) {
     const b = el('button', 'dnavitem' + (sel === g ? ' on' : ''));
     b.append(el('span', 'dnavic', FX_ICON[g]), el('span', 'dnavname', FX_INFO[g].title));
-    if (JSON.stringify(draft.anim.fx[g] || {}) !== JSON.stringify((ctx.saved.anim.fx || {})[g] || {})) b.classList.add('chg');
+    if (JSON.stringify((draft.anim.fx || {})[g] || {}) !== JSON.stringify((ctx.saved.anim.fx || {})[g] || {})) b.classList.add('chg');
     b.onclick = () => { ctx.fxSel = g; ctx.pvAnim = ctx.pvAnim || newPv(); ctx.pvAnim.clip = FX_CLIP[g]; ctx.pvAnim.clock = 0; ctx.pvAnim.speed = null; ctx.paint(); }; nav.appendChild(b);
   }
   nav.appendChild(el('div', 'dgroup', '▼ How each body moves'));
@@ -357,7 +372,7 @@ export function animPage({ nav, detail, ctx }) {
   const isFx = FX_GROUPS.includes(sel), isFeel = sel.startsWith('feel:'), key = isFeel ? sel.slice(5) : body;
   detail.innerHTML = '';
   const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', isFx ? FX_INFO[sel].title : isFeel ? `How the ${BODY_NAMES[key]} moves` : 'Stand-in knight'));
-  const rs = el('button', 'dsmall', '↺ Defaults'); rs.title = isFx ? 'Put this motion’s numbers back to 1' : isFeel ? 'Put this body’s pose and style back to the original' : 'Put the stand-in knight’s numbers back'; rs.onclick = () => { if (isFx) delete draft.anim.fx[sel]; else if (isFeel) { const s = bodyStore(draft.anim, key); delete s.pose; delete s.style; } else delete draft.anim[sel]; hist.commit('Reset'); refreshCount(); ctx.paint(); }; head.appendChild(rs); detail.appendChild(head);
+  const rs = el('button', 'dsmall', '↺ Defaults'); rs.title = isFx ? 'Put this motion’s numbers back to 1' : isFeel ? 'Put this body’s pose and style back to the original' : 'Put the stand-in knight’s numbers back'; rs.onclick = () => { if (isFx) { if (draft.anim.fx) delete draft.anim.fx[sel]; } else if (isFeel) { const s = bodyStore(draft.anim, key); delete s.pose; delete s.style; } else delete draft.anim[sel]; hist.commit('Reset'); refreshCount(); ctx.paint(); }; head.appendChild(rs); detail.appendChild(head);
   detail.appendChild(el('div', 'dsummary', isFx ? `${FX_INFO[sel].title}: move a slider and the left picture changes as you drag; the right picture is the motion as shipped. Pause and drag the frame slider to look at one moment.` : isFeel ? 'The body’s own character: how much it bobs, sways, leans, tucks its knees and swings its arms. These sit on top of the motion numbers.' : 'These only move the simple stand-in knight that shows while the real model loads.'));
   const pv = ctx.pvAnim ||= newPv('run');
   if (!ctx.pvAnimInit) { ctx.pvAnimInit = true; pv.clip = 'run'; }
@@ -389,9 +404,9 @@ export function animPage({ nav, detail, ctx }) {
   const right = el('div', 'dmapside'); right.style.marginTop = '8px'; detail.appendChild(right);
   let commitT = 0; const commit = () => { clearTimeout(commitT); commitT = setTimeout(() => { hist.commit('Edit ' + (isFx ? FX_INFO[sel].title : 'a number')); syncUndo(); }, 500); };
   if (isFx) {
-    const info = FX_INFO[sel]; const store = (draft.anim.fx[sel] = draft.anim.fx[sel] || {});
+    const info = FX_INFO[sel];
     for (const [k, f] of Object.entries(info.fields)) {
-      const holder = {}; Object.defineProperty(holder, k, { get: () => (store[k] !== undefined ? store[k] : 1), set: (v) => { store[k] = v; }, enumerable: true });
+      const holder = {}; Object.defineProperty(holder, k, { get: () => ((draft.anim.fx || {})[sel]?.[k] !== undefined ? draft.anim.fx[sel][k] : 1), set: (v) => { ((draft.anim.fx ||= {})[sel] ||= {})[k] = v; }, enumerable: true });
       right.appendChild(num(f.label, holder, k, [f.min, f.max, 0.05], () => { live(); refreshCount(); pvTouch(); commit(); }, `${f.hint} · default 1`));
     }
   } else if (isFeel) {
@@ -413,6 +428,7 @@ export function animPage({ nav, detail, ctx }) {
     right.appendChild(el('div', 'dim', 'These only move the simple stand-in knight that shows while the real model loads.'));
   }
   function pvTouch() { pv.stamp = (pv.stamp || 0) + 1; }
+  pruneEmpty(draft.anim); refreshCount();
 }
 
 // =============================================================== sounds page
@@ -440,6 +456,7 @@ function drawWave(cv, r) {
 }
 
 export function soundsPage({ nav, detail, ctx }) {
+  window.__ctx = ctx;
   const { draft, items, api, say, paint, refreshCount } = ctx;
   const sounds = draft.active.sounds;
   const state = (id) => { const s = sounds[id]; return !s ? 'built-in' : s.off ? 'off' : s.id ? 'custom' : 'tweaked'; };

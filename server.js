@@ -586,6 +586,7 @@ async function handleAdmin(req, res, route) {
   if (route === '/api/admin/match/info' && req.method === 'GET') { // match tools: the damage meter and state of one live match
     const room = rooms.find((r) => String(r.rid) === new URL(req.url, 'http://x').searchParams.get('id') && !r.range);
     if (!room) return sendJson(res, 404, { ok: false, error: 'That match is over.' });
+    room.emptyT = 0; // somebody is looking at it from the panel: keep a bot battle alive
     return sendJson(res, 200, { ok: true, id: room.rid, map: room.mapId, mapName: MAPS[room.mapId].name, mode: room.mode, paused: !!room.paused, phase: room.phase, scores: room.scores || null, players: room.players.filter((p) => !p.dummy).map((p) => ({ id: p.id, name: p.name, team: p.team, bot: !!p.isBot, alive: !!p.alive, hp: Math.round(p.hp), ammo: p.ammo, dmg: Math.round((p.ms && p.ms.dmg) || 0), shots: (p.ms && p.ms.shots) || 0, hits: (p.ms && p.ms.hits) || 0, heads: (p.ms && p.ms.heads) || 0, casts: (p.ms && p.ms.casts) || 0 })) });
   }
   if (route === '/api/admin/match/ctl' && req.method === 'POST') { // match tools: pause, resume, restart the round, refill ammo, reset cooldowns, heal

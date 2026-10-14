@@ -19,7 +19,7 @@ assert.equal(mapAllowed('dunes', 'm2', 'ranked'), false); assert.equal(mapAllowe
 applyMapOff({}); assert.ok(TEAM_MAP_IDS.includes('agora'));
 // a draft stays out of the lists through an availability change
 registerCustomMap({ id: 'c_tint01', name: 'T', from: 'agora', walls: [], style: 'sandstone', colors: { stone: '#445566' }, hidden: true });
-assert.equal(MAPS.c_tint01.theme.stone, 0x445566); applyMapOff({}); assert.ok(!TEAM_MAP_IDS.includes('c_tint01')); hideCustomMap('c_tint01');
+assert.equal(MAPS.c_tint01.colors.stone, '#445566'); assert.equal(typeof MAPS.c_tint01.theme.floor, 'string', 'the floor css colour is not replaced'); applyMapOff({}); assert.ok(!TEAM_MAP_IDS.includes('c_tint01')); hideCustomMap('c_tint01');
 
 // the routes
 const port = 3700 + Math.floor(Math.random() * 90), ddir = fs.mkdtempSync(path.join(os.tmpdir(), 'aimmap-'));

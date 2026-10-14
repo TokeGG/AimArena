@@ -6,7 +6,7 @@ import {
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
-import { poseKnight, applyKnightAnim, loadKnight, RIGGED_LOOKS } from '/knight.js';
+import { poseKnight, applyKnightAnim, loadKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
 import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, wrapSfx, gateSfx, soundMuted, assetVer, state as assetState } from '/assets.js';
@@ -660,6 +660,8 @@ function renderLookView() {
     b.onclick = () => { lookTab = id; lookQ = ''; $('looksearch').value = ''; store.set('lookTab', id); renderLookView(); };
     tabs.appendChild(b);
   }
+  { const BL = { body: 'Your soldier. In team matches the first team plays Enforcers and the second Attackers.', head: 'Headgear worn over the body\u2019s own head gear.', shoulders: 'Plates, radios and rank tabs.', back: 'Packs, bags and cases.', finish: 'Uniform finish.', pistol: 'Finish for your pistol. Everyone sees it; it never changes how you fight.', effect: 'The burst of light when you take someone down.', colours: 'Primary, secondary and glow colours.' };
+    $('lookblurb').textContent = q ? 'Search results. Everyone sees your look; it never changes how you fight.' : (BL[lookTab] || ''); }
   if (q && !hits.size) { const e = document.createElement('div'); e.className = 'dim'; e.textContent = 'Nothing matches that. Try a slot name like "hat", "pack" or "glow".'; box.appendChild(e); }
 }
 function renderLookBody() {
@@ -939,7 +941,7 @@ function setViewGun(look) {
   gunKey = key;
   if (gunRifle) gun.remove(gunRifle);
   if (vmHands) gun.remove(vmHands);
-  const rifle = customGun(true) || buildRifle(look.gun, look.glow, { flash: true });
+  const rifle = customGun(true) || buildRifle(look.gun, look.glow, { flash: true, view: true });
   rifle.scale.setScalar(GUN_SCALE);
   gun.add(rifle);
   gunRifle = rifle;
@@ -987,7 +989,7 @@ function markTexture() {
 function makeEntity(pd) {
   const color = colorOf(pd.tm);
   const group = new THREE.Group();
-  const model = customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
+  const model = customRigBody(color) || customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
   group.add(model);
   // Polymorph: a little sheep stands in for the soldier
   const sheep = new THREE.Group();
@@ -1863,10 +1865,12 @@ function onSnapshot(d) {
 
 function nameOf(id) { const p = latest && latest.byId[id]; return p ? p.n : '?'; }
 
+const shotAt = new Map(); // player id -> when they last fired (the soldier's gun arm kicks with it)
 function handleEvent(ev, d) {
   gateSfx(ev, csfx); // the dev's sound for this effect plays and the built-in beeps of this event stay quiet
   const cam = camera.position;
   if (ev.k === 'shot') {
+    shotAt.set(ev.id, performance.now() / 1000);
     if (ev.id === myId) return;
     const shooter = d.byId[ev.id];
     if (ev.sk && (ev.sk === 'shockwave' || ev.sk === 'polymorph' || ev.sk === 'grapple')) return; // those draw their own beam
@@ -2348,7 +2352,7 @@ function viewTick(now) {
 }
 
 function localShot() {
-  shotCount++;
+  shotCount++; shotAt.set(myId, performance.now() / 1000);
   const [dx, dy, dz] = lookDir(yaw, pitch);
   const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
@@ -2489,7 +2493,7 @@ function render(dt, now) {
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y) });
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id) });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);

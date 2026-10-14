@@ -7,7 +7,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
 import { setFx, setGun, fxNum, cleanRig, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
-import { bumpAssetVer } from './assets.js';
+import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
 
@@ -85,19 +85,35 @@ export function loadKnight(key = 'urban') {
   return loadings[key];
 }
 
-/** A rigged body a dev uploaded (a .glb with the standard skeleton), loaded under the key `c:<id>` so the editor can pose it like the built-in ones. Returns the key or null. */
+/** A rigged body a dev uploaded (a .glb with the standard skeleton), loaded under the key `c:<id>`. Returns the key, or null when it is not a rigged body. */
 export async function loadCustomRig(id) {
   const key = 'c:' + id;
   if (assets[key]) return key;
-  try {
-    const buf = await (await fetch(`/api/asset/${id}`)).arrayBuffer();
-    const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
-    gltf.scene.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(gltf.scene);
-    gltf.scene.traverse((o) => { if (!o.isSkinnedMesh) return; o.frustumCulled = false; o.castShadow = true; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = THREE.DoubleSide; });
-    assets[key] = { scene: gltf.scene, meta: { height: Math.max(0.5, box.max.y - box.min.y) } };
-    return key;
-  } catch { return null; }
+  if (failedKeys[key]) return null;
+  if (!loadings[key]) loadings[key] = (async () => {
+    try {
+      const buf = await (await fetch(`/api/asset/${id}`)).arrayBuffer();
+      const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
+      const names = new Set(); let skinned = false;
+      gltf.scene.traverse((o) => { names.add(o.name); if (o.isSkinnedMesh) skinned = true; });
+      if (!skinned || ['hips', 'spine', 'chest', 'neck', 'head', 'hand_r', 'hand_l', 'foot_r', 'foot_l'].some((n) => !names.has(n))) throw new Error('not rigged');
+      gltf.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      gltf.scene.traverse((o) => { if (!o.isSkinnedMesh) return; o.frustumCulled = false; o.castShadow = true; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = THREE.DoubleSide; });
+      assets[key] = { scene: gltf.scene, meta: { height: Math.max(0.5, box.max.y - box.min.y) } };
+      return true;
+    } catch { failedKeys[key] = true; return false; }
+  })();
+  return (await loadings[key]) ? key : null;
+}
+/** The body the owner chose (Models > Player body), when it is a rigged upload: it moves with the game's own motions in matches too. Null while it loads, when it is not
+ *  rigged or fails to build: the caller then uses the static custom model or the built-in soldier. */
+export function customRigBody(color) {
+  const a = assetState.active.body; if (!a) return null;
+  const key = 'c:' + a.id;
+  if (failedKeys[key]) return null;
+  if (!assets[key]) { loadCustomRig(a.id).then((k) => { if (k) bumpAssetVer(); }); return null; }
+  try { return buildKnight(color, undefined, key); } catch { failedKeys[key] = true; return null; }
 }
 
 let knightCfgs = {}; // the dev's body-part edits per look ({ warrior: { bones, pose, style, hold }, phantom: … }, see rigfx.js cleanRig)

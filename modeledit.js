@@ -10,6 +10,8 @@ export const SECTION_NAMES = { bones: 'Body parts', pose: 'Pose', style: 'Style'
 export const SECTIONS = Object.keys(SECTION_NAMES);
 const BONES = BONE_GROUPS.flatMap(([, l]) => l);
 
+/** Remove the empty objects the editing screens leave behind when they only look at a number (they would count as changes). */
+export function pruneEmpty(o) { if (!o || typeof o !== 'object') return; for (const k of Object.keys(o)) { const v = o[k]; if (v && typeof v === 'object') { pruneEmpty(v); if (!Object.keys(v).length) delete o[k]; } } }
 export const clone = (o) => JSON.parse(JSON.stringify(o ?? {}));
 /** This body's own numbers inside the draft: the first body is the draft itself, the others sit under `looks`. */
 export const bodyStore = (anim, id) => (id === 'urban' ? anim : ((anim.looks ||= {})[id] ||= {}));

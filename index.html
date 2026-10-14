@@ -672,6 +672,14 @@
   .mm-patch .pt { color:#f1e6cc; } .mm-patch .pby { font:11px system-ui,sans-serif; color:#d6aa5c; } .mm-patch .pd { margin-left:auto; font:11px system-ui,sans-serif; color:#8b8372; }
   .mm-patch .pnew { font:700 10px system-ui,sans-serif; letter-spacing:1px; text-transform:uppercase; color:#2a1900; background:#f0c260; border-radius:4px; padding:1px 6px; }
   .mm-patch ul { margin:0; padding-left:20px; font-size:12.5px; line-height:1.5; color:#cfc6b2; }
+  .lookbar { display:flex; gap:8px; margin:6px 0 10px; } .lookbar .gold { margin-left:auto; }
+  .mm-small { padding:7px 14px; border-radius:8px; font:700 12px Georgia,serif; letter-spacing:.5px; background:#1d1b20; border:1px solid #2b2830; }
+  .mm-small.gold { background:linear-gradient(#f0c260,#b0781c); border-color:#5c3d08; color:#2a1900; }
+  #looksearch { background:#15141a; border:1px solid #2b2830; border-radius:8px; font:13px Georgia,serif; }
+  #looklist .seg { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  #looklist .seg button { padding:14px 6px; border-radius:12px; border:1px solid #2b2830; background:#15141a; color:#a79d88; font:12px system-ui,sans-serif; text-align:center; }
+  #looklist .seg button:hover { border-color:#6b5a35; color:#e9dcc0; }
+  #looklist .seg button.on { border:2px solid #c9a24a; color:#f1e6cc; background:linear-gradient(180deg,rgba(201,162,74,.16),#15141a); box-shadow:none; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #ffd24a; outline-offset:2px; }
 </style>
 <script type="importmap">
@@ -808,12 +816,11 @@
       <button class="playbtn subdone" data-close style="width:100%;margin-top:14px;font-size:16px">DONE</button>
     </div>
     <div id="lookview" class="hidden">
-      <h1 class="title" style="font-size:34px">CUSTOMIZE</h1>
-      <p class="sub">Cosmetic only. Everyone has the same health and speed.</p>
-      <input id="looksearch" type="text" placeholder="Search looks (hat, pack, glow...)" autocomplete="off" style="margin-top:6px"><div id="looktabs"></div>
+      <h1 class="title" style="font-size:34px">LOOK</h1>
+      <div class="lookbar"><button id="lookrandom" class="mm-small">Random look</button><button id="lookreset" class="mm-small">Clear all</button><button id="lookdone" class="mm-small gold">Done</button></div>
+      <input id="looksearch" type="text" placeholder="Search: hat, pack, glow..." autocomplete="off"><div id="looktabs"></div>
+      <p class="sub" id="lookblurb">Cosmetic only. Everyone has the same health and speed.</p>
       <div id="looklist"></div>
-      <div class="row" style="margin-top:14px"><button id="lookrandom">&#127922; Randomize</button><button id="lookreset">Reset</button></div>
-      <button id="lookdone" class="playbtn" style="width:100%;margin-top:10px;font-size:16px">DONE</button>
     </div>
   </div>
 </div>

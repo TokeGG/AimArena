@@ -125,6 +125,10 @@ export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
     inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0)));
     inner.scale.setScalar(GUN_SCALE);
   } else { inner.add(placeholder()); loadGun(); }
+  if (opts.view) { // the pistol in your own hands: the dev panel's first-person numbers (Models > Pistol), on top of the HUD editor's placement
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunNum('vrx') * Math.PI / 180, gunNum('vry') * Math.PI / 180, gunNum('vrz') * Math.PI / 180));
+    inner.quaternion.premultiply(q); inner.scale.multiplyScalar(gunNum('vsize')); inner.position.set(gunNum('vpx'), gunNum('vpy'), gunNum('vpz'));
+  }
   root.add(inner);
   // a small sight dot in the player's glow colour
   const accent = new THREE.MeshBasicMaterial({ color: glow });

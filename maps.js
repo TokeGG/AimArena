@@ -535,7 +535,7 @@ export function registerCustomMap(def) {
   const map = { ...copy({ ...base, theme: undefined, walls: undefined }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from: def.from, walls: copy(def.walls) };
   const look = cleanLook(def); // optional own style and colours; old maps without them keep the look of `from`
   if (look.style) map.style = look.style;
-  if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) map.theme[k] = parseInt(v.slice(1), 16); }
+  if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
   if (look.hidden) map.hidden = true;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
