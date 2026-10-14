@@ -580,8 +580,7 @@ export function applyMapOff(raw) { MAP_OFF = cleanMapOff(raw); relist(); return 
 if (typeof location !== 'undefined' && typeof fetch === 'function') fetch('/api/tuning').then((r) => r.json()).then((j) => { if (j && j.mapoff) applyMapOff(j.mapoff); }).catch(() => {});
 /** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
 export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone'];
-// (stone and floor colours come from the style's textures, so only the light, trim and glow colours are free)
-export const CUSTOM_COLORS = ['haze', 'gold', 'accent', 'torch'];
+export const CUSTOM_COLORS = ['haze', 'gold', 'accent', 'torch', 'stone', 'sand', 'floor']; // stone / sand / floor tint the style's textures (see world.js)
 /** The optional look of a custom map from a saved or posted definition: { style?, colors?: {key: '#rrggbb'}, hidden? }. */
 export function cleanLook(raw) {
   const out = {};
@@ -610,6 +609,7 @@ export function cleanWallPiece(w, lim) {
   const [minX, maxX, minZ, maxZ, h] = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
   if (![minX, maxX, minZ, maxZ, h].every(Number.isFinite) || minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return { error: 'A piece has a size or position that does not fit the arena.' };
   const out = { minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2) };
+  if (typeof w.tint === 'string' && /^#[0-9a-fA-F]{6}$/.test(w.tint)) out.tint = w.tint.toLowerCase(); // optional own colour of this piece
   const y0 = Number(w.y0) || 0;
   if (RAMP_DIRS.includes(w.ramp)) {
     if (y0 < 0 || y0 > h - 0.3) return { error: 'A ramp must rise by at least 0.3 m.' };

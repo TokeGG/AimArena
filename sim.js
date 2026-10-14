@@ -48,24 +48,24 @@ export let HEAD_DMG = 45;
 export let RANGE = 100;
 
 export const SPELLS = {
-  dash: { name: 'Dash', cd: 5, cost: 1, desc: 'Burst of speed in your move direction.' },
-  shield: { name: 'Shield', cd: 14, cost: 2, desc: 'Take 40% less damage for 2.5s.' },
-  heal: { name: 'Heal', cd: 18, cost: 2, desc: 'Instantly restore 50 HP.' },
-  shockwave: { name: 'Shockwave', cd: 10, cost: 2, aim: true, desc: 'Press, then shoot: the enemy you hit is pushed straight back. No damage.' },
-  pushback: { name: 'Pushback', cd: 10, cost: 2, desc: 'Blast that shoves every enemy within 7m away from you. No damage.' },
-  bind: { name: 'Bind', cd: 11, cost: 2, desc: 'Your next shot roots the enemy it hits for 1.8s (6s to use it).' },
-  firepool: { name: 'Fire Pool', cd: 14, cost: 2, aim: true, desc: 'Press, then shoot: ignites the ground where it lands, 3m wide, burns enemies for 5s.' },
-  nova: { name: 'Frost Nova', cd: 12, cost: 2, desc: 'Blast within 5m: 12 damage and 3s slow on enemies.' },
-  barbed: { name: 'Barbed Rounds', cd: 14, cost: 1, desc: '6s: pistol hits make the target bleed (worse when moving).' },
-  blink: { name: 'Blink', cd: 9, cost: 2, desc: 'Teleport 9m forward where you look (stops at walls).' },
-  grapple: { name: 'Grapple', cd: 8, cost: 2, aim: true, desc: 'Press, then shoot a wall: hooks it and pulls you there (up to 28m).' },
-  smoke: { name: 'Smoke', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: a smoke cloud where it lands. Blocks sight for 7s.' },
-  decoy: { name: 'Decoy', cd: 16, cost: 1, aim: true, desc: 'Press, then shoot: a fake copy of you appears where it lands for 6s. Enemy shots at it are wasted.' },
-  slowtrap: { name: 'Slow Trap', cd: 12, cost: 1, aim: true, desc: 'Press, then shoot: plants a mine where it lands (max 2). The first enemy to step on it is slowed for 3s.' },
-  mark: { name: 'Mark', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: the enemy you hit is seen by your team through walls for 5s.' },
-  gravity: { name: 'Gravity Well', cd: 16, cost: 2, aim: true, desc: 'Press, then shoot: a field where it lands pulls everything to its centre for 2.5s and slows enemies.' },
-  polymorph: { name: 'Polymorph', cd: 18, cost: 2, aim: true, desc: 'Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move but cannot shoot or use skills.' },
-  overcharge: { name: 'Overcharge', cd: 14, cost: 2, desc: 'Your next shot deals double damage (6s to use it).' },
+  dash: { name: 'Dash', cd: 5, cost: 1, desc: 'Burst of speed in your move direction: {dist}m in {time}s.' },
+  shield: { name: 'Shield', cd: 14, cost: 2, desc: 'Take {reduce}% less damage for {time}s.' },
+  heal: { name: 'Heal', cd: 18, cost: 2, desc: 'Instantly restore {amount} HP.' },
+  shockwave: { name: 'Shockwave', cd: 10, cost: 2, aim: true, desc: 'Press, then shoot: the enemy you hit within {range}m is pushed straight back at {push}m/s for {time}s. No damage.' },
+  pushback: { name: 'Pushback', cd: 10, cost: 2, desc: 'Blast that shoves every enemy within {radius}m away from you. No damage.' },
+  bind: { name: 'Bind', cd: 11, cost: 2, desc: 'Your next shot roots the enemy it hits for {time}s ({window}s to use it).' },
+  firepool: { name: 'Fire Pool', cd: 14, cost: 2, aim: true, desc: 'Press, then shoot: ignites the ground where it lands (up to {range}m), {radius}m wide, burns enemies for {time}s ({dps} damage per second).' },
+  nova: { name: 'Frost Nova', cd: 12, cost: 2, desc: 'Blast within {radius}m: {damage} damage and {slow}s slow on enemies.' },
+  barbed: { name: 'Barbed Rounds', cd: 14, cost: 1, desc: '{window}s: pistol hits make the target bleed for {time}s, {dps} damage per second (x{moving} when moving).' },
+  blink: { name: 'Blink', cd: 9, cost: 2, desc: 'Teleport {dist}m forward where you look (stops at walls).' },
+  grapple: { name: 'Grapple', cd: 8, cost: 2, aim: true, desc: 'Press, then shoot a wall: hooks it and pulls you there (up to {range}m), at {speed}m/s.' },
+  smoke: { name: 'Smoke', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: a smoke cloud where it lands. {radius}m wide. Blocks sight for {time}s.' },
+  decoy: { name: 'Decoy', cd: 16, cost: 1, aim: true, desc: 'Press, then shoot: a fake copy of you appears where it lands for {time}s. Enemy shots at it are wasted.' },
+  slowtrap: { name: 'Slow Trap', cd: 12, cost: 1, aim: true, desc: 'Press, then shoot: plants a mine where it lands (max {max}). The first enemy to step on it is slowed for {slow}s.' },
+  mark: { name: 'Mark', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: the enemy you hit is seen by your team through walls for {time}s.' },
+  gravity: { name: 'Gravity Well', cd: 16, cost: 2, aim: true, desc: 'Press, then shoot: a field where it lands pulls everything within {radius}m to its centre for {time}s and slows enemies.' },
+  polymorph: { name: 'Polymorph', cd: 18, cost: 2, aim: true, desc: 'Press, then shoot: turns the enemy you hit into a sheep for {time}s. They can move but cannot shoot or use skills.' },
+  overcharge: { name: 'Overcharge', cd: 14, cost: 2, desc: 'Your next shot deals {mult}x damage ({window}s to use it).' },
 };
 // `aim: true` skills are armed with their key, then fired by your next shot (no ammo used). The rest cast instantly,
 // except Bind / Barbed / Overcharge, which buff your next shot.
@@ -733,6 +733,7 @@ export const SPELL_FIELDS = [
   F('overcharge', 'window', 'Time to use it', 'Timing', 's', 6, 1, 30, 0.5, 'You must fire within this time.'),
 ];
 const NUMS = {};
+const UNITS = Object.fromEntries(SPELL_FIELDS.map((f) => [f.spell + '.' + f.key, f.unit]));
 for (const f of SPELL_FIELDS) (NUMS[f.spell] || (NUMS[f.spell] = {}))[f.key] = f.base;
 /** The live value of one skill number (what the dev panel last applied, or the built-in one). Every skill effect reads its numbers through this. */
 export const num = (spell, key) => NUMS[spell][key];
@@ -748,3 +749,24 @@ export function applySpellFields(raw) {
   return out;
 }
 export const applyNums = applySpellFields;
+
+// ---- Descriptions with live numbers. A desc may hold {key} (the live number, e.g. 'Take {reduce}% less damage for {time}s.') or {key:u} (number plus its unit).
+const fmtNum = (v) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10));
+/** Resolve the {key} / {key:u} placeholders of `text` against skill `id`'s live numbers. Unknown placeholders stay as written. */
+export function resolveDesc(id, text) {
+  return String(text ?? '').replace(/\{(\w+)(?::(\w+))?\}/g, (m, key, f) => {
+    const v = NUMS[id] && NUMS[id][key];
+    if (typeof v !== 'number') return m;
+    return fmtNum(v) + (f === 'u' ? UNITS[id + '.' + key] || '' : '');
+  });
+}
+/** The skill's description as players read it (placeholders filled with the live numbers; works for dev-edited text too). */
+export const fillDesc = (id) => (SPELLS[id] ? resolveDesc(id, SPELLS[id].desc) : '');
+/** The raw description with its placeholders, as stored and edited in the dev panel. */
+export const describeRaw = (id) => (SPELLS[id] ? SPELLS[id].desc : '');
+/** Small facts line for tooltips: cooldown, cost, and the range if the skill has one. */
+export function skillNumbers(id) {
+  const sp = SPELLS[id]; if (!sp) return '';
+  const r = NUMS[id] && NUMS[id].range;
+  return `Cooldown ${fmtNum(sp.cd)}s · Cost ${sp.cost} pt${sp.cost > 1 ? 's' : ''}${typeof r === 'number' ? ` · Range ${fmtNum(r)}m` : ''}`;
+}

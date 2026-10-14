@@ -15,7 +15,7 @@ import * as SIM from './sim.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
-import { cleanLook } from './maps.js';
+import { cleanLook, applyMapOff, mapAllowed, MAP_OFF } from './maps.js';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
@@ -133,6 +133,7 @@ function applyMapEdits(raw) {
 let assetItems = []; // { id, kind: 'model'|'sound', name, type, bytes, by, t }
 let assetActive = { body: null, gun: null, sounds: {} };
 let animCfg = {};
+let mapOffCfg = {}; // the owner's per-map switches (modes and queues), see maps.js applyMapOff
 let customMaps = {}; // id -> { id, name, from, walls }
 const saveAssets = () => store.set('cfg:assets', JSON.stringify({ items: assetItems, active: assetActive, anim: animCfg }));
 const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(customMaps));
@@ -141,6 +142,7 @@ const tuneReady = (async () => { try {
   await devReady;
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
   const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) registerCustomMap(d); }
+  const oj = await store.get('cfg:mapoff'); if (oj) mapOffCfg = applyMapOff(JSON.parse(oj));
 } catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
 
 // ---- staff tools state (each kept in the store): maintenance mode, notes and requests, suggestions, HUD default, bot levels and names
@@ -348,6 +350,12 @@ async function handleAdmin(req, res, route) {
     await store.set('cfg:rules', JSON.stringify(rulesTune));
     mod.add({ kind: 'tuning', who: 'dev panel', detail: `game options saved (${Object.keys(rulesTune).length} changed)` });
     return sendJson(res, 200, { ok: true, rules: rulesTune });
+  }
+  if (route === '/api/admin/maps/avail' && req.method === 'POST') { // which modes / queues each map is on offer in
+    const ab = await readJson(req);
+    mapOffCfg = applyMapOff(ab.off); await store.set('cfg:mapoff', JSON.stringify(mapOffCfg));
+    mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `map availability saved (${Object.keys(mapOffCfg).length} maps with something switched off)` });
+    return sendJson(res, 200, { ok: true, off: mapOffCfg });
   }
   if (route === '/api/admin/maps' && req.method === 'POST') { // dev panel: edit one map's walls (walls: null puts the original back)
     const mb = await readJson(req);
@@ -734,7 +742,7 @@ async function handleApi(req, res, route) {
       await saveKey('cfg:suggestions', suggestions);
       return sendJson(res, 200, { ok: true });
     }
-    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, rules: rulesTune, rulesInfo: RULES_INFO, rulesBase: BASE_RULES, spellFields: SIM.SPELL_FIELDS || [], nums: numsTune, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
+    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, rules: rulesTune, rulesInfo: RULES_INFO, rulesBase: BASE_RULES, spellFields: SIM.SPELL_FIELDS || [], nums: numsTune, base: BASE_SPELLS, maps: mapEdits, custom: customMaps, mapoff: MAP_OFF }); }
     if (route === '/api/assets' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive, anim: animCfg }); }
     if (route.startsWith('/api/asset/') && req.method === 'GET') {
       await tuneReady;
@@ -1001,8 +1009,10 @@ async function handleJoin(ws, m) {
   const mode = ffa ? 'ffa' : m.mode === 3 ? 3 : 2;
   // team modes use team maps, free-for-all uses the big deathmatch map(s)
   const allowed = ffa ? FFA_MAP_IDS : TEAM_MAP_IDS;
-  const map = isRange ? 'range' : typeof m.map === 'string' && allowed.includes(m.map) ? m.map : allowed[0];
   const ranked = !ffa && m.queue === 'ranked'; // no ranked free-for-all
+  const modeKey = ffa ? 'ffa' : mode === 3 ? 'm3' : 'm2', qKey = ranked ? 'ranked' : 'quick';
+  const offer = allowed.filter((id) => mapAllowed(id, modeKey, qKey)); // the owner can switch maps off per mode and queue
+  const map = isRange ? 'range' : typeof m.map === 'string' && offer.includes(m.map) ? m.map : (offer[0] || allowed[0]);
   const bots = !ranked && BOT_LEVEL_IDS.includes(m.bots) ? m.bots : 'normal';
   const team = !ffa && (m.team === 0 || m.team === 1) ? m.team : -1;
   let user = null;

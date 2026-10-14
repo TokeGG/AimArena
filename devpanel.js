@@ -1,7 +1,7 @@
 // Staff panel (owner only), laid out like MMO Arena's: Dev | Admin tabs, a step row of pages, a searchable list on the left and the
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
 import { STEP_UP, applyRules, registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS, cleanWallPiece } from '/sim.js';
-import { CUSTOM_STYLES, CUSTOM_COLORS, cleanLook } from '/maps.js';
+import { CUSTOM_STYLES, CUSTOM_COLORS, cleanLook, MAP_OFF, applyMapOff } from '/maps.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
@@ -106,7 +106,8 @@ const TEMPLATES = [
   ['Plaza block', 'A temple block ringed with low walls', [{ kind: 'temple', cx: 0, cz: 0, w: 4, d: 4, h: 3.5 }, { kind: 'low', cx: 0, cz: -4.5, w: 6, d: 1.2, h: 1 }, { kind: 'low', cx: 0, cz: 4.5, w: 6, d: 1.2, h: 1 }]],
 ];
 const STYLE_LABELS = { marble: 'Marble (Olympus)', forge: 'Forge (Foundry, Ashpit)', ice: 'Ice (Frostpeak)', brick: 'Mossy brick', crypt: 'Crypt (Necropolis)', sandstone: 'Sandstone (Colosseum, Dunes)' };
-const COLOR_LABELS = { haze: 'Sky haze', gold: 'Trim', accent: 'Glow', torch: 'Torch light' };
+const COLOR_LABELS = { haze: 'Sky haze', gold: 'Trim', accent: 'Glow', torch: 'Torch light', stone: 'Stone tint', sand: 'Low-wall tint', floor: 'Floor tint' };
+const TINT_ONLY = ['stone', 'sand', 'floor']; // these multiply the textures: unset means no tint (white)
 const hex6 = (n) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : /^#[0-9a-f]{6}$/i.test(n) ? n : '#888888');
 const DIRS = [['px', 'rises toward +X (right)'], ['nx', 'rises toward −X (left)'], ['pz', 'rises toward +Z (down)'], ['nz', 'rises toward −Z (up)']];
 
@@ -324,8 +325,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 
   // ---- maps
   let rows = [], focus = -1, cv = null, spSt = null, lookSt = null; // spSt: the spawn points being edited { id, team: [{x,z,yaw}], ffa: [{x,z}] }
-  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h, ...(w.ramp ? { ramp: w.ramp } : {}), ...(w.y0 ? { y0: w.y0 } : {}) }));
-  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, ...(r.ramp ? { ramp: r.ramp } : {}), ...(r.y0 ? { y0: r.y0 } : {}) }));
+  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h, ...(w.ramp ? { ramp: w.ramp } : {}), ...(w.y0 ? { y0: w.y0 } : {}), ...(w.tint ? { tint: w.tint } : {}) }));
+  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, ...(r.ramp ? { ramp: r.ramp } : {}), ...(r.y0 ? { y0: r.y0 } : {}), ...(r.tint ? { tint: r.tint } : {}) }));
   const drawMap = () => {
     const m = MAPS[mapSel]; if (!m || !cv) return;
     const g = cv.getContext('2d'), S = cv.width, sc = (S - 20) / (2 * m.size);
@@ -355,14 +356,14 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     nav.innerHTML = '';
     const q = search.value.trim().toLowerCase();
     const addMap = $el('button', 'dgold', '+ New map'); addMap.style.margin = '2px 0 6px'; addMap.onclick = () => newMapForm(); nav.appendChild(addMap);
-    const listed = (id) => TEAM_MAP_IDS.includes(id) || FFA_MAP_IDS.includes(id) || MAPS[id].hidden;
+    const listed = (id) => !MAPS[id].custom || TEAM_MAP_IDS.includes(id) || FFA_MAP_IDS.includes(id) || MAPS[id].hidden || MAP_OFF[id];
     for (const [title, ffa, custom] of [['My maps', null, true], ['Team maps', false, false], ['Free-for-all maps', true, false]]) {
       const ids = Object.keys(MAPS).filter((id) => (custom ? MAPS[id].custom && listed(id) : !MAPS[id].custom && !!MAPS[id].ffa === ffa) && (!q || MAPS[id].name.toLowerCase().includes(q)));
       if (!ids.length) continue;
       nav.appendChild($el('div', 'dgroup', `▼ ${title}`));
       for (const id of ids) {
         const b = $el('button', 'dnavitem' + (id === mapSel ? ' on' : ''));
-        const nm = $el('span', 'dnavname', MAPS[id].name), sub = $el('small', '', `${MAPS[id].walls.length} walls${MAPS[id].hidden ? ' · draft' : ''}`);
+        const nm = $el('span', 'dnavname', MAPS[id].name), sub = $el('small', '', `${MAPS[id].walls.length} walls${MAPS[id].hidden ? ' · draft' : ''}${MAP_OFF[id] ? ' · limited' : ''}`);
         const tx = $el('span'); tx.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;min-width:0;flex:1'; tx.append(nm, sub);
         b.style.cssText = 'display:flex;align-items:center;gap:8px;text-align:left'; b.append(mapThumb(MAPS[id], 40), tx);
         if (live && live.maps && live.maps[id]) b.classList.add('chg');
@@ -448,7 +449,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       lookBar.append($el('span', 'dim', 'Arena:'), lookSel, styleSel);
       const th = baseMap.theme || {};
       for (const k of CUSTOM_COLORS) {
-        const ci = document.createElement('input'); ci.type = 'color'; ci.value = hex6(lk.colors && lk.colors[k] ? lk.colors[k] : th[k]); ci.title = `${COLOR_LABELS[k] || k} colour`; ci.style.cssText = 'width:30px;height:24px;padding:0;border:1px solid #0006;border-radius:4px;background:none';
+        const ci = document.createElement('input'); ci.type = 'color'; ci.value = hex6(lk.colors && lk.colors[k] ? lk.colors[k] : TINT_ONLY.includes(k) ? '#ffffff' : th[k]); ci.title = `${COLOR_LABELS[k] || k} colour`; ci.style.cssText = 'width:30px;height:24px;padding:0;border:1px solid #0006;border-radius:4px;background:none';
         ci.onchange = () => setLook({ colors: { ...(lk.colors || {}), [k]: ci.value } });
         const lab = $el('label', 'dchk'); lab.append(ci, ' ' + (COLOR_LABELS[k] || k)); lookBar.appendChild(lab);
       }
@@ -457,6 +458,21 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       pub.onchange = () => setLook({ hidden: !pub.checked });
       lookBar.appendChild(pubLab);
       detail.appendChild(lookBar);
+    }
+    if (!m.range) { // availability: which modes and queues offer this map (saved for everyone, applied by the server)
+      const avBar = $el('div', 'dmapbar'), cur = { ...(MAP_OFF[mapSel] || {}) }, boxes = {};
+      avBar.appendChild($el('span', 'dim', 'On offer in:'));
+      for (const [k, label, show] of [['m2', '2v2', !FFA], ['m3', '3v3', !FFA], ['ffa', 'Free-for-all', FFA], ['ranked', 'Ranked', !FFA], ['quick', 'Quick play', true]]) {
+        if (!show) continue;
+        const lab = $el('label', 'dchk'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = cur[k] !== false; boxes[k] = cb; lab.append(cb, ' ' + label); avBar.appendChild(lab);
+      }
+      const avSave = $el('button', '', 'Save availability'); avSave.title = 'Applies to everyone. A map switched off everywhere leaves the pick lists; otherwise the server picks another map when a queue does not offer the chosen one.';
+      avSave.onclick = async () => {
+        const next = { ...MAP_OFF }; delete next[mapSel]; const o = {}; for (const [k, cb] of Object.entries(boxes)) if (!cb.checked) o[k] = false; if (Object.keys(o).length) next[mapSel] = o;
+        const r = await api('/api/admin/maps/avail', { off: next }); if (!r.ok) return say(r.error || 'Could not save.');
+        applyMapOff(r.off); say(Object.keys(o).length ? 'Availability saved: some modes or queues are switched off for this map.' : 'Availability saved: on everywhere.'); mapNav();
+      };
+      avBar.appendChild(avSave); detail.appendChild(avBar);
     }
     const wrap = $el('div', 'dmapwrap');
     const cvL = document.createElement('canvas'); cv = cvL; cvL.width = CV; cvL.height = CV; cvL.className = 'dmapcv'; cvL.style.width = CV + 'px'; cvL.style.height = CV + 'px'; cvL.tabIndex = 0; cvL.style.outline = 'none';
@@ -631,7 +647,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       g.strokeStyle = '#5a5140'; g.strokeRect(X(-SZ), Z(-SZ), 2 * SZ * s, 2 * SZ * s);
       g.fillStyle = '#7d7358'; g.font = '10px sans-serif'; for (let v = -SZ + 5; v < SZ; v += 10) { g.fillText(v + '', X(v) + 2, Z(-SZ) - 3); g.fillText(v + '', X(-SZ) - 18, Z(v) + 3); }
       rows.forEach((r, i) => {
-        g.globalAlpha = S.has(i) ? 1 : vis(r) ? 0.8 : 0.12; g.fillStyle = COLORS[r.kind] || '#8a7a5a';
+        g.globalAlpha = S.has(i) ? 1 : vis(r) ? 0.8 : 0.12; g.fillStyle = r.tint || COLORS[r.kind] || '#8a7a5a';
         g.fillRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * s, r.d * s);
         if (r.ramp) { // light at the high end, dark at the low end, an arrow up the slope
           const px = r.ramp === 'px' || r.ramp === 'nx', up = r.ramp === 'px' || r.ramp === 'pz' ? 1 : -1;
@@ -764,6 +780,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
             syncTwins(t2); commit();
           };
           const kr = $el('label', 'dsideRow', 'Kind'); kr.appendChild(ks); side.appendChild(kr);
+          const tr = $el('label', 'dsideRow', 'Tint'), ti = document.createElement('input'); ti.type = 'color'; ti.value = hex6(r.tint || '#ffffff'); ti.title = 'Colour of this piece (multiplies its texture); Clear for the style default';
+          ti.onchange = () => { const t2 = twinMap([one]); r.tint = ti.value === '#ffffff' ? undefined : ti.value; if (!r.tint) delete r.tint; syncTwins(t2); commit(); };
+          const tc = $el('button', '', 'Clear'); tc.onclick = () => { const t2 = twinMap([one]); delete r.tint; syncTwins(t2); commit(); }; tr.append(ti, tc); side.appendChild(tr);
           side.append(num('X', 'cx', -80, 80, 0.5), num('Z', 'cz', -80, 80, 0.5), num('Wide', 'w', 0.5, 80, 0.5), num('Deep', 'd', 0.5, 80, 0.5), num(r.ramp ? 'High end' : r.y0 ? 'Top' : 'High', 'h', 0.4, 8, 0.25));
           if (r.ramp) {
             const ds = document.createElement('select'); for (const [v, l] of DIRS) { const o = document.createElement('option'); o.value = v; o.textContent = l; ds.appendChild(o); } ds.value = r.ramp; ds.onchange = () => { const t2 = twinMap([one]); r.ramp = ds.value; syncTwins(t2); commit(); };
@@ -813,7 +832,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const importText = (text) => {
       try {
         const j = JSON.parse(text); const list = Array.isArray(j) ? j : j && j.walls; if (!Array.isArray(list)) throw 0;
-        const ok = list.map((w) => cleanWallPiece({ minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3, ramp: w.ramp, y0: +w.y0 || 0, kind: w.kind }, SZ + 4)).filter((c) => c.wall).map((c) => c.wall);
+        const ok = list.map((w) => cleanWallPiece({ minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3, ramp: w.ramp, y0: +w.y0 || 0, kind: w.kind, tint: w.tint }, SZ + 4)).filter((c) => c.wall).map((c) => c.wall);
         if (!ok.length && list.length) throw 0;
         rows = toRows(ok); S = new Set(); let extra = '';
         const pts = (a, yaw) => (Array.isArray(a) ? a.slice(0, yaw ? 8 : 24).filter((p) => Math.abs(+p.x) <= SZ && Math.abs(+p.z) <= SZ).map((p) => ({ x: +p.x, z: +p.z, ...(yaw ? { yaw: +p.yaw || 0 } : {}) })) : []);

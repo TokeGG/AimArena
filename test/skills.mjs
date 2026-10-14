@@ -1,7 +1,7 @@
 // Unit tests for the status-effect skills, using two hand-placed players.
 import assert from 'node:assert/strict';
 import { Room } from '../game.js';
-import { LOOK_PARTS, levelFor, xpForLevel, clampLook, unlocksAt, LOOK_UNLOCK, DEFAULT_LOOK, loadoutCost, LOADOUT_BUDGET, SPELLS, stepPlayer, DT, EYE_H, MODELS, sanitizeLook, randomLook, encodeLook, decodeLook } from '../sim.js';
+import { LOOK_PARTS, levelFor, xpForLevel, clampLook, unlocksAt, LOOK_UNLOCK, DEFAULT_LOOK, loadoutCost, LOADOUT_BUDGET, SPELLS, fillDesc, describeRaw, skillNumbers, applySpellFields, stepPlayer, DT, EYE_H, MODELS, sanitizeLook, randomLook, encodeLook, decodeLook } from '../sim.js';
 
 function setup(loadout, model = 'urban') {
   const room = new Room(2);
@@ -538,6 +538,22 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   assert.deepEqual(clampLook(all, 30), all);
   assert.ok(unlocksAt(4).includes('Boonie hat'));
   for (const k of Object.keys(LOOK_UNLOCK)) assert.ok(LOOK_UNLOCK[k][DEFAULT_LOOK[k]] === 1, 'defaults must be free');
+}
+
+// ---- Descriptions are data-derived
+{
+  for (const id of Object.keys(SPELLS)) {
+    const raw = describeRaw(id);
+    assert.ok(!/\{\w+/.test(fillDesc(id)), id + ' has an unresolved placeholder: ' + fillDesc(id));
+  }
+  assert.equal(fillDesc('shield'), 'Take 40% less damage for 2.5s.');
+  applySpellFields({ shield: { reduce: 55, time: 3 } });
+  assert.equal(fillDesc('shield'), 'Take 55% less damage for 3s.');
+  const keep = SPELLS.shield.desc; SPELLS.shield.desc = 'Custom {reduce}% and {nope}.';
+  assert.equal(fillDesc('shield'), 'Custom 55% and {nope}.'); assert.equal(describeRaw('shield'), 'Custom {reduce}% and {nope}.');
+  SPELLS.shield.desc = keep; applySpellFields({});
+  assert.equal(fillDesc('shield'), 'Take 40% less damage for 2.5s.');
+  assert.match(skillNumbers('firepool'), /Cooldown 14s · Cost 2 pts · Range 30m/);
 }
 
 console.log('skills: ok');

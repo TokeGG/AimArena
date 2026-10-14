@@ -28,28 +28,28 @@ Skills marked **aimed** are armed with their key and then fired by your next sho
 
 | Skill | Points | Cooldown | Type | What it does |
 | --- | --- | --- | --- | --- |
-| [Dash](#skill-dash) | 1 | 5s | instant | Burst of speed in your move direction. |
+| [Dash](#skill-dash) | 1 | 5s | instant | Burst of speed in your move direction: 6m in 0.2s. |
 | [Shield](#skill-shield) | 2 | 14s | instant | Take 40% less damage for 2.5s. |
 | [Heal](#skill-heal) | 2 | 18s | instant | Instantly restore 50 HP. |
-| [Shockwave](#skill-shockwave) | 2 | 10s | aimed | Press, then shoot: the enemy you hit is pushed straight back. No damage. |
+| [Shockwave](#skill-shockwave) | 2 | 10s | aimed | Press, then shoot: the enemy you hit within 30m is pushed straight back at 24m/s for 0.3s. No damage. |
 | [Pushback](#skill-pushback) | 2 | 10s | instant | Blast that shoves every enemy within 7m away from you. No damage. |
 | [Bind](#skill-bind) | 2 | 11s | instant | Your next shot roots the enemy it hits for 1.8s (6s to use it). |
-| [Fire Pool](#skill-firepool) | 2 | 14s | aimed | Press, then shoot: ignites the ground where it lands, 3m wide, burns enemies for 5s. |
+| [Fire Pool](#skill-firepool) | 2 | 14s | aimed | Press, then shoot: ignites the ground where it lands (up to 30m), 3m wide, burns enemies for 5s (14 damage per second). |
 | [Frost Nova](#skill-nova) | 2 | 12s | instant | Blast within 5m: 12 damage and 3s slow on enemies. |
-| [Barbed Rounds](#skill-barbed) | 1 | 14s | instant | 6s: pistol hits make the target bleed (worse when moving). |
+| [Barbed Rounds](#skill-barbed) | 1 | 14s | instant | 6s: pistol hits make the target bleed for 4s, 6 damage per second (x1.8 when moving). |
 | [Blink](#skill-blink) | 2 | 9s | instant | Teleport 9m forward where you look (stops at walls). |
-| [Grapple](#skill-grapple) | 2 | 8s | aimed | Press, then shoot a wall: hooks it and pulls you there (up to 28m). |
-| [Smoke](#skill-smoke) | 1 | 14s | aimed | Press, then shoot: a smoke cloud where it lands. Blocks sight for 7s. |
+| [Grapple](#skill-grapple) | 2 | 8s | aimed | Press, then shoot a wall: hooks it and pulls you there (up to 28m), at 30m/s. |
+| [Smoke](#skill-smoke) | 1 | 14s | aimed | Press, then shoot: a smoke cloud where it lands. 3.6m wide. Blocks sight for 7s. |
 | [Decoy](#skill-decoy) | 1 | 16s | aimed | Press, then shoot: a fake copy of you appears where it lands for 6s. Enemy shots at it are wasted. |
 | [Slow Trap](#skill-slowtrap) | 1 | 12s | aimed | Press, then shoot: plants a mine where it lands (max 2). The first enemy to step on it is slowed for 3s. |
 | [Mark](#skill-mark) | 1 | 14s | aimed | Press, then shoot: the enemy you hit is seen by your team through walls for 5s. |
-| [Gravity Well](#skill-gravity) | 2 | 16s | aimed | Press, then shoot: a field where it lands pulls everything to its centre for 2.5s and slows enemies. |
+| [Gravity Well](#skill-gravity) | 2 | 16s | aimed | Press, then shoot: a field where it lands pulls everything within 4.5m to its centre for 2.5s and slows enemies. |
 | [Polymorph](#skill-polymorph) | 2 | 18s | aimed | Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move but cannot shoot or use skills. |
-| [Overcharge](#skill-overcharge) | 2 | 14s | instant | Your next shot deals double damage (6s to use it). |
+| [Overcharge](#skill-overcharge) | 2 | 14s | instant | Your next shot deals 2x damage (6s to use it). |
 
 ### Dash <a id="skill-dash"></a>
 
-Burst of speed in your move direction.
+Burst of speed in your move direction: 6m in 0.2s.
 
 - Cooldown: **5s**
 - Skill points: **1** of 5
@@ -73,7 +73,7 @@ Instantly restore 50 HP.
 
 ### Shockwave <a id="skill-shockwave"></a>
 
-Press, then shoot: the enemy you hit is pushed straight back. No damage.
+Press, then shoot: the enemy you hit within 30m is pushed straight back at 24m/s for 0.3s. No damage.
 
 - Cooldown: **10s**
 - Skill points: **2** of 5
@@ -97,7 +97,7 @@ Your next shot roots the enemy it hits for 1.8s (6s to use it).
 
 ### Fire Pool <a id="skill-firepool"></a>
 
-Press, then shoot: ignites the ground where it lands, 3m wide, burns enemies for 5s.
+Press, then shoot: ignites the ground where it lands (up to 30m), 3m wide, burns enemies for 5s (14 damage per second).
 
 - Cooldown: **14s**
 - Skill points: **2** of 5
@@ -113,7 +113,7 @@ Blast within 5m: 12 damage and 3s slow on enemies.
 
 ### Barbed Rounds <a id="skill-barbed"></a>
 
-6s: pistol hits make the target bleed (worse when moving).
+6s: pistol hits make the target bleed for 4s, 6 damage per second (x1.8 when moving).
 
 - Cooldown: **14s**
 - Skill points: **1** of 5
@@ -129,7 +129,7 @@ Teleport 9m forward where you look (stops at walls).
 
 ### Grapple <a id="skill-grapple"></a>
 
-Press, then shoot a wall: hooks it and pulls you there (up to 28m).
+Press, then shoot a wall: hooks it and pulls you there (up to 28m), at 30m/s.
 
 - Cooldown: **8s**
 - Skill points: **2** of 5
@@ -137,7 +137,7 @@ Press, then shoot a wall: hooks it and pulls you there (up to 28m).
 
 ### Smoke <a id="skill-smoke"></a>
 
-Press, then shoot: a smoke cloud where it lands. Blocks sight for 7s.
+Press, then shoot: a smoke cloud where it lands. 3.6m wide. Blocks sight for 7s.
 
 - Cooldown: **14s**
 - Skill points: **1** of 5
@@ -169,7 +169,7 @@ Press, then shoot: the enemy you hit is seen by your team through walls for 5s.
 
 ### Gravity Well <a id="skill-gravity"></a>
 
-Press, then shoot: a field where it lands pulls everything to its centre for 2.5s and slows enemies.
+Press, then shoot: a field where it lands pulls everything within 4.5m to its centre for 2.5s and slows enemies.
 
 - Cooldown: **16s**
 - Skill points: **2** of 5
@@ -185,7 +185,7 @@ Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move bu
 
 ### Overcharge <a id="skill-overcharge"></a>
 
-Your next shot deals double damage (6s to use it).
+Your next shot deals 2x damage (6s to use it).
 
 - Cooldown: **14s**
 - Skill points: **2** of 5
