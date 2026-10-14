@@ -675,7 +675,7 @@ function renderLookBody() {
   note.className = 'dim';
   note.textContent = 'In team matches the first team plays the Enforcers and the second the Attackers: you wear the same slot on your team\u2019s side. In free-for-all you wear what you pick.';
   box.appendChild(note);
-  for (const [key, label] of LOOK_GROUPS) box.appendChild(seg(label, LOOK_PARTS[key], effLook()[key], (i) => { cfg.look[key] = i; lookChanged(); if (key === 'fx' && preview && !playing) killFx(effLook().fx, SHOWROOM.x, SHOWROOM.y, SHOWROOM.z, 0x6fa3ff); }, LOOK_UNLOCK[key]));
+  for (const [key, label] of LOOK_GROUPS) box.appendChild(seg(label, LOOK_PARTS[key], effLook()[key], (i) => { cfg.look[key] = i; lookChanged(); if (key === 'fx' && preview && !playing) { showDrag.fxHide = performance.now() + 1500; killFx(effLook().fx, SHOWROOM.x, SHOWROOM.y, SHOWROOM.z, 0x6fa3ff); } }, LOOK_UNLOCK[key]));
   for (const [key, label] of COLOR_GROUPS) {
     const g = document.createElement('div');
     g.className = 'lgroup';
@@ -867,27 +867,31 @@ let vmMats = [], vmSleeve0 = 0x4d4b3f, vmSet = hudViewmodel(); // the glove / sl
 /** The gloved hands and sleeves of the viewmodel, in the pistol's own frame (origin: middle of the grip, muzzle -Z, slide up +Y). side 1 = right hand (grips from behind), -1 = left (cups the grip from below and the left). */
 function buildViewHand(side, sleeve) {
   const g = new THREE.Group();
-  const glove = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.85, metalness: 0.05 });
+  const glove = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.8, metalness: 0.05 });
   const cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.95 });
   vmMats.push({ m: glove, glove: true }, { m: cloth, glove: false });
-  const box = (w, h, d, x, y, z, m, rx = 0, ry = 0, rz = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
+  // rounded parts, not boxes: a capsule between two points (finger, thumb), an ellipsoid (palm, knuckles), a tapered tube (forearm)
+  const cap = (r, len, x, y, z, rx, ry, rz, m = glove) => { const me = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 8), m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
+  const ell = (sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0, m = glove) => { const me = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), m); me.scale.set(sx, sy, sz); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
+  const tube = (r0, r1, len, x, y, z, rx, ry, rz) => { const me = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 14), cloth); me.geometry.translate(0, len / 2, 0); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
   if (side > 0) {
-    box(0.056, 0.075, 0.045, 0.0, -0.01, 0.04, glove, 0.1);          // palm behind the grip
-    box(0.02, 0.016, 0.05, -0.03, -0.047, -0.012, glove, 0, 0.2, 0);  // fingers wrapped around the front of the grip, on the side the camera sees
-    box(0.02, 0.016, 0.05, -0.03, -0.027, -0.014, glove, 0, 0.2, 0);
-    box(0.02, 0.016, 0.05, -0.03, -0.007, -0.016, glove, 0, 0.2, 0);
-    box(0.016, 0.015, 0.075, -0.026, 0.032, 0.0, glove, 0, 0, 0.1);   // thumb along the frame
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.42, 10), cloth);
-    arm.geometry.translate(0, 0.21, 0);
-    arm.rotation.set(Math.PI / 2 + 0.55, 0, -0.22); arm.position.set(0.012, -0.03, 0.06); g.add(arm); // forearm back toward the camera, down and out of the corner
-    box(0.088, 0.04, 0.05, 0.02, -0.07, 0.19, glove, 0.5, 0, -0.2);  // glove cuff
+    // the shooting hand: the back of the hand and palm fill the rear of the grip, the fingers wrap round the front of the grip and show on the side the camera sees,
+    // the trigger finger lies along the frame and the thumb rests on the other side
+    ell(0.034, 0.05, 0.03, 0.002, -0.022, 0.034, 0.12, 0, 0);                     // back of the hand / palm behind the grip
+    ell(0.026, 0.02, 0.026, 0.004, 0.027, 0.026, 0.2, 0, 0);                      // the web between thumb and finger, high on the back strap
+    for (let i = 0; i < 3; i++) cap(0.0095, 0.03, -0.012, -0.012 - i * 0.021, -0.02, 0, 0, Math.PI / 2 + 0.12);   // three fingers wrapped round the front of the grip
+    cap(0.0085, 0.056, -0.027, 0.022, -0.036, Math.PI / 2, 0, 0.04);              // trigger finger along the side of the frame
+    cap(0.0105, 0.04, 0.026, 0.012, -0.012, Math.PI / 2, 0, -0.05);               // thumb on the far side (mostly hidden)
+    ell(0.025, 0.024, 0.032, 0.006, -0.062, 0.05, 0.3, 0, 0);                     // heel of the hand
+    ell(0.036, 0.034, 0.04, 0.012, -0.06, 0.092, 0.55, 0, 0, cloth);              // glove cuff
+    tube(0.034, 0.047, 0.46, 0.012, -0.072, 0.1, Math.PI / 2 + 0.62, 0, -0.2);    // forearm back toward the camera, down and out of the corner
   } else {
-    box(0.058, 0.05, 0.055, -0.052, -0.072, 0.012, glove, 0, 0, 0.3); // palm under and beside the grip
-    box(0.02, 0.016, 0.05, -0.03, -0.052, -0.02, glove, 0, 0.2, 0);   // fingers over the right hand's
-    box(0.02, 0.016, 0.05, -0.03, -0.034, -0.022, glove, 0, 0.2, 0);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.04, 0.42, 10), cloth);
-    arm.geometry.translate(0, 0.21, 0);
-    arm.rotation.set(Math.PI / 2 + 0.7, 0, 0.55); arm.position.set(-0.07, -0.1, 0.05); g.add(arm);
+    // the support hand comes up from below and the left: palm cupping the front and underside of the grip, fingers across the shooting hand's fingers, thumb forward along the frame
+    ell(0.03, 0.026, 0.042, -0.046, -0.078, 0.012, 0, 0.15, 0.5);                 // palm under the grip, on the left
+    for (let i = 0; i < 3; i++) cap(0.0092, 0.028, -0.026, -0.03 - i * 0.02, -0.03, 0, 0, Math.PI / 2 - 0.1);  // fingers over the shooting hand's fingers
+    cap(0.0105, 0.05, -0.034, -0.012, -0.012, Math.PI / 2, 0, 0.08);              // thumb pointing forward along the slide side
+    ell(0.034, 0.03, 0.036, -0.07, -0.098, 0.06, 0.3, 0, 0.5, cloth);             // glove cuff
+    tube(0.032, 0.044, 0.44, -0.07, -0.098, 0.06, Math.PI / 2 + 0.72, 0, 0.58);   // forearm toward the bottom left corner
   }
   return g;
 }
@@ -2198,13 +2202,29 @@ $('suggestbtn').onclick = async () => {
   const text = prompt('Your suggestion for Aim Arena (up to 300 characters):'); if (!text || text.trim().length < 5) return;
   try { const r = await (await fetch('/api/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify({ text }) })).json(); toast(r.ok ? 'Thanks! The suggestion was sent.' : (r.error || 'Could not send it.')); } catch { toast('Could not send it.'); }
 };
-// Esc in the main menu: close an open page first, otherwise offer the game selection
-addEventListener('keydown', (e) => {
-  if (e.code !== 'Escape' || playing || listening) return;
-  if (document.querySelector('.modal:not(.hidden), #devp, #hl-bar')) return;
-  if ($('side').classList.contains('looking')) { closeSub(); return; }
-  goToGames(true, 'Go back to the game selection?');
-});
+// Esc in the main menu: close an open page first, then open the Menu card (Esc again closes it)
+{
+  const mm = $('mmenu');
+  const closeMenu = () => mm.classList.add('hidden');
+  const acts = {
+    resume: () => {},
+    look: () => openSub('lookview'), skills: () => openSub('skillview'), opts: () => openSub('optview'),
+    binds: () => openBinds(), hud: () => $('hudlbtn').click(), help: () => $('helplink').click(),
+    patch: () => $('patchbtn').click(), prof: () => $('profbtn').click(), friends: () => $('frbtn').click(), daily: () => $('dailybtn').click(),
+    games: () => goToGames(false), out: () => { const b = $('logoutbtn'); if (b) b.click(); },
+  };
+  for (const b of mm.querySelectorAll('[data-mm]')) b.onclick = () => { closeMenu(); acts[b.dataset.mm](); };
+  mm.addEventListener('mousedown', (e) => { if (e.target === mm) closeMenu(); });
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' || playing || listening) return;
+    if (document.body.classList.contains('tour-open') || document.querySelector('.tour-help, .modal:not(.hidden), #devp, #hl-bar')) return;
+    if (!mm.classList.contains('hidden')) { closeMenu(); return; }
+    if ($('side').classList.contains('looking')) { closeSub(); return; }
+    $('mm-friends').classList.toggle('hidden', $('frbtn').classList.contains('hidden'));
+    $('mm-out').classList.toggle('hidden', !account);
+    mm.classList.remove('hidden');
+  });
+}
 function openReport() {
   const list = latest ? latest.p.filter((p) => !p.b && p.id !== myId) : [];
   if (!list.length) { toast('There is nobody else to report in this match.'); return; }
@@ -2492,7 +2512,7 @@ function render(dt, now) {
     camera.lookAt(SHOWROOM.x, SHOWROOM.y + (SR.dist ? 1.2 : showFr.ly), SHOWROOM.z);
     gun.visible = false;
     if (preview) {
-      preview.group.visible = true;
+      preview.group.visible = now > (showDrag.fxHide || 0); // the body 'falls' while its kill effect plays, so the effect is not drawn over it
       // drag the model to turn it (like MMO's menu); it slowly spins again a few seconds after you let go
       if (showDrag.on) { showDrag.idle = 0; } else showDrag.idle += (now - (showDrag.last || now)) / 1000;
       showDrag.last = now;
@@ -2506,6 +2526,7 @@ function render(dt, now) {
     }
     world.update(now, camera);
     animateZones(now);
+    tickEffects(now);
     const vmPreview = hudEditing() && !!gunRifle; // the HUD editor shows the real 3D gun and hands over the showroom
     if (vmPreview) { updateViewmodel(dt, now, false); gun.visible = !vmSet.hide; }
     drawFrame(vmPreview && !vmSet.hide);
@@ -2629,7 +2650,14 @@ function render(dt, now) {
 
   animateZones(now);
 
-  // effects
+  tickEffects(now);
+
+  drawFrame(meAlive);
+  updateHud(now);
+}
+
+/** Advance and expire the one-shot effects (kill effects, rings, ...). Runs in the menu too, so a kill effect picked in the character screen plays and ends. */
+function tickEffects(now) {
   for (let i = effects.length - 1; i >= 0; i--) {
     const e = effects[i];
     const f = (now - e.t0) / e.dur;
@@ -2640,11 +2668,7 @@ function render(dt, now) {
       effects.splice(i, 1);
     } else e.update(f);
   }
-
-  drawFrame(meAlive);
-  updateHud(now);
 }
-
 function updateRangeHud() {
   const el = $('rangestats');
   const acc = rs.shots ? Math.round((rs.hits / rs.shots) * 100) : 0;

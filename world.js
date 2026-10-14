@@ -267,6 +267,19 @@ function rampMesh(w, material) {
   for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quads.push([P(i, 0), P(j, 0), P(j, 1), P(i, 1)]); } // sides
   const pos = [], uv = [];
   for (const q of quads) for (const k of [0, 1, 2, 0, 2, 3]) { const v = q[k]; pos.push(...v); uv.push((v[0] + v[2]) * 0.25, v[1] * 0.25 + (v[0] - v[2]) * 0.1); }
+  // every triangle must face away from the middle of the wedge: the quads above are not all wound the same way, which made parts of a ramp invisible (see-through) from the other side
+  let cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < pos.length; i += 3) { cx += pos[i]; cy += pos[i + 1]; cz += pos[i + 2]; }
+  const nv = pos.length / 3; cx /= nv; cy /= nv; cz /= nv;
+  for (let t = 0; t < pos.length; t += 9) {
+    const ax = pos[t], ay = pos[t + 1], az = pos[t + 2], bx = pos[t + 3], by = pos[t + 4], bz = pos[t + 5], qx = pos[t + 6], qy = pos[t + 7], qz = pos[t + 8];
+    const nx = (by - ay) * (qz - az) - (bz - az) * (qy - ay), ny = (bz - az) * (qx - ax) - (bx - ax) * (qz - az), nz = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax);
+    const mx = (ax + bx + qx) / 3 - cx, my = (ay + by + qy) / 3 - cy, mz = (az + bz + qz) / 3 - cz;
+    if (nx * mx + ny * my + nz * mz < 0) { // facing inward: swap the 2nd and 3rd corner (and their uvs)
+      pos[t + 3] = qx; pos[t + 4] = qy; pos[t + 5] = qz; pos[t + 6] = bx; pos[t + 7] = by; pos[t + 8] = bz;
+      const u = t / 3 * 2; const u1x = uv[u + 2], u1y = uv[u + 3]; uv[u + 2] = uv[u + 4]; uv[u + 3] = uv[u + 5]; uv[u + 4] = u1x; uv[u + 5] = u1y;
+    }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));

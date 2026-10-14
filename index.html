@@ -697,6 +697,35 @@
   .cosrow { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:12px; background:#15141a; border:1px solid #2b2830; } .cosrow > div { flex:1; min-width:0; } .cosrow small { display:block; color:var(--dim); font-size:11px; } .cosrow .dots { display:flex; gap:4px; } .cosrow .dots i { width:16px; height:16px; border-radius:50%; border:1px solid rgba(255,255,255,.5); }
   .mrow { display:grid; grid-template-columns:70px 1fr 56px 44px 40px 78px; gap:8px; align-items:center; padding:8px 12px; margin-bottom:6px; border-radius:10px; background:#15141a; border:1px solid #2b2830; font-size:13px; } .mrow.win { border-left:3px solid #4ade80; } .mrow.loss { border-left:3px solid #ef4444; } .mrow .mres { font-weight:700; } .mrow em { display:block; font-style:normal; font-size:11px; color:var(--dim); } .mrow small { color:var(--dim); text-align:right; } .mrow .up { color:#4ade80; } .mrow .down { color:#ef4444; }
   #proftab { max-height:50vh; overflow:auto; }
+  /* in-match pause card = MMO's Paused card */
+  :is(#pause, #mmenu) { background:radial-gradient(ellipse at center, rgba(8,6,4,.55), rgba(3,3,6,.88)); backdrop-filter:blur(3px); animation:menuFade .15s ease-out; }
+  @keyframes menuFade { from { opacity:0; } } @keyframes menuRise { from { transform:translateY(10px) scale(.98); opacity:0; } }
+  :is(#pause, #mmenu) .pausecard { position:relative; width:380px; max-width:94vw; max-height:92vh; overflow:auto; padding:22px 22px 18px; text-align:center; background:linear-gradient(180deg,rgba(40,34,28,.97),rgba(15,13,11,.97)); border:2px solid #6b5a35; border-radius:12px; box-shadow:0 18px 60px rgba(0,0,0,.85), 0 0 0 1px rgba(255,220,150,.08) inset, 0 0 40px rgba(201,162,74,.12); animation:menuRise .18s ease-out; }
+  :is(#pause, #mmenu) .pausecard::before { content:''; position:absolute; inset:5px; border:1px solid rgba(201,162,74,.28); border-radius:8px; pointer-events:none; }
+  :is(#pause, #mmenu) .pausecard .title { margin:0; font:700 24px Georgia,serif; letter-spacing:5px; text-transform:uppercase; color:#e9c872; text-shadow:0 2px 6px #000, 0 0 18px rgba(233,200,114,.35); }
+  :is(#pause, #mmenu) .pausecard .sub { margin:4px 0 14px; font-size:11px; color:#8b8372; letter-spacing:.4px; }
+  :is(#pause, #mmenu) .pstack { gap:9px; }
+  :is(#pause, #mmenu) .pstack > button { display:flex; align-items:center; justify-content:center; padding:12px 16px; border-radius:8px; border:1px solid #14161c; background:linear-gradient(#3d4252,#262a35); color:#f1e6cc; font:700 14px Georgia,serif; letter-spacing:1.2px; text-shadow:0 1px 2px #000; box-shadow:inset 0 1px 0 rgba(255,255,255,.1), 0 2px 6px rgba(0,0,0,.5); transition:filter .1s, transform .06s, box-shadow .12s; }
+  :is(#pause, #mmenu) .pstack > button:hover, :is(#pause, #mmenu) .pgrid button:hover { filter:brightness(1.18); box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 0 14px rgba(201,162,74,.35); }
+  :is(#pause, #mmenu) .pstack > button:active { transform:scale(.985); }
+  :is(#pause, #mmenu) .pstack .primary { background:linear-gradient(#f0c260,#b0781c); border-color:#5c3d08; color:#2a1900; text-shadow:0 1px 0 rgba(255,255,255,.35); box-shadow:inset 0 1px 0 rgba(255,255,255,.4), 0 0 16px rgba(240,184,74,.3); font-size:15px; letter-spacing:3px; text-transform:uppercase; }
+  :is(#pause, #mmenu) .pstack .danger { background:linear-gradient(#8a3a30,#521e19); border-color:#2a0d0a; color:#ffd9d2; }
+  :is(#pause, #mmenu) .pstack .danger:hover { box-shadow:0 0 14px rgba(224,82,63,.45); }
+  :is(#pause, #mmenu) .pgrid { gap:9px; } :is(#pause, #mmenu) .pgrid button { padding:11px 8px; border-radius:8px; border:1px solid #14161c; background:linear-gradient(#343a49,#222732); color:#f1e6cc; font:700 12px Georgia,serif; }
+  /* tooltip: MMO's gold-framed card */
+  #tooltip { position:fixed; z-index:9900; max-width:min(320px,calc(100vw - 16px)); pointer-events:none; padding:0; border:2px solid #c9a24a; border-radius:12px; overflow:hidden; background:linear-gradient(180deg,#201c16,#0e0c0a); box-shadow:0 18px 50px rgba(0,0,0,.85); font-size:12.5px; line-height:1.5; color:#cfc6b2; text-align:left; }
+  #tooltip .tt-head { display:flex; justify-content:space-between; gap:14px; align-items:baseline; padding:11px 14px 10px; border-bottom:1px solid #3a3226; background:linear-gradient(90deg,rgba(201,162,74,.18),transparent); }
+  #tooltip .tt-title { font:700 17px Georgia,serif; color:#fff; } #tooltip .tt-tag { font-size:11px; color:#a79d88; letter-spacing:1px; text-transform:uppercase; white-space:nowrap; }
+  #tooltip .tt-line { padding:8px 14px 11px; }
+  /* scoreboard, recap, queue and spectate bar: MMO's panel look */
+  #sb, .rcard, #search .card, #specbar { background:linear-gradient(180deg,rgba(34,30,26,.95),rgba(16,14,12,.95)); border:2px solid #6b5a35; border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,220,150,.08); }
+  #specbar { border-radius:12px; border-width:1px; border-color:#3a4258; background:rgba(14,17,24,.92); backdrop-filter:blur(4px); }
+  #sb h3, .rcard h3, #pickover h2 { font:700 16px Georgia,serif; letter-spacing:2px; text-transform:uppercase; color:#e9c872; }
+  .sbt th, .rcard th { color:#9a9aa6; } .sbt td, .rcard td { border-top:1px solid #3a3d48; }
+  .sbt tr.me td, .rcard tr.me td { background:rgba(255,210,74,.14); color:#ffe27a; }
+  #search .card { padding:22px 26px; } #search .card h2 { font:700 22px Georgia,serif; letter-spacing:4px; text-transform:uppercase; color:#e9c872; }
+  #search #searchcancel { background:#1d1b20; border:1px solid #2b2830; border-radius:8px; font:700 13px Georgia,serif; }
+  #pickover { background:radial-gradient(ellipse at center, rgba(8,6,4,.62), rgba(3,3,6,.9)); }
   button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #ffd24a; outline-offset:2px; }
 </style>
 <script type="importmap">
@@ -753,7 +782,7 @@
 <button class="tile" id="customizebtn"><span class="tt"><small>Character</small><b id="charsum"></b></span><em>&rsaquo;</em></button>
 <button class="tile" id="optbtn"><span class="tt"><small>Options</small><b>Graphics, sound, controls</b></span><em>&rsaquo;</em></button>
 </div>
-<div class="mmesc">Press <b>Esc</b> to go back to the game selection</div>
+<div class="mmesc">Press <b>Esc</b> for the menu</div>
 </section>
 <div class="mmmid"></div>
 <section class="mmpanel mmright mmmatch">
@@ -992,6 +1021,18 @@
   </div>
 </div>
 
+<div id="mmenu" class="overlay hidden" style="z-index:35">
+  <div class="card pausecard">
+    <h1 class="title">MENU</h1>
+    <p class="sub">Esc closes this menu</p>
+    <div class="pstack">
+      <button type="button" class="primary" data-mm="resume">RESUME</button>
+      <div class="pgrid"><button type="button" data-mm="look">Character / Look</button><button type="button" data-mm="skills">Skills</button><button type="button" data-mm="opts">Options</button><button type="button" data-mm="binds">&#9000; Keybinds</button><button type="button" data-mm="hud">&#9638; HUD editor</button><button type="button" data-mm="help">? Help &amp; tours</button><button type="button" data-mm="patch">Patch notes</button><button type="button" data-mm="prof">Profile</button><button type="button" data-mm="friends" id="mm-friends">Friends</button><button type="button" data-mm="daily">Daily</button></div>
+      <button type="button" data-mm="games">&#9638; All games</button>
+      <button type="button" class="danger" data-mm="out" id="mm-out">Sign out</button>
+    </div>
+  </div>
+</div>
 <div id="pause" class="overlay hidden">
   <div class="card pausecard">
     <h1 class="title" id="pausetitle">PAUSED</h1>

@@ -113,3 +113,32 @@ setTimeout(() => { if (!U.isPlaying() && !seenT().menu && !document.querySelecto
 // the first-match tour starts by itself once; the pause menu and the Help window can replay it
 on('helplink2', 'click', openHelp);
 setInterval(() => { if (U.isPlaying() && !tourEl && !seenT().hud && !store.get('tourAutoHud', false) && $('hud') && !$('hud').classList.contains('hidden')) { store.set('tourAutoHud', true); setTimeout(() => { if (U.isPlaying()) startTour(document.body.classList.contains('spec') ? 'watch' : 'hud'); }, 1500); } }, 2000);
+
+// ---- tooltips: hovering anything with a title (or a skill card) shows MMO's gold-framed tooltip instead of the browser's plain one
+{
+  const tt = document.createElement('div'); tt.id = 'tooltip'; tt.hidden = true; document.body.append(tt);
+  let cur = null;
+  const content = (e) => {
+    if (e.dataset.tip) { const [a, b, c] = e.dataset.tip.split('|'); return { title: a, tag: b || '', text: c || '' }; }
+    if (e.classList.contains('spellcard')) { const n = e.querySelector('b'), d = e.querySelector('small'); if (n && d) { const cost = n.querySelector('.cost'); return { title: n.firstChild ? n.firstChild.textContent.trim() : n.textContent, tag: cost ? cost.textContent : '', text: d.textContent }; } }
+    const t = e.getAttribute('title') || e.dataset.tt; if (!t) return null;
+    const i = t.search(/[.:!?]\s/);
+    return i > 0 && i < 40 ? { title: t.slice(0, i), tag: '', text: t.slice(i + 2) } : { title: '', tag: '', text: t };
+  };
+  const show = (e, x, y) => {
+    const c = content(e); if (!c) return;
+    tt.innerHTML = (c.title ? `<div class="tt-head"><span class="tt-title"></span><span class="tt-tag"></span></div>` : '') + `<div class="tt-line"></div>`;
+    if (c.title) { tt.querySelector('.tt-title').textContent = c.title; tt.querySelector('.tt-tag').textContent = c.tag; }
+    tt.querySelector('.tt-line').textContent = c.text; tt.hidden = false;
+    const r = tt.getBoundingClientRect(); tt.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x + 14)) + 'px'; tt.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, y + 18)) + 'px';
+  };
+  document.addEventListener('mouseover', (ev) => {
+    const e = ev.target.closest && ev.target.closest('[title], [data-tt], [data-tip], .spellcard');
+    if (!e || e === cur) return; cur = e;
+    if (e.hasAttribute('title')) { e.dataset.tt = e.getAttribute('title'); e.removeAttribute('title'); }
+    show(e, ev.clientX, ev.clientY);
+  });
+  document.addEventListener('mousemove', (ev) => { if (cur && !tt.hidden) show(cur, ev.clientX, ev.clientY); });
+  document.addEventListener('mouseout', (ev) => { if (cur && !cur.contains(ev.relatedTarget)) { cur = null; tt.hidden = true; } });
+  document.addEventListener('pointerdown', () => { tt.hidden = true; cur = null; }, true);
+}
