@@ -117,7 +117,7 @@ const M = {
   'pushback.push': { l: 'pushback', run: ({ room, s, e }) => { act(room, s, FAR, { q: true }); return Math.hypot(e.dvx, e.dvz); } },
   'pushback.time': { l: 'pushback', run: ({ room, s, e }) => { act(room, s, FAR, { q: true }); return e.dashT; } },
   'bind.time': { l: 'bind', run: ({ room, s, e }) => { act(room, s, FAR, { q: true }); s.fireCd = 0; act(room, s, at(e), { shoot: true }, false); return e.rootT; } },
-  'bind.window': { l: 'bind', run: ({ room, s }) => { act(room, s, FAR, { q: true }); return s.bindBuffT; } },
+  'bind.window': { l: 'bind', run: ({ room, s }) => { room.cast(s, 0, { yaw: 0, pitch: 0 }); return s.bindBuffT; } },
   'firepool.range': { l: 'firepool', run: ({ room, s }) => { room.events.length = 0; act(room, s, FAR, { q: true }); const v = evOf(room, 'firepool'); return Math.hypot(v.tx - s.x, v.tz - s.z); } },
   'firepool.radius': { l: 'firepool', run: ({ room, s }) => { room.events.length = 0; act(room, s, FAR, { q: true }); return evOf(room, 'firepool').r; } },
   'firepool.time': { l: 'firepool', run: ({ room, s }) => { act(room, s, FAR, { q: true }); return room.zones[0].max; } },
@@ -156,7 +156,7 @@ const M = {
   'polymorph.radius': { l: 'polymorph', setup: ({ e }) => { e.x += 0.7; }, run: ({ room, s, e }) => { act(room, s, [e.x - 0.7, 1.2, e.z], { q: true }); return e.polyT > 0 ? 1 : 0; } },
   'polymorph.time': { l: 'polymorph', run: ({ room, s, e }) => { act(room, s, at(e), { q: true }); return e.polyT; } },
   'overcharge.mult': { l: 'overcharge', run: ({ room, s, e }) => { act(room, s, FAR, { q: true }); s.fireCd = 0; act(room, s, at(e), { shoot: true }, false); return e.maxHp - e.hp; } },
-  'overcharge.window': { l: 'overcharge', run: ({ room, s }) => { act(room, s, FAR, { q: true }); return s.overT; } },
+  'overcharge.window': { l: 'overcharge', run: ({ room, s }) => { room.cast(s, 0, { yaw: 0, pitch: 0 }); return s.overT; } },
 };
 function measure(id, nums) {
   applySpellFields(nums || {});
