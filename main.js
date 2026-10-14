@@ -5,6 +5,7 @@ import {
   MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
+import { buildViewHand as vmBuildHand, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { poseKnight, applyKnightAnim, loadKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
@@ -15,7 +16,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.26.0';
+const CLIENT_VERSION = '0.26.2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -862,39 +863,10 @@ gun.rotation.set(0.05, 0.16, -0.04);
 gunScene.add(gun);
 let animCfg = { ...DEFAULT_ANIM }; // the dev panel's animation editor can replace these (see assets.js)
 let seenAssetVer = 0;
-let gunKey = '', gunRifle = null, vmHands = null, vmLeft = null, vmReadyK = 0;
+let gunKey = '', gunRifle = null, vmHands = null, vmRight = null, vmLeft = null, vmReadyK = 0;
 let vmMats = [], vmSleeve0 = 0x4d4b3f, vmSet = hudViewmodel(); // the glove / sleeve materials (the editor recolours them) and the editor's settings in force
 /** The gloved hands and sleeves of the viewmodel, in the pistol's own frame (origin: middle of the grip, muzzle -Z, slide up +Y). side 1 = right hand (grips from behind), -1 = left (cups the grip from below and the left). */
-function buildViewHand(side, sleeve) {
-  const g = new THREE.Group();
-  const glove = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.8, metalness: 0.05 });
-  const cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.95 });
-  vmMats.push({ m: glove, glove: true }, { m: cloth, glove: false });
-  // rounded parts, not boxes: a capsule between two points (finger, thumb), an ellipsoid (palm, knuckles), a tapered tube (forearm)
-  const cap = (r, len, x, y, z, rx, ry, rz, m = glove) => { const me = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 8), m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
-  const ell = (sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0, m = glove) => { const me = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), m); me.scale.set(sx, sy, sz); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
-  const tube = (r0, r1, len, x, y, z, rx, ry, rz) => { const me = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 14), cloth); me.geometry.translate(0, len / 2, 0); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
-  if (side > 0) {
-    // the shooting hand: the back of the hand and palm fill the rear of the grip, the fingers wrap round the front of the grip and show on the side the camera sees,
-    // the trigger finger lies along the frame and the thumb rests on the other side
-    ell(0.034, 0.05, 0.03, 0.002, -0.022, 0.034, 0.12, 0, 0);                     // back of the hand / palm behind the grip
-    ell(0.026, 0.02, 0.026, 0.004, 0.027, 0.026, 0.2, 0, 0);                      // the web between thumb and finger, high on the back strap
-    for (let i = 0; i < 3; i++) cap(0.0095, 0.03, -0.012, -0.012 - i * 0.021, -0.02, 0, 0, Math.PI / 2 + 0.12);   // three fingers wrapped round the front of the grip
-    cap(0.0085, 0.056, -0.027, 0.022, -0.036, Math.PI / 2, 0, 0.04);              // trigger finger along the side of the frame
-    cap(0.0105, 0.04, 0.026, 0.012, -0.012, Math.PI / 2, 0, -0.05);               // thumb on the far side (mostly hidden)
-    ell(0.025, 0.024, 0.032, 0.006, -0.062, 0.05, 0.3, 0, 0);                     // heel of the hand
-    ell(0.036, 0.034, 0.04, 0.012, -0.06, 0.092, 0.55, 0, 0, cloth);              // glove cuff
-    tube(0.034, 0.047, 0.46, 0.012, -0.072, 0.1, Math.PI / 2 + 0.62, 0, -0.2);    // forearm back toward the camera, down and out of the corner
-  } else {
-    // the support hand comes up from below and the left: palm cupping the front and underside of the grip, fingers across the shooting hand's fingers, thumb forward along the frame
-    ell(0.03, 0.026, 0.042, -0.046, -0.078, 0.012, 0, 0.15, 0.5);                 // palm under the grip, on the left
-    for (let i = 0; i < 3; i++) cap(0.0092, 0.028, -0.026, -0.03 - i * 0.02, -0.03, 0, 0, Math.PI / 2 - 0.1);  // fingers over the shooting hand's fingers
-    cap(0.0105, 0.05, -0.034, -0.012, -0.012, Math.PI / 2, 0, 0.08);              // thumb pointing forward along the slide side
-    ell(0.034, 0.03, 0.036, -0.07, -0.098, 0.06, 0.3, 0, 0.5, cloth);             // glove cuff
-    tube(0.032, 0.044, 0.44, -0.07, -0.098, 0.06, Math.PI / 2 + 0.72, 0, 0.58);   // forearm toward the bottom left corner
-  }
-  return g;
-}
+const buildViewHand = (side, sleeve) => vmBuildHand(side, sleeve, vmMats); // the hands live in viewmodel.js (the model editor's First person view draws the same ones)
 /** (Re)build the first-person pistol in the finish you wear, with the hands of your side's uniform. */
 /** The HUD editor's 'Gun and hands' settings (hudlayout.js): the screen offset in pixels becomes an offset at the gun's depth; depth, scale, rotation, field of view and hand colours follow. */
 let vmHudKey = '';
@@ -921,7 +893,8 @@ function updateViewmodel(dt, now, anyReady) {
   gun.userData.flash.visible = flashT > 0;
   vmReadyK += ((v.left === 'always' ? 1 : v.left === 'off' ? 0 : anyReady ? 1 : 0) - vmReadyK) * Math.min(1, dt * 12);
   updateViewGun(gunRifle, vmReadyK); // the dev's one-handed and two-handed pistol numbers, blended with the other hand coming up
-  if (vmLeft) { vmLeft.position.set(-0.16 * (1 - vmReadyK), -0.22 * (1 - vmReadyK), 0.1 * (1 - vmReadyK)); vmLeft.visible = vmReadyK > 0.02; }
+  if (vmRight) applyViewHand(vmRight, vmReadyK); // the dev's hand numbers (Models > First person), one-handed and ready blended
+  if (vmLeft) { applyViewHand(vmLeft, vmReadyK, LEFT_AWAY.map((c) => c * (1 - vmReadyK))); vmLeft.visible = vmReadyK > 0.02; }
 }
 /** Where the gun and hands are on screen (for the HUD editor's frame around them). */
 const _vmBox = new THREE.Box3(), _vmV = new THREE.Vector3();
@@ -955,7 +928,7 @@ function setViewGun(look) {
   vmSleeve0 = sleeve; vmMats = [];
   vmHands = new THREE.Group();
   vmHands.scale.setScalar(GUN_SCALE);
-  vmHands.add(buildViewHand(1, sleeve));
+  vmRight = buildViewHand(1, sleeve); vmHands.add(vmRight);
   vmLeft = buildViewHand(-1, sleeve);
   vmHands.add(vmLeft);
   gun.add(vmHands);
@@ -2357,7 +2330,7 @@ function step() {
     const tNow = performance.now();
     [inp.q, inp.e, inp.r].forEach((pressed, i) => {
       const sp = SPELLS[meLoadout[i]];
-      if (!pressed || !sp || !sp.aim) return;
+      if (!pressed || !sp || !(sp.aim || sp.buff)) return;
       const rem = Math.max(0, (meCd[i] || 0) - (tNow - cdAt) / 1000);
       if (meArmed === i) meArmed = -1; else if (rem <= 0.05) { meArmed = i; SFX.arm(); }
       armHold = tNow + 300;
@@ -2365,7 +2338,7 @@ function step() {
   }
   if (shootBuf > 0 && locked && phase === 'live' && fireCd <= 0) {
     shootBuf = 0;
-    if (meAmmo > 0 || meArmed >= 0) inp.shoot = true;
+    if (meAmmo > 0 || (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim)) inp.shoot = true;
     else { fireCd = 0.25; SFX.dry(); gainT = -performance.now() - 900; } // dry click: flash NO AMMO
   }
   // Tell the server which moment of the world we are looking at, so it can rewind enemies to match.
@@ -2377,11 +2350,11 @@ function step() {
   ws.send(JSON.stringify({ t: 'in', ...inp }));
   if (inp.shoot) {
     fireCd = FIRE_INTERVAL;
-    if (meArmed >= 0) { // this shot carries the armed skill: no ammo, no rifle damage
+    if (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim) { // this shot carries the armed skill: no ammo, no rifle damage
       inp.sk = true;
       localSkillShot(meLoadout[meArmed]);
       meArmed = -1; armHold = performance.now() + 300;
-    } else { meAmmo = Math.max(0, meAmmo - 1); rs.shots++; localShot(); }
+    } else { if (meArmed >= 0) { meArmed = -1; armHold = performance.now() + 300; } meAmmo = Math.max(0, meAmmo - 1); rs.shots++; localShot(); }
   }
 }
 
@@ -2635,8 +2608,10 @@ function render(dt, now) {
     camera.rotation.set(t.pit - 0.12, t.yaw, 0);
     gun.visible = false;
   } else if (spectateTarget) {
-    camera.position.set(spectateTarget.x, spectateTarget.y + spectateTarget.eye, spectateTarget.z);
-    camera.rotation.set(spectateTarget.pit, spectateTarget.yaw, 0);
+    // seen through their eyes: sit just in front of the face, so the camera is not inside their head or helmet
+    const st = spectateTarget, fwd = 0.42, cp = Math.cos(st.pit);
+    camera.position.set(st.x - Math.sin(st.yaw) * cp * fwd, st.y + st.eye + Math.sin(st.pit) * fwd + 0.03, st.z - Math.cos(st.yaw) * cp * fwd);
+    camera.rotation.set(st.pit, st.yaw, 0);
     gun.visible = false;
   }
 
@@ -2814,6 +2789,7 @@ applyHudLayout();
 hudBind({
   token: () => token, account: () => account, onStyle: (j) => { Object.assign(hs, DEFAULT_HS, j); applyHudStyle(); }, openPlates: () => openPlateEditor(),
   vmRect: vmScreenRect, vmShot: () => { kick = 0.09; flashT = 0.05; }, // the editor's frame over the real 3D gun, and its test shot
+  editViewmodel: () => openModelEditorFirstPerson(),
   hs: () => hs, legacyHs: () => hs, hsSet: (patch) => { Object.assign(hs, patch); store.set('hudstyle', hs); applyHudStyle(); hudSyncSoon(); }, // damage numbers and your health bar are set from the editor too
   openCrosshair: () => openXh(), profStyles: () => PROF_STYLES,
 });
@@ -2833,6 +2809,14 @@ loadTuning(SPELLS, MAPS, ICON).then((j) => {
   try { renderMenu(); } catch { /* menu not ready */ }
 });
 loadAssets(); for (const id of RIGGED_LOOKS) loadKnight(id); autoWindows();
+/** The HUD editor's 'Edit in model editor': opens the dev panel on Models with the First person view and the pistol picked (staff only). */
+function openModelEditorFirstPerson(item = 'pistol') {
+  if (!account || !(account.owner || account.dev)) { return false; }
+  window.__mmView = { view: 'first', item };
+  if (!document.getElementById('devp')) openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, watch: (rid) => startSpectate(rid), powers: account.owner ? null : account.powers });
+  let tries = 0; const go = () => { const b = [...document.querySelectorAll('#devp .dpage')].find((x) => x.textContent.trim() === 'Models'); if (b) b.click(); else if (++tries < 60) setTimeout(go, 150); }; go();
+  return true;
+}
 $('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, watch: (rid) => startSpectate(rid), powers: account && !account.owner ? account.powers : null });
 // the staff buttons only exist for signed-in staff: a guest sees neither
 const syncStaffButtons = () => { const staff = !!(account && (account.owner || account.dev)); $('devbtn').classList.toggle('hidden', !staff); $('adminbtn').classList.toggle('hidden', !staff); };

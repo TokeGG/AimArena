@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { cleanAnim, cleanActive, SOUND_EVENTS, FX_BOUNDS } from '../devdata.js';
 import { cleanRig, GUN_FIELDS } from '../rigfx.js';
 import { SOUND_CATALOG, SOUND_GROUPS, soundIdOf, stepsLength } from '../soundcat.js';
-import { makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, bodyStore, inspectModel, BODY_IDS } from '../modeledit.js';
+import { describe, resetPistol, resetAll, makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, bodyStore, inspectModel, BODY_IDS } from '../modeledit.js';
 
 // pistol / grip numbers survive inside their bounds, defaults are dropped
 const a = cleanAnim({ gun: { size: 9, px: 0.01, fz: 0.05, bogus: 1, ry: 0 }, grip: { pz: -0.02, size: 1 }, looks: { raider: { grip: { px: 0.03 } } } });
@@ -38,4 +38,10 @@ resetBody(d, 'raider'); assert.equal(d.looks.raider, undefined); assert.equal(mi
 // the built-in soldiers pass the rig check; a plain file does not
 for (const f of ['ct-urban', 't-raider']) { const r = inspectModel(fs.readFileSync(new URL(`../models/${f}.pak`, import.meta.url)).buffer.slice(0)); assert.ok(r.ok && r.rigged && r.bones === 19, f); }
 assert.equal(inspectModel(new Uint8Array(40).buffer).ok, false);
+// first-person hands: per hand, per state, inside their bounds
+const hands = cleanAnim({ handR: { x: 0.5, curl: 2, bogus: 1, ry: 0 }, handLReady: { size: 0.1, thumb: -3 } });
+assert.deepEqual(hands.handR, { x: 0.12, curl: 1.5 }); assert.deepEqual(hands.handLReady, { size: 0.5, thumb: -1 });
+assert.equal(describe(['handRReady', 'curl']).who, 'Right hand (first person)');
+// the pistol's first-person numbers and the hand numbers all reset with the pistol / everything
+const ra = { gun: { vsize: 1.2, px: 0.01 }, handR: { x: 0.01 }, gunReady: { px: 0.02 } }; resetPistol(ra); assert.deepEqual(ra.gun, { vsize: 1.2 }); assert.ok(ra.handR); resetAll(ra); assert.equal(ra.handR, undefined);
 console.log('models2: ok');

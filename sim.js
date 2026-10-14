@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.26.0'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.26.2'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -53,10 +53,10 @@ export const SPELLS = {
   heal: { name: 'Heal', cd: 18, cost: 2, desc: 'Instantly restore {amount} HP.' },
   shockwave: { name: 'Shockwave', cd: 10, cost: 2, aim: true, desc: 'Press, then shoot: the enemy you hit within {range}m is pushed straight back at {push}m/s for {time}s. No damage.' },
   pushback: { name: 'Pushback', cd: 10, cost: 2, desc: 'Blast that shoves every enemy within {radius}m away from you. No damage.' },
-  bind: { name: 'Bind', cd: 11, cost: 2, desc: 'Your next shot roots the enemy it hits for {time}s ({window}s to use it).' },
+  bind: { name: 'Bind', cd: 11, cost: 2, buff: true, desc: 'Press, then shoot: the shot roots the enemy it hits for {time}s ({window}s to use it).' },
   firepool: { name: 'Fire Pool', cd: 14, cost: 2, aim: true, desc: 'Press, then shoot: ignites the ground where it lands (up to {range}m), {radius}m wide, burns enemies for {time}s ({dps} damage per second).' },
   nova: { name: 'Frost Nova', cd: 12, cost: 2, desc: 'Blast within {radius}m: {damage} damage and {slow}s slow on enemies.' },
-  barbed: { name: 'Barbed Rounds', cd: 14, cost: 1, desc: '{window}s: pistol hits make the target bleed for {time}s, {dps} damage per second (x{moving} when moving).' },
+  barbed: { name: 'Barbed Rounds', cd: 14, cost: 1, buff: true, desc: 'Press, then shoot: for {window}s your pistol hits make the target bleed for {time}s, {dps} damage per second (x{moving} when moving).' },
   blink: { name: 'Blink', cd: 9, cost: 2, desc: 'Teleport {dist}m forward where you look (stops at walls).' },
   grapple: { name: 'Grapple', cd: 8, cost: 2, aim: true, desc: 'Press, then shoot a wall: hooks it and pulls you there (up to {range}m), at {speed}m/s.' },
   smoke: { name: 'Smoke', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: a smoke cloud where it lands. {radius}m wide. Blocks sight for {time}s.' },
@@ -65,8 +65,9 @@ export const SPELLS = {
   mark: { name: 'Mark', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: the enemy you hit is seen by your team through walls for {time}s.' },
   gravity: { name: 'Gravity Well', cd: 16, cost: 2, aim: true, desc: 'Press, then shoot: a field where it lands pulls everything within {radius}m to its centre for {time}s and slows enemies.' },
   polymorph: { name: 'Polymorph', cd: 18, cost: 2, aim: true, desc: 'Press, then shoot: turns the enemy you hit into a sheep for {time}s. They can move but cannot shoot or use skills.' },
-  overcharge: { name: 'Overcharge', cd: 14, cost: 2, desc: 'Your next shot deals {mult}x damage ({window}s to use it).' },
+  overcharge: { name: 'Overcharge', cd: 14, cost: 2, buff: true, desc: 'Press, then shoot: that shot deals {mult}x damage ({window}s to use it).' },
 };
+// `buff: true` skills (Bind / Barbed / Overcharge) are armed the same way, but the shot is a normal pistol shot (uses ammo) that carries the buff; the cooldown starts when it is fired.
 // `aim: true` skills are armed with their key, then fired by your next shot (no ammo used). The rest cast instantly,
 // except Bind / Barbed / Overcharge, which buff your next shot.
 // Skill points: you pick 3 skills but can only spend this many points on them.

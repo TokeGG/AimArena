@@ -145,11 +145,14 @@ export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
 /** The first-person numbers at grip amount k (0 one hand, 1 both): the pistol's tilt, size and place in your hands, and the muzzle flash point. */
 function applyView(root, k) {
   const inner = root.userData.viewInner, b = root.userData.viewBase; if (!inner || !b) return;
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunNum('vrx', k) * Math.PI / 180, gunNum('vry', k) * Math.PI / 180, gunNum('vrz', k) * Math.PI / 180));
-  inner.quaternion.copy(b.q).premultiply(q); inner.scale.setScalar(b.s * gunNum('vsize', k)); inner.position.set(gunNum('vpx', k), gunNum('vpy', k), gunNum('vpz', k));
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunNum('vrx', k) * Math.PI / 180, gunNum('vry', k) * Math.PI / 180, gunNum('vrz', k) * Math.PI / 180)), size = gunNum('vsize', k);
+  inner.quaternion.copy(b.q).premultiply(q); inner.scale.setScalar(b.s * size); inner.position.set(gunNum('vpx', k), gunNum('vpy', k), gunNum('vpz', k));
+  root.userData.viewE = q;
 }
 export function updateViewGun(root, k) {
   if (!root) return; applyView(root, k);
-  const f = root.userData.flash, fb = root.userData.flashBase; if (f && fb) f.position.set(gunNum('fx', k), fb[1] + gunNum('fy', k), fb[2] - gunNum('fz', k));
+  const f = root.userData.flash, fb = root.userData.flashBase, inner = root.userData.viewInner;
+  // the muzzle flash rides with the pistol (its turn, size and place in the hand), then the dev's own flash-point nudge
+  if (f && fb) { f.position.set(fb[0], fb[1], fb[2]).multiplyScalar(gunNum('vsize', k)).applyQuaternion(root.userData.viewE || new THREE.Quaternion()).add(inner ? inner.position : new THREE.Vector3()).add(new THREE.Vector3(gunNum('fx', k), gunNum('fy', k), -gunNum('fz', k))); }
 }
 export { LEN as GUN_LENGTH };

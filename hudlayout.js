@@ -935,6 +935,7 @@ export function editHudLayout(done) {
     const l = mk('label', h, 'Show hands and sleeves'); const c = mk('input', l); c.type = 'checkbox'; c.checked = !o.vnh; c.onchange = () => { set('viewmodel', { vnh: !c.checked }); commit(); paintPop(); };
     colour(h, 'Glove colour', e.vhand, '#17181a', (v) => set('viewmodel', { vhand: v }), () => set('viewmodel', { vhand: '' }), 'Default');
     colour(h, 'Sleeve colour', e.vsleeve, '#4d4b3f', (v) => set('viewmodel', { vsleeve: v }), () => set('viewmodel', { vsleeve: '' }), 'Default');
+    if (bound.editViewmodel) { const hint = mk('div', box, 'The pistol and each hand can be moved, turned and curled on their own in the model editor: pick the pistol or a hand there and use the arrows or drag.', 'he-hint'); hint.style.cssText = 'color:#cdbf9a;font-size:12px;margin:8px 0'; btn(box, '✎ Edit in model editor', () => bound.editViewmodel(), '', 'Opens the model editor on the First person view (the gun and both hands as you see them)'); }
     btn(box, 'Reset the gun look', () => { const keep = { fx: e.fx, fy: e.fy, s: e.s, hide: e.hide }; layer().viewmodel = norm(keep); applyOne('viewmodel'); commit(); paintPop(); }, '', 'Rotation, depth, field of view, sway, recoil and hands back to normal; keeps the place and size');
   }
 

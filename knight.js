@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
-import { setFx, setGun, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
+import { setFx, setGun, setHands, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
@@ -123,6 +123,7 @@ export function applyKnightAnim(anim) {
   setFx(anim && anim.fx);
   knightCfgs = { urban: cleanRig(anim) };
   setGun(knightCfgs.urban.gun, knightCfgs.urban.gunReady);
+  setHands(knightCfgs.urban);
   for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
 }
 const RAD = Math.PI / 180;
@@ -193,6 +194,7 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   if (blend) { blend.idx = Object.fromEntries(blend.names.map((n) => [n, anim.bones.indexOf(bones[n])])); blend.last = -1; }
   pivot.rotation.y = Math.PI; // the file faces +Z, Aim faces -Z. Turned only now: the animator measures the bones in the file's own frame, so "forward" for its swings is the way the body faces
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
+  anim.grip = 0; // the pistol starts in the one-handed hold; the other hand comes up when a skill is ready
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look) dressRigged(group, look, teamColor, key);

@@ -34,6 +34,7 @@ const CSS = `
 #devp .mw2-bar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#241d36;cursor:move;user-select:none;flex:none;touch-action:none}
 #devp .mw2-bar b{color:#e2c7ff} #devp .mw2-bar .sp{flex:1}
 #devp .mw2-winbody{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:6px}
+#devp .mw2-winbody > *{flex:none}
 #devp .mw2-win .mw2-pane{height:clamp(220px,46vh,520px)}
 @media (max-width:900px){#devp .mw2-panes{grid-template-columns:1fr}}`;
 export function injectCss() { if (document.getElementById('mw2css')) return; const s = document.createElement('style'); s.id = 'mw2css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -44,7 +45,7 @@ export function makeWindow({ title = 'Model view', key = 'models', onClose = nul
   const root = el('div', 'mw2-win'), bar = el('div', 'mw2-bar'), close = el('button', 'dsmall', '✕'), body = el('div', 'mw2-winbody');
   close.title = 'Close the model view'; bar.append(el('b', '', title), el('small', 'dim', 'drag here to move · pull the corner to resize'), el('span', 'sp'), close); root.append(bar, body);
   const K = 'aim.mw2.' + key; let g = null; try { g = JSON.parse(localStorage.getItem(K) || 'null'); } catch { /* none */ }
-  const W = innerWidth, H = innerHeight; g = g && Number.isFinite(g.l) ? g : { l: Math.max(10, W - 940), t: 70, w: 900, h: Math.min(640, H - 100) };
+  const W = innerWidth, H = innerHeight; g = g && Number.isFinite(g.l) ? g : { l: Math.max(10, W - 940), t: 70, w: 900, h: Math.min(820, H - 90) };
   const place = () => { root.style.left = Math.min(Math.max(0, g.l), Math.max(0, innerWidth - 120)) + 'px'; root.style.top = Math.min(Math.max(0, g.t), Math.max(0, innerHeight - 60)) + 'px'; root.style.width = g.w + 'px'; root.style.height = g.h + 'px'; };
   place();
   const save = () => { try { localStorage.setItem(K, JSON.stringify(g)); } catch { /* private window */ } };
@@ -171,6 +172,7 @@ export function driveClip(kn, pv, flashMesh) {
   if (flashMesh) flashMesh.visible = flash;
   if (!pv.paused) { poseKnight(kn, t, o); kn.userData.settledFor = -1; return; }
   if (kn.userData.settledFor === pv.stamp) return;
+  kn.userData.anim.grip = o.ready ? 1 : 0; // the hold being looked at is settled at once, not blended from the other one
   const s = kn.userData.st, dt = 1 / 60, mult = o.crouch ? 1.15 : 1, since = o.recoilAt === undefined ? undefined : t - o.recoilAt;
   for (let i = 0; i < 28; i++) {
     const T = 1000 + i * dt;

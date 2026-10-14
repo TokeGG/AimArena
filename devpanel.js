@@ -232,7 +232,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         seen.add(id);
         const b = $el('button', 'dnavitem' + (id === selected ? ' on' : ''));
         const ic = $el('span', 'dnavic'); ic.appendChild(artNode(draft[id].icon || (ICON && ICON[id]), id));
-        b.append(ic, $el('span', 'dnavname', draft[id].name), $el('small', '', SPELLS[id].aim ? 'aimed' : 'instant')); b.title = resolveLive(id, draft[id].desc); { const dd = $el('div', 'dnavdesc', resolveLive(id, draft[id].desc)); dd.style.cssText = 'flex-basis:100%;font-size:11px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;margin-left:32px'; b.style.flexWrap = 'wrap'; b.appendChild(dd); }
+        b.append(ic, $el('span', 'dnavname', draft[id].name), $el('small', '', (SPELLS[id].aim || SPELLS[id].buff) ? 'aimed' : 'instant')); b.title = resolveLive(id, draft[id].desc); { const dd = $el('div', 'dnavdesc', resolveLive(id, draft[id].desc)); dd.style.cssText = 'flex-basis:100%;font-size:11px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;margin-left:32px'; b.style.flexWrap = 'wrap'; b.appendChild(dd); }
         if (['cd', 'cost', 'name', 'desc', 'icon'].some((k) => String(draft[id][k]) !== String(liveVals[id][k])) || numsDiff().some((f) => f.spell === id)) b.classList.add('chg');
         b.onclick = () => { selected = id; paint(); };
         imageDrop(b, (f) => { selected = id; setArt(id, f); }, say);
@@ -264,7 +264,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const rs = $el('button', 'dsmall', '↺ Reset this'); rs.onclick = () => { Object.assign(d, b); for (const f of fields) if (f.spell === id) draftN[id][f.key] = f.base; refreshCount(); paint(); };
     head.appendChild(rs); detail.appendChild(head);
     const chips = $el('div', 'dchips');
-    for (const t of [sp.aim ? 'Aimed: press, then shoot' : 'Instant', `${d.cd}s cooldown`, `Costs ${d.cost} point${d.cost > 1 ? 's' : ''}`, 'Max 5 points per loadout']) chips.appendChild($el('span', 'dchip', t));
+    for (const t of [(sp.aim || sp.buff) ? 'Aimed: press, then shoot' : 'Instant', `${d.cd}s cooldown`, `Costs ${d.cost} point${d.cost > 1 ? 's' : ''}`, 'Max 5 points per loadout']) chips.appendChild($el('span', 'dchip', t));
     detail.appendChild(chips);
     const artRow = $el('div', 'dartrow'); const artBig = $el('div', 'dartbig'); artBig.appendChild(artNode(d.icon || (ICON && ICON[id]), id, 72));
     const artBox = dropBox('Skill art', (f) => setArt(id, f, artBox), say); artRow.append(artBig, artBox); detail.appendChild(artRow);
