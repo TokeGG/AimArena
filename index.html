@@ -617,6 +617,8 @@
   .hdr-badge.hidden { display:none; }
   .pn.unseen h3::after { content:'NEW'; margin-left:8px; font:700 10px system-ui,sans-serif; letter-spacing:1px; color:#ffd24a; vertical-align:middle; }
   #mmtip { margin:10px auto 0; max-width:420px; text-align:center; font-size:12px; line-height:1.45; color:var(--dim); min-height:34px; }
+  #mmtip, #searchtip { }
+  #searchtip { text-align:center; font-size:12px; line-height:1.45; color:var(--dim); } #searchtip b { color:var(--gold); letter-spacing:.14em; font-size:10px; text-transform:uppercase; margin-right:6px; }
   #mmtip b { color:var(--gold); letter-spacing:.14em; font-size:10px; text-transform:uppercase; margin-right:6px; }
   .mm-link { background:none; border:0; padding:0; color:var(--dim); text-decoration:underline; cursor:pointer; font:inherit; font-size:12px; }
   .mm-link:hover { color:var(--marble); background:none; border:0; }
@@ -662,6 +664,14 @@
   @media (prefers-reduced-motion:reduce) { body:not(.rm-off) *, body:not(.rm-off) *::before, body:not(.rm-off) *::after { animation-duration:.001s !important; transition-duration:.001s !important; } }
   #optview h1.title, #lookview h1.title, #skillview h1.title { color:#e9c872; text-shadow:0 2px 6px #000, 0 0 18px rgba(233,200,114,.35); }
   #optview .row:has(#controlsbtn) { flex-wrap:wrap; } #optview .row:has(#controlsbtn) > button { flex:1 1 40%; }
+  #looktabs { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 2px; } .looktab { padding:6px 12px; border-radius:8px; font:700 12px Georgia,serif; letter-spacing:.8px; } .looktab.on { background:linear-gradient(#f0c260,#b0781c); border-color:#5c3d08; color:#2a1900; } .looktab.hit { border-color:var(--gold); }
+  #looklist [hidden] { display:none !important; }
+  .mm-patch { padding:14px 16px; margin-bottom:12px; border:1px solid #2b2830; border-radius:12px; background:#15141a; }
+  .mm-patch.latest { border-color:#c9a24a; background:linear-gradient(180deg,rgba(201,162,74,.12),rgba(201,162,74,.02)); }
+  .mm-patch h3 { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; margin:0 0 6px; font:700 14px Georgia,serif; color:#e9c872; letter-spacing:0; text-transform:none; }
+  .mm-patch .pt { color:#f1e6cc; } .mm-patch .pby { font:11px system-ui,sans-serif; color:#d6aa5c; } .mm-patch .pd { margin-left:auto; font:11px system-ui,sans-serif; color:#8b8372; }
+  .mm-patch .pnew { font:700 10px system-ui,sans-serif; letter-spacing:1px; text-transform:uppercase; color:#2a1900; background:#f0c260; border-radius:4px; padding:1px 6px; }
+  .mm-patch ul { margin:0; padding-left:20px; font-size:12.5px; line-height:1.5; color:#cfc6b2; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #ffd24a; outline-offset:2px; }
 </style>
 <script type="importmap">
@@ -800,6 +810,7 @@
     <div id="lookview" class="hidden">
       <h1 class="title" style="font-size:34px">CUSTOMIZE</h1>
       <p class="sub">Cosmetic only. Everyone has the same health and speed.</p>
+      <input id="looksearch" type="text" placeholder="Search looks (hat, pack, glow...)" autocomplete="off" style="margin-top:6px"><div id="looktabs"></div>
       <div id="looklist"></div>
       <div class="row" style="margin-top:14px"><button id="lookrandom">&#127922; Randomize</button><button id="lookreset">Reset</button></div>
       <button id="lookdone" class="playbtn" style="width:100%;margin-top:10px;font-size:16px">DONE</button>
@@ -939,6 +950,7 @@
     <div class="big" id="searchtime">0s</div>
     <div class="hint" id="searchinfo">Looking for players near your rating...</div>
     <div class="hint">If nobody is found in a few seconds, bots fill the empty slots.</div>
+    <div id="searchtip" class="mmtipbox" style="margin-top:12px"></div>
     <button id="searchcancel" style="margin-top:14px;width:100%">Cancel</button>
   </div>
 </div>

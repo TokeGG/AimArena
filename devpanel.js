@@ -394,7 +394,20 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 #devp .dview3{margin:10px 0;width:100%} #devp .dview3hint{align-self:center;font-size:12px}
 #devp .dprob{cursor:pointer} #devp .dprob:hover{text-decoration:underline} #devp .dwarn{color:#9fb7ff;font-size:12px;cursor:pointer}
 #devp .dsw{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #0006;vertical-align:middle;margin-right:3px}
-#devp .dmapbar select{max-width:190px}`;
+#devp .dmapbar select{max-width:190px}
+/* the look of MMO Arena's map editor: dark slate stage, violet bars, 340 px form column, compact controls */
+#devp .dmapbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;margin:8px 0;background:#14111d;border:1px solid #2c2638;border-radius:8px}
+#devp .dmapbar button,#devp .dmapside button{padding:6px 10px;font-size:12px;border-radius:6px;background:#1d1b20;color:#e9dcc0;border:1px solid var(--gold-d)}
+#devp .dmapbar button:hover,#devp .dmapside button:hover{border-color:var(--gold)} #devp .dmapbar button.on{background:#3a2a66;color:#fff;border-color:#7a4bb0}
+#devp .dmapbar select,#devp .dmapside select,#devp .dmapside input[type=number]{background:#10131a;color:#e6e9ef;border:1px solid #333b4d;border-radius:6px;padding:5px 6px;font-size:13px}
+#devp .dmapbar .dchk{font-size:13px;color:#cfc5e6} #devp .dmapbar .dim{color:#a99cc4;font-size:12px}
+#devp .dmapwrap{display:grid;grid-template-columns:minmax(0,auto) minmax(260px,340px);gap:10px;align-items:start}
+#devp .dmapcv{background:#10131a;border:1px solid #2c2638;border-radius:8px}
+#devp .dmapside{background:#14111d;border:1px solid #2c2638;border-radius:8px;padding:10px;gap:8px;min-width:0}
+#devp .dmapside .dsec{margin:6px 0 2px;font:700 12px system-ui;letter-spacing:1px;text-transform:uppercase;color:#e2c7ff}
+#devp .dmapside .dsideRow{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:8px}
+#devp .dmapside .dsidebtns{display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:1100px){#devp .dmapwrap{grid-template-columns:1fr}}`;
   const flipDir = (d) => ({ px: 'nx', nx: 'px', pz: 'nz', nz: 'pz' }[d]);
   const mirrorRow = (r) => ({ ...r, cx: -r.cx, cz: -r.cz, ...(r.ramp ? { ramp: flipDir(r.ramp) } : {}) });
   const css = (n) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : n);
@@ -526,7 +539,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const insertRows = (list, ox, oz, why) => { // put copies of `list` (rows) down shifted by (ox, oz); the mirror twin goes with them
       const keep = [];
       for (const r0 of list) {
-        const r = { ...r0, cx: +(r0.cx + sn(ox)).toFixed(2), cz: +(r0.cz + sn(oz)).toFixed(2) }; clampR(r); // the group moves as a whole, so ramps stay flush with their deck rows.push(r); keep.push(rows.length - 1);
+        const r = { ...r0, cx: +(r0.cx + sn(ox)).toFixed(2), cz: +(r0.cz + sn(oz)).toFixed(2) }; clampR(r); rows.push(r); keep.push(rows.length - 1); // the group moves as a whole (offset snapped, not each piece) so ramps stay flush with their deck
         if (mirror) { const t = mirrorRow(r); if (!(close(t.cx, r.cx) && close(t.cz, r.cz))) rows.push(t); }
       }
       S = new Set(keep); mode = 'pieces'; modeSel.value = 'pieces'; commit(why);
@@ -935,7 +948,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const r = await api('/api/admin/tuning', { tune: {}, nums: {} });
     if (!r.ok) return say(r.error || 'Could not reset.');
     numsBack(); liveN = JSON.parse(JSON.stringify(draftN));
-    if (optState.cur && canLive) { const rr = await api('/api/admin/rules', { rules: {} }); if (rr.ok) { applyRules({}); optState.cur = { ...optState.base }; optState.live = { ...optState.base }; } }
+    if (canLive) { const rr = await api('/api/admin/rules', { rules: {} }); if (rr.ok) { applyRules({}); if (optState.base) { optState.cur = { ...optState.base }; optState.live = { ...optState.base }; } } }
     const ra = await api('/api/admin/assets/active', { active: { body: null, gun: null, sounds: {} }, anim: {} });
     if (ra.ok) { saved.active = clone(ra.active); saved.anim = clone(ra.anim); draftA.active = clone(ra.active); draftA.anim = clone(ra.anim); await loadAssets(); }
     for (const id of Object.keys(draft)) { const b = baseOf(id); Object.assign(draft[id], b); SPELLS[id].cd = b.cd; SPELLS[id].cost = b.cost; SPELLS[id].name = b.name; SPELLS[id].desc = b.desc; if (ICON && baseIcons) ICON[id] = baseIcons[id]; liveVals[id] = { ...draft[id] }; }

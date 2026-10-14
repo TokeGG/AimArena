@@ -231,7 +231,7 @@ function editorView(detail, ctx, slot, look) {
     try { const kn = buildKnight(BODY_COLOR, shipped ? { shipped: true } : undefined, look); if (!kn) return null; givePistol(kn); return { kn, shipped }; } finally { if (shipped) setGun(keep); }
   };
   const mv = new ModelView({ build, pv, tags: ['Edit', 'In the game'], shippedLabel: 'shipped', onPv: () => boxes && boxes.refresh() });
-  ctx.stages.push(mv); ctx.mv = mv; window.__mv = mv;
+  ctx.stages.push(mv); ctx.mv = mv; window.__mv = mv; window.__draft = draft;
   const rebuild = () => { applyKnightAnim(draft.anim); if (!knightReady(look)) { loadKnight(look).then((ok) => { if (ok && mv.root.isConnected) rebuild(); }); mv.leftPane.querySelector('.mw2-tag').textContent = 'Loading the model…'; return; } mv.refresh(); };
 
   // ---- tool rows
@@ -489,7 +489,7 @@ export function soundsPage({ nav, detail, ctx }) {
   const onCb = el('label', 'dchk'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !(s && s.off); cb.onchange = () => { if (cb.checked) { if (sounds[ev]) delete sounds[ev].off; prune(); } else ensure().off = true; refreshCount(); paint(); };
   onCb.title = 'Off: the game plays nothing for this event'; onCb.append(cb, ' Sound on');
   top.append(play, onCb); detail.appendChild(top);
-  const wave = el('canvas'); wave.width = 560; wave.height = 90; wave.style.cssText = 'width:100%;max-width:560px;border:1px solid #3d3352;border-radius:8px;display:block'; detail.appendChild(wave);
+  const wave = el('canvas', 'dmapcv'); wave.width = 560; wave.height = 90; wave.style.cssText = 'cursor:default;height:90px;width:100%;max-width:560px;border:1px solid #3d3352;border-radius:8px;display:block'; detail.appendChild(wave);
   const meter = el('div', 'dim'); meter.style.margin = '4px 0 8px'; detail.appendChild(meter);
   const redraw = async () => {
     if (!wave.isConnected) return; const r = await renderSound(ev, sounds[ev], items()); if (!wave.isConnected) return;

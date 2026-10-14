@@ -644,7 +644,25 @@ function seg(label, items, cur, onPick, req) {
   g.appendChild(row);
   return g;
 }
+let lookTab = store.get('lookTab', 'body'), lookQ = '';
+const LOOK_TABS = [['body', 'Body', 'model soldier enforcer attacker raider shadow tactical urban side'], ['head', 'Headgear', 'helm hat mask goggles beret cap'], ['shoulders', 'Shoulders', 'shoulder plates radio'], ['back', 'Back', 'pack bag back piece'], ['finish', 'Finish', 'material uniform camo'], ['pistol', 'Pistol finish', 'gun glock skin'], ['effect', 'Kill effect', 'fx kill particles'], ['colours', 'Colours', 'colour color primary secondary glow']];
 function renderLookView() {
+  renderLookBody();
+  const box = $('looklist'), n = Object.keys(SIDES).length + 1;
+  const kids = [...box.children];
+  const secOf = (i) => (i < n ? 'body' : i < n + LOOK_GROUPS.length ? ['head', 'shoulders', 'back', 'finish', 'pistol', 'effect'][i - n] : 'colours');
+  const q = lookQ.trim().toLowerCase();
+  const hits = new Set(q ? LOOK_TABS.filter(([, l, w]) => (l + ' ' + w).toLowerCase().includes(q)).map((t) => t[0]) : [lookTab]);
+  kids.forEach((k, i) => { k.hidden = !hits.has(secOf(i)); });
+  const tabs = $('looktabs'); tabs.innerHTML = '';
+  for (const [id, label] of LOOK_TABS) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = 'looktab' + (!q && id === lookTab ? ' on' : '') + (q && hits.has(id) ? ' hit' : '');
+    b.onclick = () => { lookTab = id; lookQ = ''; $('looksearch').value = ''; store.set('lookTab', id); renderLookView(); };
+    tabs.appendChild(b);
+  }
+  if (q && !hits.size) { const e = document.createElement('div'); e.className = 'dim'; e.textContent = 'Nothing matches that. Try a slot name like "hat", "pack" or "glow".'; box.appendChild(e); }
+}
+function renderLookBody() {
   const box = $('looklist');
   box.innerHTML = '';
   for (const [sid, side] of Object.entries(SIDES)) {
@@ -685,7 +703,7 @@ function openSub(id) {
   $('side').classList.add('looking');
   for (const v of SUBS) $(v).classList.toggle('hidden', v !== id);
   $('side').scrollTop = 0;
-  if (id === 'lookview') renderLookView();
+  if (id === 'lookview') { lookQ = ''; if ($('looksearch')) $('looksearch').value = ''; renderLookView(); }
 }
 function closeSub() {
   $('side').classList.remove('looking');
@@ -698,6 +716,7 @@ $('skillbtn').onclick = () => openSub('skillview');
 $('optbtn').onclick = () => openSub('optview');
 $('lookdone').onclick = closeSub;
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = closeSub;
+if ($('looksearch')) $('looksearch').oninput = (e) => { lookQ = e.target.value; renderLookView(); };
 $('lookrandom').onclick = () => { cfg.look = clampLook(randomLook(), myLevel()); lookChanged(); };
 $('lookreset').onclick = () => { cfg.look = sanitizeLook(DEFAULT_LOOK); lookChanged(); };
 
@@ -1509,7 +1528,8 @@ async function showPatches() {
       pnCache[pnWhich] = (await (await fetch(url, { cache: 'no-store' })).json()).patches || [];
     }
     const j = { patches: pnCache[pnWhich] };
-    box.insertAdjacentHTML('beforeend', (j.patches || []).map((p) => `<div class="pn"><h3>v${esc(p.version)} &middot; ${esc(p.title)}<small>${esc(p.date)}</small></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join(''));
+    { const seenV = store.get('patchSeen', ''); const cv = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let k = 0; k < 3; k++) { const d = (x[k] || 0) - (y[k] || 0); if (d) return d; } return 0; };
+      box.insertAdjacentHTML('beforeend', (j.patches || []).map((p, i) => { const fresh = pnWhich === 'aim' && !!seenV && cv(p.version, seenV) > 0; return `<section class="mm-patch${i === 0 ? ' latest' : ''}${fresh ? ' fresh' : ''}"><h3><span class="pv">v${esc(p.version)}</span><span class="pt">${esc(p.title)}</span>${p.by ? `<span class="pby">by ${esc(p.by)}</span>` : ''}${fresh ? '<span class="pnew">NEW</span>' : i === 0 ? '<span class="pnew">Latest</span>' : ''}<span class="pd">${esc(p.date)}</span></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></section>`; }).join('')); }
     box.querySelector('.empty')?.remove();
   } catch { const e = box.querySelector('.empty'); if (e) e.textContent = pnWhich === 'aim' ? 'Could not load the patch notes.' : 'MMO Arena did not answer. It may be asleep; try again in a minute.'; }
 }
@@ -2820,9 +2840,9 @@ setInterval(syncHeader, 500);
     'Reduced motion, a larger UI and colour-blind modes are in Options, Accessibility.',
   ];
   let tipI = Math.floor(Math.random() * TIPS.length);
-  const showTip = () => { const t = $('mmtip'); if (t) t.innerHTML = `<b>Tip</b>${esc(TIPS[tipI])}`; };
+  const showTip = () => { const t = $('mmtip'); if (t) t.innerHTML = `<b>Tip</b>${esc(TIPS[tipI])}`; const q = $('searchtip'); if (q) q.innerHTML = `<b>Tip</b>${esc(TIPS[(tipI + 3) % TIPS.length])}`; };
   showTip();
-  setInterval(() => { if (!playing && !document.hidden) { tipI = (tipI + 1) % TIPS.length; showTip(); } }, 14000);
+  setInterval(() => { if (!document.hidden) { tipI = (tipI + 1) % TIPS.length; showTip(); } }, 14000);
 
   // tours and the Help window live in /ui-tours.js; they reach the menu through these hooks
   window.AimUI = { store, esc, openSub, closeSub, isPlaying: () => playing };
@@ -2845,5 +2865,5 @@ setInterval(syncHeader, 500);
     const first = pnCache.aim && pnCache.aim[0];
     if (first) { store.set('patchSeen', first.version); badge.classList.add('hidden'); }
     for (const h of document.querySelectorAll('#pnlist .pn')) { const v = (h.querySelector('h3')?.textContent.match(/^v([\d.]+)/) || [])[1]; if (v && seen && cmpV(v, seen) > 0) h.classList.add('unseen'); }
-  }, 900));
+  }, 4000));
 }
