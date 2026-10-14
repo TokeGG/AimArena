@@ -107,9 +107,9 @@ export const HOLD_FIELDS = {
 /** The pistol itself, in the hand (the same for every body): size (1 = as built), nudges in metres, turns in degrees, and where the muzzle flash appears. */
 export const GUN_FIELDS = {
   size: ['Pistol size', 0.4, 2.5, 0.01, 1, 'Scales the pistol in the hand.'],
-  px: ['Pistol sideways (m)', -0.2, 0.2, 0.002, 0, 'Moves the pistol to the left or right of the palm.'],
-  py: ['Pistol up / down (m)', -0.2, 0.2, 0.002, 0, 'Moves the pistol up or down in the palm.'],
-  pz: ['Pistol forward / back (m)', -0.2, 0.2, 0.002, 0, 'Moves the pistol along the arm.'],
+  px: ['Pistol sideways (m)', -0.6, 0.6, 0.002, 0, 'Moves the pistol to the left or right of the palm.'],
+  py: ['Pistol up / down (m)', -0.6, 0.6, 0.002, 0, 'Moves the pistol up or down in the palm.'],
+  pz: ['Pistol forward / back (m)', -0.6, 0.6, 0.002, 0, 'Moves the pistol along the arm.'],
   rx: ['Pistol tilt up / down (°)', -90, 90, 1, 0, 'Points the muzzle up or down.'],
   ry: ['Pistol turn (°)', -90, 90, 1, 0, 'Turns the muzzle left or right.'],
   rz: ['Pistol roll (°)', -90, 90, 1, 0, 'Rolls the pistol about the barrel.'],
