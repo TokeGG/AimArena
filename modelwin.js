@@ -30,8 +30,35 @@ const CSS = `
 #devp .mw2-view{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 8px;border-top:1px solid #2c2638;background:#181424}
 #devp .mw2-note{padding:4px 10px;color:#a99cc4;font-size:12px;border-top:1px solid #2c2638}
 #devp .mw2-frame{width:150px}
+#devp .mw2-win{position:fixed;z-index:9500;width:900px;height:640px;min-width:320px;min-height:280px;max-width:96vw;max-height:94vh;display:flex;flex-direction:column;background:#14111d;border:1px solid #5a4a8a;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.6);resize:both;overflow:hidden;color:#e6e9ef}
+#devp .mw2-bar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#241d36;cursor:move;user-select:none;flex:none;touch-action:none}
+#devp .mw2-bar b{color:#e2c7ff} #devp .mw2-bar .sp{flex:1}
+#devp .mw2-winbody{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:6px}
+#devp .mw2-win .mw2-pane{height:clamp(220px,46vh,520px)}
 @media (max-width:900px){#devp .mw2-panes{grid-template-columns:1fr}}`;
 export function injectCss() { if (document.getElementById('mw2css')) return; const s = document.createElement('style'); s.id = 'mw2css'; s.textContent = CSS; document.head.appendChild(s); }
+
+/** A floating window like MMO's model window: drag the bar to move it, pull the corner to resize, ✕ closes it. Its place and size are remembered. `onClose` runs when it is closed. */
+export function makeWindow({ title = 'Model view', key = 'models', onClose = null } = {}) {
+  injectCss();
+  const root = el('div', 'mw2-win'), bar = el('div', 'mw2-bar'), close = el('button', 'dsmall', '✕'), body = el('div', 'mw2-winbody');
+  close.title = 'Close the model view'; bar.append(el('b', '', title), el('small', 'dim', 'drag here to move · pull the corner to resize'), el('span', 'sp'), close); root.append(bar, body);
+  const K = 'aim.mw2.' + key; let g = null; try { g = JSON.parse(localStorage.getItem(K) || 'null'); } catch { /* none */ }
+  const W = innerWidth, H = innerHeight; g = g && Number.isFinite(g.l) ? g : { l: Math.max(10, W - 940), t: 70, w: 900, h: Math.min(640, H - 100) };
+  const place = () => { root.style.left = Math.min(Math.max(0, g.l), Math.max(0, innerWidth - 120)) + 'px'; root.style.top = Math.min(Math.max(0, g.t), Math.max(0, innerHeight - 60)) + 'px'; root.style.width = g.w + 'px'; root.style.height = g.h + 'px'; };
+  place();
+  const save = () => { try { localStorage.setItem(K, JSON.stringify(g)); } catch { /* private window */ } };
+  let drag = null;
+  bar.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; drag = { x: e.clientX - g.l, y: e.clientY - g.t }; bar.setPointerCapture(e.pointerId); });
+  bar.addEventListener('pointermove', (e) => { if (!drag) return; g.l = e.clientX - drag.x; g.t = Math.max(0, e.clientY - drag.y); place(); });
+  const end = () => { if (drag) { drag = null; save(); } }; bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  root.addEventListener('pointerdown', () => { root.style.zIndex = String(9500 + (++makeWindow.z || (makeWindow.z = 1))); }, true);
+  const ro = new ResizeObserver(() => { const r = root.getBoundingClientRect(); if (r.width > 100 && (Math.abs(r.width - g.w) > 1 || Math.abs(r.height - g.h) > 1)) { g.w = Math.round(r.width); g.h = Math.round(r.height); save(); } }); ro.observe(root);
+  const win = { root, body, open: true, close() { if (!win.open) return; win.open = false; ro.disconnect(); root.remove(); onClose && onClose(); }, front() { root.style.zIndex = String(9500 + (++makeWindow.z || (makeWindow.z = 1))); } };
+  close.onclick = () => win.close();
+  (document.getElementById('devp') || document.body).appendChild(root);
+  return win;
+}
 
 /** Hold-to-repeat button: `step(k)` runs every 40 ms while the pointer is down (k grows the longer it is held), `done` runs when it is let go. */
 export function holdButton(label, tip, step, done) {
@@ -267,5 +294,5 @@ export class ModelView {
     const a = this.left, b = this.right;
     b.camera.position.copy(a.camera.position); b.controls.target.copy(a.controls.target); b.camera.quaternion.copy(a.camera.quaternion);
   }
-  dispose() { this.left.dispose(); this.right.dispose(); }
+  dispose() { this.left.dispose(); this.right.dispose(); if (this.extraDispose) this.extraDispose(); }
 }

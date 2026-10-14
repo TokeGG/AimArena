@@ -11,7 +11,7 @@ import { makeBoxEditor } from '/boxeditor.js';
 import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, FX_INFO, getGun, getGunReady, setGun, migrateAnim } from '/rigfx.js';
 import { buildKnight, loadKnight, poseKnight, applyKnightAnim, knightReady, loadCustomRig } from '/knight.js';
 import { previewModel, preloadModel, previewSound, soundSamples, bumpAssetVer, state as live } from '/assets.js';
-import { Stage, ModelView, CLIPS, newPv, givePistol, el } from '/modelwin.js';
+import { Stage, ModelView, CLIPS, newPv, givePistol, el, makeWindow } from '/modelwin.js';
 import { BODY_IDS, BODY_NAMES, SECTIONS, SECTION_NAMES, bodyStore, makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, resetAll, resetPistol, bodyEdited, inspectModel, clone, pruneEmpty, liveStore, copyState, STATES, replaceIn } from '/modeledit.js';
 import { SOUND_CATALOG, SOUND_GROUPS, playSteps, stepsLength } from '/soundcat.js';
 
@@ -242,7 +242,14 @@ function editorView(detail, ctx, slot, look) {
   if (draft.active.gun) preloadModel(draft.active.gun.id).then(() => { if (ctx.mv && ctx.mv.root.isConnected) ctx.mv.refresh(); });
   const mv = new ModelView({ build, pv, tags: ['Edit', 'In the game'], shippedLabel: 'shipped', onPv: () => { ctx.editState = pv.ready ? 'ready' : 'rest'; paintState(); boxes && boxes.refresh(); sliders && sliders(); } });
   ctx.stages.push(mv); ctx.mv = mv; window.__mv = mv; window.__draft = draft;
-  const rebuild = () => { applyKnightAnim(draft.anim); if (!knightReady(look)) { loadKnight(look).then((ok) => { if (ok && mv.root.isConnected) rebuild(); }); mv.leftPane.querySelector('.mw2-tag').textContent = 'Loading the model…'; return; } mv.refresh(); };
+  // the model view is its own window (move it, resize it, close it), like MMO's; the numbers, changes and the rest stay on the page
+  const note = el('div', 'dsummary'); note.style.cssText = 'border:1px solid #5a4a8a;border-radius:8px;padding:8px 10px;margin:8px 0';
+  const reopen = el('button', 'dgold', 'Show the model view'); reopen.onclick = () => { ctx.winClosed = false; ctx.paint(); };
+  const closedNote = () => { note.textContent = 'The model view is closed. '; note.appendChild(reopen); };
+  const win = ctx.winClosed ? makeWindow({ title: 'Model view', key: 'models' }) : makeWindow({ title: 'Model view', key: 'models', onClose: () => { ctx.winClosed = true; mv.dispose(); closedNote(); } });
+  if (ctx.winClosed) { win.root.remove(); win.open = false; mv.dispose(); closedNote(); } else note.textContent = 'The model view is open in its own window: drag its bar to move it, pull its corner to resize it, ✕ closes it.';
+  ctx.stages.push({ dispose() { win.open = false; win.root.remove(); } }); window.__win = win; detail.appendChild(note);
+  const rebuild = () => { if (!mv.root.isConnected) return; applyKnightAnim(draft.anim); if (!knightReady(look)) { loadKnight(look).then((ok) => { if (ok && mv.root.isConnected) rebuild(); }); mv.leftPane.querySelector('.mw2-tag').textContent = 'Loading the model…'; return; } mv.refresh(); };
 
   // ---- which state is being edited: one-handed hold or skill-ready two-handed hold, each with its own numbers
   const stateBar = el('div', 'mw2'); stateBar.style.marginBottom = '0'; const sb = el('div', 'mw2-tools'); stateBar.appendChild(sb);
@@ -256,7 +263,7 @@ function editorView(detail, ctx, slot, look) {
   }
   function setState(id) { ctx.editState = id; pv.ready = id === 'ready'; mv.readyBox.checked = pv.ready; pv.stamp = (pv.stamp || 0) + 1; paintState(); boxes && boxes.refresh(); sliders && sliders(); rebuild(); }
   paintState();
-  detail.appendChild(stateBar);
+  win.body.appendChild(stateBar);
   // ---- tool rows
   const rows = el('div', 'mw2'); rows.style.marginBottom = '0'; const bar1 = el('div', 'mw2-tools'), bar2 = el('div', 'mw2-tools'); rows.append(bar1, bar2);
   const undo = el('button', 'dsmall', '↶ Undo'), redo = el('button', 'dsmall', '↷ Redo');
@@ -281,8 +288,8 @@ function editorView(detail, ctx, slot, look) {
   const session = el('button', 'dsmall', '▶ Use in this session'); session.title = 'Try these numbers in the game on this computer without saving them for everyone. They go back when the page is reloaded.';
   session.onclick = () => { applyKnightAnim(draft.anim); bumpAssetVer(); say('These numbers are used in this browser until you reload. Press “Keep for everyone” to save them for all players.'); };
   bar1.append(undo, redo, el('span', 'dim', '|'), scope, copy, paste, all); bar2.append(rsGun, mirL, mirR, mirOne, el('span', 'dim', '|'), rsBody, rsAll, el('span', 'dim', '|'), session);
-  detail.appendChild(rows);
-  detail.appendChild(mv.root);
+  win.body.append(rows, mv.root);
+  mv.extraDispose = () => { boxes && boxes.dispose(); };
 
   // ---- the box editor, on the left pane
   boxes = makeBoxEditor({ stage: mv.left, anim: rigAnim, root: draft.anim, el, key: look, ready: () => stateNow() === 'ready', state: stateNow, onEdit: (final) => { refreshCount(); clearTimeout(timer); timer = setTimeout(() => { rebuild(); if (final) { hist.commit('Edit ' + (boxes.selected() || 'a part')); paintChanges(); syncUndo(); sliders && sliders(); } }, final ? 0 : 50); } });
