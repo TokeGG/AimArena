@@ -28,7 +28,9 @@ assert.deepEqual(cleanAnim({ stride: 5, nope: 1, speed: 'a' }), { stride: 1.4 })
 
 // body parts: unknown bones/fields dropped, numbers clamped, defaults omitted
 const rig = cleanAnim({ bones: { head: { rx: 500, ry: 0, bogus: 1 }, nobone: { rx: 5 } }, pose: { stride: 9, elbow: 6.9 }, style: { float: 0.5 } });
-assert.deepEqual(rig, { bones: { head: { rx: 90 } }, pose: { stride: 1.2 }, style: { float: 0.5 } });
+// (an older save with one set of body-part numbers gives the skill-ready state its own copy once: v2)
+assert.deepEqual(rig, { bones: { head: { rx: 90 } }, ready: { bones: { head: { rx: 90 } } }, pose: { stride: 1.2 }, style: { float: 0.5 }, v2: 1 });
+assert.deepEqual(cleanAnim({ v2: 1, bones: { head: { rx: 5 } } }), { bones: { head: { rx: 5 } }, v2: 1 }); // after that, the states stay apart
 
 assert.deepEqual(cleanAnim({ hold: { rx: -9, re: -0.15, bogus: 2 } }), { hold: { rx: -2.2 } });
 // custom maps: validated against the template, registered into the pick lists, hidden when deleted

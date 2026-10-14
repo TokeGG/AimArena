@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
-import { setFx, setGun, fxNum, cleanRig, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
+import { setFx, setGun, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
@@ -119,9 +119,10 @@ export function customRigBody(color) {
 let knightCfgs = {}; // the dev's body-part edits per look ({ warrior: { bones, pose, style, hold }, phantom: … }, see rigfx.js cleanRig)
 /** The dev's animation numbers ({ fx: { running: { lean: 1.2 } }, bones, pose, style }) reach the animator through rigfx and buildKnight. */
 export function applyKnightAnim(anim) {
+  anim = migrateAnim(anim);
   setFx(anim && anim.fx);
   knightCfgs = { urban: cleanRig(anim) };
-  setGun(knightCfgs.urban.gun);
+  setGun(knightCfgs.urban.gun, knightCfgs.urban.gunReady);
   for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
 }
 const RAD = Math.PI / 180;
@@ -130,8 +131,8 @@ export function rigOptions(cfg = {}, key = 'urban') {
   const pose = { ...(BODIES[key]?.pose || KNIGHT_POSE) }; const radian = ['armRest', 'elbow', 'armIn', 'legIn'];
   for (const [k, v] of Object.entries(cfg.pose || {})) pose[k] = radian.includes(k) ? v * RAD : v;
   pose.style = { ...(pose.style || KNIGHT_STYLE), ...(cfg.style || {}) };
-  const adjust = cfg.bones && Object.keys(cfg.bones).length ? Object.fromEntries(Object.entries(cfg.bones).map(([b, o]) => [b, { rx: (o.rx || 0) * RAD, ry: (o.ry || 0) * RAD, rz: (o.rz || 0) * RAD, size: o.size ?? 1, px: o.px || 0, py: o.py || 0, pz: o.pz || 0, tw: (o.tw || 0) * RAD }])) : null;
-  return { pose, adjust };
+  const conv = (bones) => (bones && Object.keys(bones).length ? Object.fromEntries(Object.entries(bones).map(([b, o]) => [b, { rx: (o.rx || 0) * RAD, ry: (o.ry || 0) * RAD, rz: (o.rz || 0) * RAD, size: o.size ?? 1, px: o.px || 0, py: o.py || 0, pz: o.pz || 0, tw: (o.tw || 0) * RAD }])) : null);
+  return { pose, adjust: conv(cfg.bones), adjustReady: conv(cfg.ready && cfg.ready.bones) };
 }
 
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
@@ -161,9 +162,12 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   // the pistol's placement in the palm: the dev's global numbers plus this body's own grip offset, on a group inside the hand group (the gun is added to it)
   const gv = (k) => (cfg.gun && cfg.gun[k] !== undefined ? cfg.gun[k] : !cfg.shipped && knightCfgs.urban?.gun?.[k] !== undefined ? knightCfgs.urban.gun[k] : GUN_FIELDS[k][4]), pv = (k) => (cfg.grip && cfg.grip[k] !== undefined ? cfg.grip[k] : GRIP_FIELDS[k][4]);
   const palm = new THREE.Group(); hand.add(palm);
-  palm.position.set(gv('px') + pv('px'), gv('py') + pv('py'), gv('pz') + pv('pz'));
-  palm.rotation.set((gv('rx') + pv('rx')) * (Math.PI / 180), (gv('ry') + pv('ry')) * (Math.PI / 180), (gv('rz') + pv('rz')) * (Math.PI / 180));
-  palm.scale.setScalar(gv('size') * pv('size'));
+  // the pistol's place in the palm for the one-handed hold and for the two-handed (skill ready) hold, each its own numbers; poseKnight blends them by how far the other hand is on the grip
+  const gvR = (k) => (cfg.gunReady && cfg.gunReady[k] !== undefined ? cfg.gunReady[k] : !cfg.shipped && knightCfgs.urban?.gunReady?.[k] !== undefined ? knightCfgs.urban.gunReady[k] : GUN_FIELDS[k][4]), pvR = (k) => (cfg.ready && cfg.ready.grip && cfg.ready.grip[k] !== undefined ? cfg.ready.grip[k] : GRIP_FIELDS[k][4]);
+  const palmNums = (g, p) => [g('px') + p('px'), g('py') + p('py'), g('pz') + p('pz'), g('rx') + p('rx'), g('ry') + p('ry'), g('rz') + p('rz'), g('size') * p('size')];
+  const palmRest = palmNums(gv, pv), palmReady = palmNums(gvR, pvR);
+  const setPalm = (n) => { palm.position.set(n[0], n[1], n[2]); palm.rotation.set(n[3] * (Math.PI / 180), n[4] * (Math.PI / 180), n[5] * (Math.PI / 180)); palm.scale.setScalar(n[6]); };
+  setPalm(palmRest);
   const tint = new THREE.Color(teamColor);
   for (const m of meshes) {
     root.add(m);
@@ -177,11 +181,20 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   const group = new THREE.Group();
   group.add(pivot);
   const ro = rigOptions(cfg, key);
-  const anim = new RigAnimator(bones, ro.pose, ro.adjust);
+  // body-part numbers per state: the animator gets the union (sizes left to us), poseKnight blends the two states by the grip amount
+  let adjAll = null, blend = null;
+  if (ro.adjust || ro.adjustReady) {
+    const names = [...new Set([...Object.keys(ro.adjust || {}), ...Object.keys(ro.adjustReady || {})])].filter((n) => bones[n]);
+    adjAll = Object.fromEntries(names.map((n) => [n, { rx: 0, ry: 0, rz: 0, size: 1, px: 0, py: 0, pz: 0, tw: 0 }]));
+    const ident = { rx: 0, ry: 0, rz: 0, size: 1, px: 0, py: 0, pz: 0, tw: 0 };
+    blend = { names, rest: Object.fromEntries(names.map((n) => [n, (ro.adjust || {})[n] || ident])), ready: Object.fromEntries(names.map((n) => [n, (ro.adjustReady || {})[n] || ident])), base: Object.fromEntries(names.map((n) => [n, bones[n].scale.clone()])) };
+  }
+  const anim = new RigAnimator(bones, ro.pose, adjAll);
+  if (blend) { blend.idx = Object.fromEntries(blend.names.map((n) => [n, anim.bones.indexOf(bones[n])])); blend.last = -1; }
   pivot.rotation.y = Math.PI; // the file faces +Z, Aim faces -Z. Turned only now: the animator measures the bones in the file's own frame, so "forward" for its swings is the way the body faces
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
-  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look) dressRigged(group, look, teamColor, key);
   return group;
 }
@@ -217,6 +230,7 @@ export function poseKnight(model, time, o = {}) {
   s.cr = damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt);
   u.anim.crK = s.cr;
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
+  applyState(u, u.anim.grip || 0);
   u.anim.gripForce = o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol
   const recoil = o.recoilAt !== undefined && o.recoilAt > -1e8 ? Math.exp(-Math.max(0, time - o.recoilAt) * 14 * fxNum('shoot', 'settle')) * (time >= o.recoilAt ? 1 : 0) : 0; // 1 at the shot, then settles
   u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead, recoil });
@@ -224,6 +238,20 @@ export function poseKnight(model, time, o = {}) {
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
   if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 
   if (pit) tilt(u.anim, u.bones, 'head', -pit * 0.25);
+}
+/** Blend the one-handed and the two-handed numbers (body parts and pistol place) by how far the other hand is on the grip. */
+function applyState(u, g) {
+  const k = Math.round(Math.max(0, Math.min(1, g)) * 200) / 200;
+  const pl = u.palm;
+  if (pl && pl.last !== k) { pl.last = k; pl.set(pl.rest.map((v, i) => v + (pl.ready[i] - v) * k)); }
+  const bl = u.blend; if (!bl || bl.last === k) return; bl.last = k;
+  const an = u.anim, L = (a, b) => a + (b - a) * k;
+  for (const n of bl.names) {
+    const i = bl.idx[n], a = bl.rest[n], b = bl.ready[n];
+    an.adj[i * 3] = L(a.rx, b.rx); an.adj[i * 3 + 1] = L(a.ry, b.ry); an.adj[i * 3 + 2] = L(a.rz, b.rz);
+    an.off[i * 3] = L(a.px, b.px); an.off[i * 3 + 1] = L(a.py, b.py); an.off[i * 3 + 2] = L(a.pz, b.pz); an.twist[i] = L(a.tw, b.tw);
+    u.bones[n].scale.copy(bl.base[n]).multiplyScalar(L(a.size, b.size));
+  }
 }
 const _r = new THREE.Quaternion(), _l = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0);
 const BONE_INDEX = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4 };

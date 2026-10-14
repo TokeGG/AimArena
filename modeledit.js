@@ -6,7 +6,8 @@ import { unpackModel } from './modelpack.js';
 export const BODY_IDS = ['urban', 'tactical', 'raider', 'shadow'];
 export const BODY_NAMES = { urban: 'Urban Enforcer', tactical: 'Tactical Enforcer', raider: 'Raider', shadow: 'Shadow Attacker' };
 /** What each section of a body's numbers is called (the pistol and animation numbers are shared by all bodies). */
-export const SECTION_NAMES = { bones: 'Body parts', pose: 'Pose', style: 'Style', hold: 'Gun hold', grip: 'Grip offset' };
+export const SECTION_NAMES = { bones: 'Body parts', pose: 'Pose', style: 'Style', hold: 'Gun hold', grip: 'Grip offset', ready: 'Skill-ready body parts and grip' };
+export const STATES = [['rest', 'One-handed hold'], ['ready', 'Skill ready (two hands)']];
 export const SECTIONS = Object.keys(SECTION_NAMES);
 const BONES = BONE_GROUPS.flatMap(([, l]) => l);
 
@@ -15,6 +16,8 @@ export function pruneEmpty(o) { if (!o || typeof o !== 'object') return; for (co
 export const clone = (o) => JSON.parse(JSON.stringify(o ?? {}));
 /** This body's own numbers inside the draft: the first body is the draft itself, the others sit under `looks`. */
 export const bodyStore = (anim, id) => (id === 'urban' ? anim : ((anim.looks ||= {})[id] ||= {}));
+/** An object that always reads and writes the current numbers of one body, even after undo, a revert or a reset replaced the objects inside the draft. */
+export const liveStore = (get) => new Proxy({}, { get: (_, k) => get()[k], set: (_, k, v) => { get()[k] = v; return true; }, deleteProperty: (_, k) => { delete get()[k]; return true; }, has: (_, k) => k in get(), ownKeys: () => Reflect.ownKeys(get()), getOwnPropertyDescriptor: (_, k) => (k in get() ? { value: get()[k], enumerable: true, configurable: true, writable: true } : undefined) });
 /** Replace what is inside `target` with a copy of `src`, keeping `target` itself (other code holds it). */
 export function replaceIn(target, src) { for (const k of Object.keys(target)) delete target[k]; Object.assign(target, clone(src)); return target; }
 
@@ -42,8 +45,13 @@ const leafPaths = (o, p = [], out = {}) => {
 };
 /** A readable name for a path inside the draft's numbers: ['looks','raider','bones','head','rx'] → { who, what }. */
 export function describe(path) {
-  let p = [...path], who = BODY_NAMES.urban;
+  let p = [...path], who = BODY_NAMES.urban, st = '';
   if (p[0] === 'looks') { who = BODY_NAMES[p[1]] || p[1]; p = p.slice(2); }
+  if (p[0] === 'ready') { p = p.slice(1); st = ' (skill ready)'; }
+  if (p[0] === 'gunReady') { p = ['gun', ...p.slice(1)]; st = ' (skill ready)'; }
+  const d = describe0(p, who); d.what += st; return d;
+}
+function describe0(p, who) {
   const [sec, a, b] = p;
   if (sec === 'bones') return { who, what: `${BONE_LABEL[a] || a}: ${(BONE_FIELDS[b] || [b])[0]}` };
   if (sec === 'pose') return { who, what: `Pose: ${(POSE_FIELDS[a] || [a])[0]}` };
@@ -93,8 +101,26 @@ export function mirrorAll(anim, id, from = 'l') {
 }
 /** Put the chosen sections of one body onto all the others. */
 export function applyToAll(anim, fromId, sections = SECTIONS) { const clip = copyBody(anim, fromId, sections); for (const id of BODY_IDS) if (id !== fromId) pasteBody(anim, id, clip, sections); }
-export function resetBody(anim, id, sections = SECTIONS) { const s = bodyStore(anim, id); for (const k of sections) delete s[k]; if (id !== 'urban' && !Object.keys(s).length) delete anim.looks[id]; if (anim.looks && !Object.keys(anim.looks).length) delete anim.looks; }
-export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id); delete anim.gun; }
+export function resetBody(anim, id, sections = SECTIONS) {
+  if (sections.includes('grip')) resetPistol(anim); // the pistol's own placement goes with the grip
+  const s = id === 'urban' ? anim : (anim.looks || {})[id];
+  if (s) for (const k of sections) delete s[k];
+  if (id !== 'urban' && anim.looks) { if (anim.looks[id] && !Object.keys(anim.looks[id]).length) delete anim.looks[id]; if (!Object.keys(anim.looks).length) delete anim.looks; }
+}
+/** Clear the pistol's placement in the hand: its own numbers and every body's grip offset (the first-person numbers and the flash point stay). */
+export function resetPistol(anim) {
+  for (const n of ['gun', 'gunReady']) if (anim[n]) { for (const k of Object.keys(anim[n])) if (k[0] !== 'f' && k[0] !== 'v') delete anim[n][k]; if (!Object.keys(anim[n]).length) delete anim[n]; }
+  for (const id of BODY_IDS) { const s = id === 'urban' ? anim : (anim.looks || {})[id]; if (s) { delete s.grip; if (s.ready) delete s.ready.grip; } }
+  pruneEmpty(anim);
+}
+export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id); delete anim.gun; delete anim.gunReady; }
+/** Copy one state's body-part and grip numbers (this body) and the pistol's numbers onto the other state: only when asked for. */
+export function copyState(anim, id, from, to) {
+  const s = bodyStore(anim, id), src = from === 'ready' ? s.ready || {} : s, dst = to === 'ready' ? (s.ready ||= {}) : s;
+  for (const k of ['bones', 'grip']) { if (src[k]) dst[k] = clone(src[k]); else delete dst[k]; }
+  const g = from === 'ready' ? 'gunReady' : 'gun', h = to === 'ready' ? 'gunReady' : 'gun';
+  if (anim[g]) anim[h] = clone(anim[g]); else delete anim[h];
+}
 export const bodyEdited = (anim, id) => { const s = id === 'urban' ? anim : (anim.looks || {})[id]; return !!s && SECTIONS.some((k) => s[k] && Object.keys(s[k]).length); };
 
 // ------------------------------------------------------------------ checking an uploaded model
