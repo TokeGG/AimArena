@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.26.2",
+  "date": "2026-10-14",
+  "at": "2026-10-14T22:00:00Z",
+  "title": "Better hands and spectating",
+  "changes": [
+   "The hands in your own view were rebuilt: the palm covers the back of the grip and the fingers wrap the front.",
+   "Watching a player through their eyes no longer puts the camera inside their head."
+  ]
+ },
+ {
   "version": "0.26.1",
   "date": "2026-10-14",
   "at": "2026-10-14T20:00:00Z",
