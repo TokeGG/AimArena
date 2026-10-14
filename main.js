@@ -2608,8 +2608,10 @@ function render(dt, now) {
     camera.rotation.set(t.pit - 0.12, t.yaw, 0);
     gun.visible = false;
   } else if (spectateTarget) {
-    camera.position.set(spectateTarget.x, spectateTarget.y + spectateTarget.eye, spectateTarget.z);
-    camera.rotation.set(spectateTarget.pit, spectateTarget.yaw, 0);
+    // seen through their eyes: sit just in front of the face, so the camera is not inside their head or helmet
+    const st = spectateTarget, fwd = 0.42, cp = Math.cos(st.pit);
+    camera.position.set(st.x - Math.sin(st.yaw) * cp * fwd, st.y + st.eye + Math.sin(st.pit) * fwd + 0.03, st.z - Math.cos(st.yaw) * cp * fwd);
+    camera.rotation.set(st.pit, st.yaw, 0);
     gun.visible = false;
   }
 
