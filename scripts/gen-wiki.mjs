@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   PLAYER_H, CROUCH_H, MOVE_SPEED, CROUCH_SPEED, JUMP_V, MAX_HP, FIRE_INTERVAL, AMMO_START, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE,
-  SPELLS, LOADOUT_BUDGET, SLOT_KEYS, DEFAULT_LOADOUT, SLOW_FACTOR, MAPS, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, LOOK_PARTS, LOOK_UNLOCK, MAX_LEVEL,
+  SPELLS, fillDesc, LOADOUT_BUDGET, SLOT_KEYS, DEFAULT_LOADOUT, SLOW_FACTOR, MAPS, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, LOOK_PARTS, LOOK_UNLOCK, MAX_LEVEL,
   XP_PER_KILL, XP_MATCH, XP_WIN, xpForLevel, unlocksAt, DAILY_POOL, DAILY_XP,
 } from '../sim.js';
 import { BOT_LEVELS, FFA_PLAYERS } from '../game.js';
@@ -35,10 +35,10 @@ export function wikiMarkdown() {
 
   p('## Skills', '', 'Skills marked **aimed** are armed with their key and then fired by your next shot (no ammo used). The others cast at once.', '',
     '| Skill | Points | Cooldown | Type | What it does |', '| --- | --- | --- | --- | --- |');
-  for (const [id, s] of Object.entries(SPELLS)) p(`| [${s.name}](#${anchor(id)}) | ${s.cost} | ${s.cd}s | ${s.aim ? 'aimed' : 'instant'} | ${cell(s.desc)} |`);
+  for (const [id, s] of Object.entries(SPELLS)) p(`| [${s.name}](#${anchor(id)}) | ${s.cost} | ${s.cd}s | ${s.aim ? 'aimed' : 'instant'} | ${cell(fillDesc(id))} |`);
   p('');
   for (const [id, s] of Object.entries(SPELLS)) {
-    p(`### ${s.name} <a id="${anchor(id)}"></a>`, '', s.desc, '', `- Cooldown: **${s.cd}s**`, `- Skill points: **${s.cost}** of ${LOADOUT_BUDGET}`, `- ${s.aim ? 'Aimed: press the key, then shoot where you want it to go.' : 'Instant: it happens when you press the key.'}`, '');
+    p(`### ${s.name} <a id="${anchor(id)}"></a>`, '', fillDesc(id), '', `- Cooldown: **${s.cd}s**`, `- Skill points: **${s.cost}** of ${LOADOUT_BUDGET}`, `- ${s.aim ? 'Aimed: press the key, then shoot where you want it to go.' : 'Instant: it happens when you press the key.'}`, '');
   }
 
   p('## Maps', '', `${MAP_IDS.filter(builtIn).length} built-in maps.`, '',

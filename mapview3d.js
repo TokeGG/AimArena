@@ -43,7 +43,7 @@ export function mapView3D(getDef, opts = {}) {
     dirty = false; lastBuild = performance.now();
     def = getDef(); if (!def || !MAPS[def.from]) return;
     SZ = MAPS[def.from].size;
-    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns }); hideCustomMap(PREVIEW_ID);
+    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns, style: def.style, colors: def.colors }); hideCustomMap(PREVIEW_ID);
     if (world) world.dispose();
     world = buildWorld(scene, PREVIEW_ID); world.setQuality(renderer, 'high');
     // keep the world first and the camera / overlay in the scene root (buildWorld adds its own group)

@@ -8,9 +8,14 @@ import { attachWebSocket } from './ws-lite.js';
 import { createStore } from './store.js';
 import { createSharedAuth, SHARED_OWNERS } from './shared-auth.js';
 import { createSocial } from './social.js';
+import { createPlayTime } from './playtime.js';
+import { ReplayRecorder, createReplayStore, unpackReplay, REPLAY_HZ } from './replays.js';
+import zlib from 'node:zlib';
+import * as SIM from './sim.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
+import { cleanLook, applyMapOff, mapAllowed, MAP_OFF } from './maps.js';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
@@ -31,7 +36,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -59,6 +64,8 @@ const signupLimit = makeLimiter(6, 3_600_000); // new accounts per IP per hour (
 const loginUserLimit = makeLimiter(10, 300_000); // login tries per account per 5 min (stops distributed password guessing)
 
 const mod = createModeration(store);
+const playtime = createPlayTime(store);
+const replays = createReplayStore({ kind: store.kind, dir: process.env.DATA_DIR || './data' });
 
 // The owner(s): may wear a free-form title / icon / name colour. Set from the admin page (saved in the store) or the OWNER_USERS env var.
 const ownerSet = new Set(String(process.env.OWNER_USERS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
@@ -126,6 +133,7 @@ function applyMapEdits(raw) {
 let assetItems = []; // { id, kind: 'model'|'sound', name, type, bytes, by, t }
 let assetActive = { body: null, gun: null, sounds: {} };
 let animCfg = {};
+let mapOffCfg = {}; // the owner's per-map switches (modes and queues), see maps.js applyMapOff
 let customMaps = {}; // id -> { id, name, from, walls }
 const saveAssets = () => store.set('cfg:assets', JSON.stringify({ items: assetItems, active: assetActive, anim: animCfg }));
 const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(customMaps));
@@ -134,6 +142,7 @@ const tuneReady = (async () => { try {
   await devReady;
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
   const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) registerCustomMap(d); }
+  const oj = await store.get('cfg:mapoff'); if (oj) mapOffCfg = applyMapOff(JSON.parse(oj));
 } catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
 
 // ---- staff tools state (each kept in the store): maintenance mode, notes and requests, suggestions, HUD default, bot levels and names
@@ -141,6 +150,8 @@ let maint = { on: false, text: '' };
 let notes = []; // { id, by, text, at, done }
 let suggestions = []; // { id, by, text, at }
 let hudDefault = null;
+let proposals = []; // { id, by, at, title, tune, rules, nums, status:'open'|'applied'|'rejected', note }
+let numsTune = {}; // per-skill number fields changed in the dev panel (sim.js SPELL_FIELDS)
 const BASE_BOT_LEVELS = JSON.parse(JSON.stringify(BOT_LEVELS));
 const staffReady = (async () => {
   try { await tuneReady; } catch { /* defaults */ }
@@ -148,6 +159,8 @@ const staffReady = (async () => {
   await get('cfg:maint', (j) => { maint = { on: !!j.on, text: String(j.text || '').slice(0, 160) }; });
   await get('cfg:notes', (j) => { if (Array.isArray(j)) notes = j.slice(-200); });
   await get('cfg:suggestions', (j) => { if (Array.isArray(j)) suggestions = j.slice(-200); });
+  await get('cfg:proposals', (j) => { if (Array.isArray(j)) proposals = j.slice(-100); });
+  await get('cfg:nums', (j) => { if (j && typeof j === 'object') { numsTune = j; if (typeof SIM.applyNums === 'function') try { SIM.applyNums(j); } catch { /* sim without it */ } } });
   await get('cfg:hudlayout', (j) => { hudDefault = cleanHud(j); });
   await get('cfg:botlevels', (j) => applyBotLevels(j));
   await get('cfg:botnames', (j) => setBotNames(j));
@@ -170,7 +183,31 @@ function cleanHud(raw) {
   for (const [id, o] of Object.entries(raw).slice(0, 40)) {
     if (!/^[a-z]{2,16}$/.test(id) || !o || typeof o !== 'object') continue;
     const r = {};
-    if (o.dx || o.dy) { r.dx = Math.round(num(o.dx, -3000, 3000, 0)); r.dy = Math.round(num(o.dy, -3000, 3000, 0)); }
+    if (id === 'nameplates' || id === 'hudskin') { // the nameplate profiles (flat { 'bar.h': 14 } maps per kind) and the look preset, published together with the layout
+      if (id === 'hudskin') { if (typeof o.id === 'string' && /^[a-z]{3,12}$/.test(o.id)) out[id] = { id: o.id }; continue; }
+      const pl = {};
+      for (const k of ['me', 'ally', 'enemy']) {
+        const f = o[k]; if (!f || typeof f !== 'object' || Array.isArray(f)) continue;
+        const flat = {};
+        for (const [fk, fv] of Object.entries(f).slice(0, 60)) {
+          if (!/^[a-zA-Z.]{1,24}$/.test(fk)) continue;
+          if (typeof fv === 'boolean') flat[fk] = fv; else if (typeof fv === 'number' && Number.isFinite(fv)) flat[fk] = Math.round(Math.max(-1000, Math.min(1000, fv)) * 1000) / 1000; else if (typeof fv === 'string' && /^[#a-z0-9_]{1,16}$/i.test(fv)) flat[fk] = fv;
+        }
+        pl[k] = flat;
+      }
+      out[id] = pl; continue;
+    }
+    if (Number.isFinite(Number(o.fx)) && Number.isFinite(Number(o.fy)) && (Number(o.fx) || Number(o.fy))) { r.fx = Math.round(num(o.fx, -2, 2, 0) * 10000) / 10000; r.fy = Math.round(num(o.fy, -2, 2, 0) * 10000) / 10000; }
+    else if (o.dx || o.dy) { r.dx = Math.round(num(o.dx, -3000, 3000, 0)); r.dy = Math.round(num(o.dy, -3000, 3000, 0)); }
+    if (o.h) r.h = Math.round(num(o.h, 14, 1400, 0)) || undefined;
+    if (o.rad !== undefined && Number(o.rad) >= 0) r.rad = Math.round(num(o.rad, 0, 40, 0));
+    if (o.sh) r.sh = 1;
+    if (o.opt && typeof o.opt === 'object' && !Array.isArray(o.opt)) { const op = {}; for (const [k, v] of Object.entries(o.opt).slice(0, 8)) if (/^[a-z]{2,12}\.[a-z]{2,12}$/.test(k) && /^[a-z]{1,12}$/.test(String(v))) op[k] = String(v); if (Object.keys(op).length) r.opt = op; }
+    for (const [k, lo, hi, d] of [['vz', -40, 40, 0], ['vyaw', -90, 90, 0], ['vpitch', -90, 90, 0], ['vroll', -180, 180, 0], ['vfov', 40, 110, 70], ['vsway', 0, 3, 1], ['vrec', 0, 3, 1]]) if (o[k] !== undefined && Number(o[k]) !== d) r[k] = Math.round(num(o[k], lo, hi, d) * 100) / 100;
+    if (o.vleft === 'off' || o.vleft === 'always') r.vleft = o.vleft;
+    if (o.vnh) r.vnh = true;
+    if (col(o.vhand)) r.vhand = col(o.vhand);
+    if (col(o.vsleeve)) r.vsleeve = col(o.vsleeve);
     if (o.s !== undefined && Number(o.s) !== 1) r.s = num(o.s, 0.4, 3, 1);
     if (o.hide) r.hide = true;
     if (o.op !== undefined && Number(o.op) !== 1) r.op = num(o.op, 0.1, 1, 1);
@@ -186,7 +223,7 @@ function cleanHud(raw) {
   return Object.keys(out).length ? out : null;
 }
 const hudSaveLimit = makeLimiter(60, 60_000);
-const STAFF_KINDS = new Set(['tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover']);
+const STAFF_KINDS = new Set(['rename', 'replay', 'tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover']);
 const suggestLimit = makeLimiter(3, 3_600_000);
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
@@ -223,6 +260,25 @@ function sendJson(res, code, obj) {
 
 const bearer = (req) => String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
 
+/** Per-skill number fields: keep only known fields inside their limits and hand them to the sim when it supports them. */
+async function saveNums(raw) {
+  const out = {};
+  for (const f of SIM.SPELL_FIELDS || []) {
+    const v = raw && raw[f.spell] ? Number(raw[f.spell][f.key]) : NaN;
+    if (!Number.isFinite(v) || v === f.base || v < f.min || v > f.max) continue;
+    (out[f.spell] || (out[f.spell] = {}))[f.key] = v;
+  }
+  numsTune = out;
+  if (typeof SIM.applyNums === 'function') try { SIM.applyNums(out); } catch { /* sim without it */ }
+  await store.set('cfg:nums', JSON.stringify(out));
+}
+const cleanProposal = (b, by) => {
+  const num = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? JSON.parse(JSON.stringify(o)) : {});
+  const tune = num(b.tune), rules = num(b.rules), nums = num(b.nums);
+  for (const o of Object.values(tune)) if (o && typeof o.icon === 'string' && !UPLOAD_URL.test(o.icon.trim()) && ([...o.icon.trim()].length > 4 || o.icon.includes('/'))) delete o.icon;
+  return { id: crypto.randomBytes(5).toString('hex'), by, at: Date.now(), title: String(b.title || '').replace(/[<>]/g, '').trim().slice(0, 80) || 'Changes from the dev panel', tune, rules, nums, status: 'open', note: '' };
+};
+
 /** Owner-only moderation API. Disabled unless the ADMIN_KEY env var (12+ characters) is set. */
 async function handleAdmin(req, res, route) {
   // the owner's signed-in account opens the panel without the key (the same account as in MMO Arena)
@@ -230,7 +286,7 @@ async function handleAdmin(req, res, route) {
   const tk = bearer(req);
   if (tk) { try { const su = await auth.userFromToken(tk); sessionOwner = !!su && isOwner(su.username); if (su) sessionName = su.username; if (su && !sessionOwner && isDev(su.username)) sessionDev = su.username; } catch { /* fall back to the key */ } }
   // devs get the dev tools and moderation; owner-only: who is owner or dev, titles, announcements
-  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
+  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant|replay\/delete|replays\/prune)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
   if (!sessionOwner && !sessionDev) {
   if (ADMIN_KEY.length < 12) return sendJson(res, 503, { ok: false, error: 'Admin is switched off on the server. On Render open Environment, add ADMIN_KEY (12 or more characters), save and let it redeploy, then type that same key here.' });
   if (!sameKey(String(req.headers['x-admin-key'] || '').trim(), ADMIN_KEY.trim())) {
@@ -240,21 +296,53 @@ async function handleAdmin(req, res, route) {
   }
   }
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
-    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
-      [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
+    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(tuning|rules)$/, 'savelive'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
+      [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/playtime$/, 'time'], [/^\/api\/admin\/rename$/, 'rename'], [/^\/api\/admin\/replays?$/, 'replays'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
       [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
     if (/^\/api\/admin\/assets?(\/|$)/.test(route) && !can(sessionDev, 'models') && !(can(sessionDev, 'tuning') && route !== '/api/admin/assets/active')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // skill art needs Skills tuning, models and sounds need Models
     if (/^\/api\/admin\/match(es|\/)/.test(route) && !can(sessionDev, 'matchctl') && !can(sessionDev, 'watchall')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
-    const need = (POWER_FOR.find(([re]) => re.test(route)) || [])[1] || '';
-    if (need && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    for (const [re, need] of POWER_FOR) if (re.test(route) && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
   }
+  const actor = sessionName || 'admin';
   if (route === '/api/admin/tuning' && req.method === 'POST') { // dev panel: skill cooldowns and costs
     const tb = await readJson(req);
     if (tb.tune && typeof tb.tune === 'object') for (const o of Object.values(tb.tune)) if (o && typeof o.icon === 'string' && o.icon.startsWith('/uploads/') && !assetItems.some((a) => a.kind === 'image' && o.icon.trim() === `/uploads/${a.id}.${a.ext}`)) delete o.icon;
     applyTune(tb.tune);
     await store.set('cfg:spelltune', JSON.stringify(spellTune));
+    if (tb.nums && typeof tb.nums === 'object') await saveNums(tb.nums);
     mod.add({ kind: 'tuning', who: 'dev panel', detail: `skill tuning saved (${Object.keys(spellTune).length} changed)` });
-    return sendJson(res, 200, { ok: true, tune: spellTune });
+    return sendJson(res, 200, { ok: true, tune: spellTune, nums: numsTune });
+  }
+  if (route === '/api/admin/proposals' && req.method === 'GET') { // devs see their own, the owner sees all
+    return sendJson(res, 200, { ok: true, proposals: (sessionOwner || !sessionDev ? proposals : proposals.filter((p) => p.by === sessionDev)).slice().reverse(), canReview: sessionOwner || !sessionDev });
+  }
+  if (route === '/api/admin/proposals' && req.method === 'POST') {
+    const b = await readJson(req);
+    if (b.op === 'add') {
+      if (sessionDev && !can(sessionDev, 'tuning')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+      const p = cleanProposal(b, actor);
+      if (!Object.keys(p.tune).length && !Object.keys(p.rules).length && !Object.keys(p.nums).length) return sendJson(res, 400, { ok: false, error: 'There is nothing to propose.' });
+      proposals.push(p); proposals = proposals.slice(-100); await saveKey('cfg:proposals', proposals);
+      mod.add({ kind: 'tuning', who: actor, detail: `proposed "${p.title}"` });
+      return sendJson(res, 200, { ok: true, proposal: p });
+    }
+    if (sessionDev) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
+    const p = proposals.find((x) => x.id === b.id);
+    if (!p) return sendJson(res, 404, { ok: false, error: 'No such proposal.' });
+    if (b.op === 'apply') {
+      if (p.status !== 'open') return sendJson(res, 400, { ok: false, error: 'Already handled.' });
+      if (Object.keys(p.tune).length) { applyTune({ ...spellTune, ...Object.fromEntries(Object.entries(p.tune).map(([id, o]) => [id, { ...(spellTune[id] || {}), ...o }])) }); await store.set('cfg:spelltune', JSON.stringify(spellTune)); }
+      if (Object.keys(p.rules).length) { rulesTune = applyRules({ ...rulesTune, ...p.rules }); await store.set('cfg:rules', JSON.stringify(rulesTune)); }
+      if (Object.keys(p.nums).length) { const m = JSON.parse(JSON.stringify(numsTune)); for (const [sp, o] of Object.entries(p.nums)) m[sp] = { ...(m[sp] || {}), ...o }; await saveNums(m); }
+      p.status = 'applied'; p.note = String(b.note || '').slice(0, 200);
+      mod.add({ kind: 'tuning', who: actor, detail: `applied proposal "${p.title}" from ${p.by}` });
+    } else if (b.op === 'reject') {
+      p.status = 'rejected'; p.note = String(b.note || '').slice(0, 200);
+      mod.add({ kind: 'tuning', who: actor, detail: `rejected proposal "${p.title}" from ${p.by}` });
+    } else if (b.op === 'delete') proposals = proposals.filter((x) => x !== p);
+    else return sendJson(res, 400, { ok: false, error: 'Unknown action.' });
+    await saveKey('cfg:proposals', proposals);
+    return sendJson(res, 200, { ok: true, proposals: proposals.slice().reverse() });
   }
   if (route === '/api/admin/rules' && req.method === 'POST') { // dev panel: game options (speeds, damage, ammo ...), live for the next round
     const rb = await readJson(req);
@@ -262,6 +350,12 @@ async function handleAdmin(req, res, route) {
     await store.set('cfg:rules', JSON.stringify(rulesTune));
     mod.add({ kind: 'tuning', who: 'dev panel', detail: `game options saved (${Object.keys(rulesTune).length} changed)` });
     return sendJson(res, 200, { ok: true, rules: rulesTune });
+  }
+  if (route === '/api/admin/maps/avail' && req.method === 'POST') { // which modes / queues each map is on offer in
+    const ab = await readJson(req);
+    mapOffCfg = applyMapOff(ab.off); await store.set('cfg:mapoff', JSON.stringify(mapOffCfg));
+    mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `map availability saved (${Object.keys(mapOffCfg).length} maps with something switched off)` });
+    return sendJson(res, 200, { ok: true, off: mapOffCfg });
   }
   if (route === '/api/admin/maps' && req.method === 'POST') { // dev panel: edit one map's walls (walls: null puts the original back)
     const mb = await readJson(req);
@@ -276,7 +370,6 @@ async function handleAdmin(req, res, route) {
   }
 
   await staffReady;
-  const actor = sessionName || 'admin';
   if (route === '/api/admin/maintenance' && req.method === 'POST') {
     const b = await readJson(req);
     maint = { on: !!b.on, text: String(b.text || '').replace(/[<>]/g, '').trim().slice(0, 160) };
@@ -291,6 +384,7 @@ async function handleAdmin(req, res, route) {
     const rows = [];
     const add = (u) => { if (u && !rows.some((r) => r.username === u.username)) rows.push({ username: u.username, rating: u.rating, kills: u.kills || 0, deaths: u.deaths || 0, played: u.mplayed || u.matches || 0, wins: u.mwins || u.wins || 0, xp: u.xp || 0, banned: mod.isBanned('user', u.username), dev: isDev(u.username), owner: isOwner(u.username) }); };
     if (q) { try { add(await auth.getUser(q)); } catch { /* none */ } }
+    if (typeof auth.allUsers === 'function') for (const u of await auth.allUsers(q, 30)) add(u);
     for (const u of (await auth.leaderboard('rating', 500).catch(() => [])).concat(await auth.leaderboard('wins', 500).catch(() => []))) if (!q || u.username.toLowerCase().includes(q)) { try { add(await auth.getUser(u.username)); } catch { /* skip */ } if (rows.length >= 30) break; }
     return sendJson(res, 200, { ok: true, rows });
   }
@@ -307,6 +401,55 @@ async function handleAdmin(req, res, route) {
     mod.add({ kind: 'player', who: actor, detail: `${name}: ${b.action === 'rating' ? `rating set to ${u.rating}` : 'stats reset'}` });
     return sendJson(res, 200, { ok: true, user: { username: u.username, rating: u.rating } });
   }
+  if (route === '/api/admin/playtime' && req.method === 'GET') { // time tab: minutes played per day (all accounts) and the top players
+    const who = String(new URL(req.url, 'http://x').searchParams.get('user') || '').trim().toLowerCase();
+    const rep = await playtime.report(40);
+    if (who) { const r = await playtime.get(who); rep.user = { name: who, totalMinutes: Math.round(r.total / 60), days: Object.fromEntries(Object.entries(r.days).map(([d, s]) => [d, Math.round(s / 60)])) }; }
+    return sendJson(res, 200, { ok: true, ...rep });
+  }
+  if (route === '/api/admin/rename' && req.method === 'POST') { // rename an account (same rules as signup)
+    const b = await readJson(req);
+    const from = String(b.from || '').trim().toLowerCase(), to = String(b.to || '').trim();
+    if (auth.shared) return sendJson(res, 400, { ok: false, error: 'Accounts are shared with MMO Arena. Rename them there.' });
+    if (!/^[a-z0-9_ .-]{2,24}$/.test(from)) return sendJson(res, 400, { ok: false, error: 'Type the account name.' });
+    if (isOwner(from)) return sendJson(res, 403, { ok: false, error: 'The owner account cannot be renamed here (the owner is set by name).' });
+    if (mod.isBanned('user', from)) return sendJson(res, 400, { ok: false, error: 'Unban the account first (bans are kept by name).' });
+    const r = await auth.rename(from, to);
+    if (!r.ok) return sendJson(res, 400, { ok: false, error: r.error });
+    const lo = to.toLowerCase();
+    if (lo !== from) {
+      await playtime.rename(from, lo).catch(() => {});
+      if (devSet.delete(from)) { devSet.add(lo); saveDevs(); }
+      if (devGrants.has(from)) { devGrants.set(lo, devGrants.get(from)); devGrants.delete(from); saveDevPowers(); }
+      for (const w of sockets) if (w.player && String(w.player.uid || "").toLowerCase() === from) { send(w, { t: 'error', msg: 'Your account was renamed. Sign in again with the new name.' }); setTimeout(() => w.terminate(), 50); }
+    }
+    mod.add({ kind: 'rename', who: actor, detail: `${from} -> ${to}` });
+    return sendJson(res, 200, { ok: true, from, to });
+  }
+  if (route === '/api/admin/replays' && req.method === 'GET') { // saved matches, newest first
+    const list = (await replays.list()).map((m) => ({ ...m, old: m.ver !== VERSION }));
+    return sendJson(res, 200, { ok: true, enabled: replays.enabled, backend: replays.backend, version: VERSION, canDelete: sessionOwner || !sessionDev, replays: list });
+  }
+  if (route === '/api/admin/replay' && req.method === 'GET') { // one replay: the frames (gzip) to play, or ?raw=1 the stored file
+    const q = new URL(req.url, 'http://x').searchParams, id = String(q.get('id') || '');
+    const gz = await replays.get(id);
+    if (!gz) return sendJson(res, 404, { ok: false, error: 'That replay is gone.' });
+    if (q.get('raw')) { res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="aim-replay-${id}.json.gz"`, 'Cache-Control': 'no-store', ...SEC_HEADERS }); return res.end(gz); }
+    let out; try { out = zlib.gzipSync(JSON.stringify(unpackReplay(gz))); } catch { return sendJson(res, 500, { ok: false, error: 'That replay is damaged.' }); }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store', ...SEC_HEADERS });
+    return res.end(out);
+  }
+  if (route === '/api/admin/replay/delete' && req.method === 'POST') {
+    const b = await readJson(req);
+    if (!(await replays.remove(String(b.id || '')))) return sendJson(res, 404, { ok: false, error: 'That replay is gone.' });
+    mod.add({ kind: 'replay', who: actor, detail: `deleted replay ${String(b.id).slice(0, 20)}` });
+    return sendJson(res, 200, { ok: true });
+  }
+  if (route === '/api/admin/replays/prune' && req.method === 'POST') {
+    const n = await replays.prune();
+    mod.add({ kind: 'replay', who: actor, detail: `deleted all replays (${n})` });
+    return sendJson(res, 200, { ok: true, removed: n });
+  }
   if (route === '/api/admin/botlevels') {
     if (req.method === 'POST') { const b = await readJson(req); applyBotLevels(b.levels === null ? null : b.levels); await saveKey('cfg:botlevels', b.levels === null ? null : b.levels); mod.add({ kind: 'botlevels', who: actor, detail: b.levels === null ? 'bot levels back to normal' : 'bot skill levels changed' }); }
     return sendJson(res, 200, { ok: true, levels: BOT_LEVELS, base: BASE_BOT_LEVELS });
@@ -316,7 +459,7 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 200, { ok: true, names: getBotNames(), defaults: DEFAULT_BOT_NAMES });
   }
   if (route === '/api/admin/hudlayout' && req.method === 'POST') {
-    const b = await readJson(req, 8192);
+    const b = await readJson(req, 16384);
     hudDefault = b.layout === null ? null : cleanHud(b.layout);
     await saveKey('cfg:hudlayout', hudDefault);
     mod.add({ kind: 'hud', who: actor, detail: hudDefault ? 'new HUD default for everyone' : 'HUD default cleared' });
@@ -424,7 +567,7 @@ async function handleAdmin(req, res, route) {
       if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
       id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`;
     }
-    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}) };
+    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...cleanLook(cb) };
     registerCustomMap(customMaps[id]); await saveCustomMaps();
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${c.name}" saved (${c.walls.length} pieces)` });
     return sendJson(res, 200, { ok: true, map: customMaps[id] });
@@ -437,8 +580,28 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 200, { ok: true });
   }
   if (route === '/api/admin/matches' && req.method === 'GET') { // live matches (staff see private ones too)
-    const list = rooms.filter((r) => r.humans().length > 0 && !r.range).map((r) => ({ id: r.rid, mode: r.mode, map: r.mapId, mapName: MAPS[r.mapId].name, ranked: !!r.ranked, priv: !!r.private, phase: r.phase, round: r.round, scores: r.scores, humans: r.humans().map((p) => p.name), bots: r.players.filter((p) => p.isBot).length, watching: r.specs.size, paused: !!r.paused }));
+    const list = rooms.filter((r) => (r.humans().length > 0 || r.botmatch) && !r.range).map((r) => ({ id: r.rid, mode: r.mode, map: r.mapId, mapName: MAPS[r.mapId].name, ranked: !!r.ranked, priv: !!r.private, phase: r.phase, round: r.round, scores: r.scores, humans: r.humans().map((p) => p.name), bots: r.players.filter((p) => p.isBot).length, watching: r.specs.size, paused: !!r.paused }));
     return sendJson(res, 200, { ok: true, matches: list, canStop: sessionOwner || !sessionDev || can(sessionDev, 'matchctl') });
+  }
+  if (route === '/api/admin/match/info' && req.method === 'GET') { // match tools: the damage meter and state of one live match
+    const room = rooms.find((r) => String(r.rid) === new URL(req.url, 'http://x').searchParams.get('id') && !r.range);
+    if (!room) return sendJson(res, 404, { ok: false, error: 'That match is over.' });
+    room.emptyT = 0; // somebody is looking at it from the panel: keep a bot battle alive
+    return sendJson(res, 200, { ok: true, id: room.rid, map: room.mapId, mapName: MAPS[room.mapId].name, mode: room.mode, paused: !!room.paused, phase: room.phase, scores: room.scores || null, players: room.players.filter((p) => !p.dummy).map((p) => ({ id: p.id, name: p.name, team: p.team, bot: !!p.isBot, alive: !!p.alive, hp: Math.round(p.hp), ammo: p.ammo, dmg: Math.round((p.ms && p.ms.dmg) || 0), shots: (p.ms && p.ms.shots) || 0, hits: (p.ms && p.ms.hits) || 0, heads: (p.ms && p.ms.heads) || 0, casts: (p.ms && p.ms.casts) || 0 })) });
+  }
+  if (route === '/api/admin/match/ctl' && req.method === 'POST') { // match tools: pause, resume, restart the round, refill ammo, reset cooldowns, heal
+    if (sessionDev && !can(sessionDev, 'matchctl')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    const b = await readJson(req); const room = rooms.find((r) => String(r.rid) === String(b.id) && !r.range);
+    if (!room) return sendJson(res, 404, { ok: false, error: 'That match is over.' });
+    const act = String(b.act || '');
+    if (act === 'pause' || act === 'resume') room.paused = act === 'pause';
+    else if (act === 'restart') { room.paused = false; room.resetRound(); }
+    else if (act === 'ammo') for (const p of room.players) p.ammo = 99;
+    else if (act === 'cooldowns') for (const p of room.players) p.cd = p.cd.map(() => 0);
+    else if (act === 'heal') for (const p of room.players) if (p.alive) p.hp = p.maxHp;
+    else return sendJson(res, 400, { ok: false, error: 'Unknown action.' });
+    mod.add({ kind: 'matchctl', who: sessionDev || sessionName || 'admin', detail: `${act} on ${MAPS[room.mapId].name} (match tools)` });
+    return sendJson(res, 200, { ok: true, paused: !!room.paused });
   }
   if (route === '/api/admin/match/stop' && req.method === 'POST') {
     if (sessionDev && !can(sessionDev, 'matchctl')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
@@ -453,7 +616,7 @@ async function handleAdmin(req, res, route) {
   }
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
-    const liveRooms = rooms.filter((r) => r.humans().length > 0 && !r.range).length;
+    const liveRooms = rooms.filter((r) => (r.humans().length > 0 || r.botmatch) && !r.range).length;
     const fullLog = !sessionDev || can(sessionDev, 'changelog');
     return sendJson(res, 200, { ok: true, log: fullLog ? mod.list(200) : mod.list(200).filter((e) => !STAFF_KINDS.has(e.kind)), bans: mod.bans(), online, owners: [...ownerSet], devs: [...devSet], devGrants: Object.fromEntries(devGrants), rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
   }
@@ -557,9 +720,9 @@ async function handleApi(req, res, route) {
       if (!u) return sendJson(res, 401, { ok: false, error: 'Not signed in' });
       if (req.method === 'POST') {
         if (!hudSaveLimit(clientIp(req))) return sendJson(res, 429, { ok: false, error: 'Slow down' });
-        const b = await readJson(req, 16384);
+        const b = await readJson(req, 32768);
         const layout = b.layout === null ? null : cleanHud(b.layout) || {};
-        const style = b.style && typeof b.style === 'object' && !Array.isArray(b.style) && JSON.stringify(b.style).length < 3000 ? b.style : null;
+        const style = b.style && typeof b.style === 'object' && !Array.isArray(b.style) && JSON.stringify(b.style).length < 12000 ? b.style : null;
         await store.set(`hud:${u.username.toLowerCase()}`, JSON.stringify({ layout, style }));
         return sendJson(res, 200, { ok: true });
       }
@@ -580,7 +743,7 @@ async function handleApi(req, res, route) {
       await saveKey('cfg:suggestions', suggestions);
       return sendJson(res, 200, { ok: true });
     }
-    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, rules: rulesTune, rulesInfo: RULES_INFO, rulesBase: BASE_RULES, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
+    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, rules: rulesTune, rulesInfo: RULES_INFO, rulesBase: BASE_RULES, spellFields: SIM.SPELL_FIELDS || [], nums: numsTune, base: BASE_SPELLS, maps: mapEdits, custom: customMaps, mapoff: MAP_OFF }); }
     if (route === '/api/assets' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive, anim: animCfg }); }
     if (route.startsWith('/api/asset/') && req.method === 'GET') {
       await tuneReady;
@@ -847,8 +1010,10 @@ async function handleJoin(ws, m) {
   const mode = ffa ? 'ffa' : m.mode === 3 ? 3 : 2;
   // team modes use team maps, free-for-all uses the big deathmatch map(s)
   const allowed = ffa ? FFA_MAP_IDS : TEAM_MAP_IDS;
-  const map = isRange ? 'range' : typeof m.map === 'string' && allowed.includes(m.map) ? m.map : allowed[0];
   const ranked = !ffa && m.queue === 'ranked'; // no ranked free-for-all
+  const modeKey = ffa ? 'ffa' : mode === 3 ? 'm3' : 'm2', qKey = ranked ? 'ranked' : 'quick';
+  const offer = allowed.filter((id) => mapAllowed(id, modeKey, qKey)); // the owner can switch maps off per mode and queue
+  const map = isRange ? 'range' : typeof m.map === 'string' && offer.includes(m.map) ? m.map : (offer[0] || allowed[0]);
   const bots = !ranked && BOT_LEVEL_IDS.includes(m.bots) ? m.bots : 'normal';
   const team = !ffa && (m.team === 0 || m.team === 1) ? m.team : -1;
   let user = null;
@@ -1109,11 +1274,26 @@ setInterval(() => {
   lobby.sweep();
 }, 4);
 
+/** Keep this match for the Replays tab: every 3rd spectator snapshot (10 Hz), saved when the match ends. */
+function recordReplay(room, snap, nHumans) {
+  if (!replays.enabled) return;
+  if (!nHumans) { room.rec = null; return; }
+  const rec = room.rec || (room.rec = new ReplayRecorder({ every: 3 }));
+  rec.push(snap);
+  if (snap.ph !== 'matchEnd') return;
+  room.rec = null;
+  if (rec.length < 20) return;
+  const meta = { at: Date.now(), startedAt: rec.startedAt, dur: Math.round(rec.length / REPLAY_HZ), map: room.mapId, mapName: MAPS[room.mapId] ? MAPS[room.mapId].name : room.mapId, mode: room.mode, ffa: room.ffa ? 1 : 0, ranked: !!room.ranked, priv: !!room.private, custom: !!room.custom,
+    ver: VERSION, scores: room.scores, winner: room.winner, players: room.players.map((p) => ({ n: p.name, tm: p.team, b: p.isBot ? 1 : 0, k: p.kills, d: p.deaths })) };
+  replays.save(meta, rec.frames, rec.roster).catch((e) => console.error('replay save failed', e && e.message));
+}
+
 function broadcast(room) {
   const humans = room.humans();
   if (room.specs.size) room.emptyT = 0; // somebody is watching: keep the room alive
   if (humans.length || room.specs.size) {
     const snap = room.snapshot();
+    if (!room.range) recordReplay(room, snap, humans.length);
     for (const p of humans) {
       if (p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify({ ...room.viewSnapshot(snap, p), me: room.meFor(p) }));
     }
@@ -1144,6 +1324,19 @@ server.listen(PORT, () => {
   console.log(`Aim Arena v${VERSION} running on http://localhost:${PORT} (accounts stored in: ${store.kind})`);
 });
 
-const shutdown = async () => { try { await store.flush(); } catch { /* ignore */ } process.exit(0); };
+// Play time: one second per real person per second spent in a match (not the practice range, not the end screen, not while paused).
+{
+  let lastPt = Date.now(), n = 0;
+  setInterval(() => {
+    const t = Date.now(), sec = Math.min(2, (t - lastPt) / 1000); lastPt = t;
+    for (const room of rooms) {
+      if (room.range || room.paused || room.phase === 'matchEnd') continue;
+      for (const p of room.humans()) if (p.uid && p.ws && p.ws.readyState === 1) playtime.add(p.uid, sec, t);
+    }
+    if (++n % 60 === 0) playtime.flush().catch(() => {});
+  }, 1000).unref();
+}
+
+const shutdown = async () => { try { await playtime.flush(); } catch { /* ignore */ } try { await store.flush(); } catch { /* ignore */ } process.exit(0); };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

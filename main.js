@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import {
-  DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
+  DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
-  MOVE_SPEED, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
+  MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
-import { poseKnight, applyKnightAnim, loadKnight, RIGGED_LOOKS } from '/knight.js';
+import { poseKnight, applyKnightAnim, loadKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
 import { autoWindows } from '/windows.js';
-import { loadAssets, ensureSounds, customBody, customGun, customSfx, assetVer, state as assetState } from '/assets.js';
-import { hudViewmodel, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon } from '/hudlayout.js';
+import { loadAssets, ensureSounds, customBody, customGun, customSfx, wrapSfx, gateSfx, soundMuted, assetVer, state as assetState } from '/assets.js';
+import { hudViewmodel, hudEditing, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon, openPlateEditor, plateProfile, plateVersion, plateWorld, drawPlate, PLATE_CW, PLATE_CH, PLATE_AY } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
@@ -59,7 +59,8 @@ const colorOf = (tm) => (inFfa ? FFA_COLORS[tm % FFA_COLORS.length] : TEAM_COLOR
 const cssOf = (tm) => (inFfa ? hex(FFA_COLORS[tm % FFA_COLORS.length]) : TEAM_COLOR_CSS[tm]);
 
 // ------------------------------------------------------------------ audio
-let actx = null, master = null;
+let actx = null, master = null, sfxBus = null;
+let sfxLevel = (() => { const v = Number(store.get('sfxVol', 1)); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; })();
 function audio() {
   if (!actx) {
     try {
@@ -69,6 +70,7 @@ function audio() {
       master.gain.value = Number.isFinite(cfg.volume) ? cfg.volume : 0.7;
       const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200; lp.Q.value = 0.5;
       const comp = actx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 6;
+      sfxBus = actx.createGain(); sfxBus.gain.value = sfxLevel; sfxBus.connect(master);
       master.connect(lp); lp.connect(comp); comp.connect(actx.destination);
     } catch { /* ignore */ }
     if (actx) ensureSounds(actx);
@@ -79,7 +81,7 @@ const setVolume = (v) => { cfg.volume = v; if (master) master.gain.value = v; };
 const SOFTEN = { square: 'triangle', sawtooth: 'triangle' }; // buzzy waves become rounder ones
 function beep(freq = 440, dur = 0.08, type = 'square', vol = 0.05, slide = 0) {
   const a = audio();
-  if (!a || !master || cfg.volume <= 0) return;
+  if (!a || !master || cfg.volume <= 0 || soundMuted()) return;
   const o = a.createOscillator(), g = a.createGain(), t0 = a.currentTime;
   o.type = SOFTEN[type] || type;
   o.frequency.setValueAtTime(freq, t0);
@@ -87,20 +89,20 @@ function beep(freq = 440, dur = 0.08, type = 'square', vol = 0.05, slide = 0) {
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.linearRampToValueAtTime(vol * 0.85, t0 + 0.006); // short fade-in: no click
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(master);
+  o.connect(g).connect(sfxBus || master);
   o.start(t0);
   o.stop(t0 + dur + 0.02);
 }
 
 function noise(dur = 0.1, vol = 0.05, freq = 2000, type = 'bandpass', q = 1) {
   const a = audio();
-  if (!a || !master || cfg.volume <= 0) return;
+  if (!a || !master || cfg.volume <= 0 || soundMuted()) return;
   const n = Math.max(1, Math.floor(a.sampleRate * dur));
   const buf = a.createBuffer(1, n, a.sampleRate), data = buf.getChannelData(0);
   for (let i = 0; i < n; i++) { const k = 1 - i / n; data[i] = (Math.random() * 2 - 1) * k * k; }
   const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
   src.buffer = buf; f.type = type; f.frequency.value = Math.min(freq, 4500); f.Q.value = q; g.gain.value = vol;
-  src.connect(f).connect(g).connect(master);
+  src.connect(f).connect(g).connect(sfxBus || master);
   src.start();
 }
 const later = (ms, fn) => setTimeout(fn, ms);
@@ -129,8 +131,8 @@ const SFX = {
   whoosh(f = 300, vol = 0.05) { noise(0.22, vol, f, 'bandpass', 0.6); },
 };
 // a dev can swap any of these for an uploaded sound (dev panel > Sounds); the built-in one plays otherwise
-const csfx = (ev) => customSfx(ev, actx, master);
-for (const [k, ev] of [['shot', 'shot'], ['hitBody', 'hit'], ['hitHead', 'headshot'], ['kill', 'kill'], ['hurtOver', 'death']]) { const orig = SFX[k]; SFX[k] = (...a) => { if (!csfx(ev)) orig(...a); }; }
+const csfx = (ev, gain = 1) => customSfx(ev, actx, master, gain);
+wrapSfx(SFX, csfx); // every sound in soundcat.js can be swapped, tuned or switched off (dev panel > Sounds)
 const hitSound = (tg, head) => {
   if (tg === 'oc') SFX.hitOver(head);
   else if (tg === 'bd') SFX.hitBind();
@@ -156,6 +158,10 @@ const binds = { ...DEFAULT_BINDS };
   const saved = store.get('binds', {});
   for (const k of Object.keys(DEFAULT_BINDS)) if (saved && typeof saved[k] === 'string' && saved[k].length < 24) binds[k] = saved[k];
 }
+// second key per action ('binds2'): empty by default, right-click a box to clear it
+const alt = {};
+{ const sv = store.get('binds2', {}); for (const k of Object.keys(DEFAULT_BINDS)) if (sv && typeof sv[k] === 'string' && sv[k].length < 24) alt[k] = sv[k]; }
+const isBind = (code, act) => code === binds[act] || (!!alt[act] && code === alt[act]);
 const MOUSE_NAMES = { Mouse0: 'Left Click', Mouse1: 'Middle Click', Mouse2: 'Right Click', Mouse3: 'Mouse 4', Mouse4: 'Mouse 5', WheelUp: 'Wheel Up', WheelDown: 'Wheel Down' };
 const MOUSE_SHORT = { Mouse0: 'LMB', Mouse1: 'MMB', Mouse2: 'RMB', Mouse3: 'M4', Mouse4: 'M5', WheelUp: 'Wh↑', WheelDown: 'Wh↓' };
 function keyName(code, short = false) {
@@ -170,8 +176,10 @@ function keyName(code, short = false) {
 }
 const slotLabel = (i) => keyName(binds[`skill${i + 1}`], true);
 let listening = null; // action currently being rebound
+let bindNote = '';
 function renderBinds() {
   const box = $('bindlist');
+  if ($('bindnote')) $('bindnote').textContent = listening ? 'Press a key or mouse button. Esc cancels.' : bindNote;
   box.innerHTML = '';
   for (const act of Object.keys(DEFAULT_BINDS)) {
     const row = document.createElement('div');
@@ -180,16 +188,35 @@ function renderBinds() {
     label.textContent = BIND_LABELS[act];
     const btn = document.createElement('button');
     btn.className = listening === act ? 'listening' : '';
-    btn.textContent = listening === act ? 'press a key or mouse button...' : keyName(binds[act]);
+    btn.textContent = listening === act ? 'press a key...' : keyName(binds[act]);
     btn.onclick = (e) => { if (listening) return; listening = act; renderBinds(); e.stopPropagation(); };
-    row.append(label, btn);
+    btn.oncontextmenu = (e) => { e.preventDefault(); if (listening) return; if (alt[act]) { binds[act] = alt[act]; alt[act] = ''; } else binds[act] = ''; store.set('binds', binds); store.set('binds2', alt); bindNote = `${BIND_LABELS[act]} cleared.`; renderBinds(); renderMenu(); };
+    const b2 = document.createElement('button');
+    b2.className = listening === act + ':2' ? 'listening' : '';
+    b2.textContent = listening === act + ':2' ? 'press a key...' : (alt[act] ? keyName(alt[act]) : '');
+    b2.title = 'Second key for this action. Right-click to clear.';
+    b2.onclick = (e) => { if (listening) return; listening = act + ':2'; renderBinds(); e.stopPropagation(); };
+    b2.oncontextmenu = (e) => { e.preventDefault(); if (listening) return; alt[act] = ''; store.set('binds2', alt); renderBinds(); };
+    row.append(label, btn, b2);
     box.appendChild(row);
   }
 }
 function setBind(act, code) {
-  for (const other of Object.keys(binds)) if (other !== act && binds[other] === code) binds[other] = binds[act]; // swap
+  if (act.endsWith(':2')) { // second key: a key used elsewhere is taken from that action
+    const a2 = act.slice(0, -2); let lost = null;
+    for (const o of Object.keys(binds)) { if (o !== a2 && binds[o] === code) { binds[o] = alt[o] || ''; alt[o] = ''; lost = o; } else if (o !== a2 && alt[o] === code) { alt[o] = ''; lost = o; } }
+    if (binds[a2] === code) { bindNote = ''; return; }
+    alt[a2] = code;
+    bindNote = lost ? `${keyName(code)} moved here from ${BIND_LABELS[lost]}.` : '';
+    store.set('binds', binds); store.set('binds2', alt); return;
+  }
+  let clash = null;
+  for (const other of Object.keys(binds)) if (other !== act && binds[other] === code) { binds[other] = binds[act]; clash = other; } // swap
   binds[act] = code;
-  store.set('binds', binds);
+  bindNote = clash ? `${keyName(code)} was already ${BIND_LABELS[clash]}: the two actions swapped keys.` : '';
+  for (const o of Object.keys(alt)) if (o !== act && alt[o] === code) { alt[o] = ''; }
+  if (alt[act] === code) alt[act] = '';
+  store.set('binds', binds); store.set('binds2', alt);
 }
 function finishBind(code) {
   if (code) setBind(listening, code);
@@ -214,11 +241,11 @@ window.addEventListener('wheel', (e) => {
   e.preventDefault(); e.stopPropagation();
   finishBind(e.deltaY < 0 ? 'WheelUp' : 'WheelDown');
 }, { capture: true, passive: false });
-const openBinds = () => { listening = null; renderBinds(); $('binds').classList.remove('hidden'); };
+const openBinds = () => { listening = null; bindNote = ''; renderBinds(); $('binds').classList.remove('hidden'); };
 $('controlsbtn').onclick = openBinds;
 $('controlsbtn2').onclick = openBinds;
 $('bindclose').onclick = () => { listening = null; $('binds').classList.add('hidden'); };
-$('bindreset').onclick = () => { Object.assign(binds, DEFAULT_BINDS); store.set('binds', binds); renderBinds(); renderMenu(); if (playing) buildSpellHud(); };
+$('bindreset').onclick = () => { Object.assign(binds, DEFAULT_BINDS); for (const k in alt) alt[k] = ''; store.set('binds', binds); store.set('binds2', alt); renderBinds(); renderMenu(); if (playing) buildSpellHud(); };
 
 // ------------------------------------------------------------------ crosshair
 const DEFAULT_XH = { shape: 'cross', color: '#ffffff', length: 7, thick: 2, gap: 4, opacity: 1, outline: true, dot: true };
@@ -341,67 +368,10 @@ let hsVer = 0; // bumps whenever the style changes so cached name plates are red
     hs.bScale = clamp(hs.bScale, 0.5, 1.8); hs.bOpacity = clamp(hs.bOpacity, 0.2, 1); hs.bThick = clamp(hs.bThick, 6, 20); hs.mScale = clamp(hs.mScale, 0.6, 1.5);
   }
 }
-function plateColor(ally, frac) {
-  if (hs.bMode === 'health') return frac > 0.5 ? '#4ade80' : frac > 0.25 ? '#facc15' : '#f87171';
-  if (hs.bMode === 'custom') return ally ? hs.bAlly : hs.bEnemy;
-  return ally ? '#4ade80' : '#ff5436';
-}
-const PLATE_W = 384, PLATE_H = 96;
-const PLATE_BAR = { narrow: 150, normal: 220, wide: 290, xwide: 360 };
-const PLATE_TEXT = { sm: 22, md: 28, lg: 36 };
-/** Fill style of a name for a special style: a gradient across the text, or the plain colour. */
-function nameFill(g, text, cx, color, ns) {
-  const st = PROF_STYLES.find((x) => x.id === ns);
-  if (!st || !st.stops) return color;
-  const w = g.measureText(text).width / 2, gr = g.createLinearGradient(cx - w, 0, cx + w, 0);
-  st.stops.forEach((c, i) => gr.addColorStop(st.stops.length === 1 ? 0 : i / (st.stops.length - 1), c));
-  return gr;
-}
-/** Draw text centred at (cx, y) with the outline / glow of a name style. */
-function paintName(g, text, cx, y, color, ns) {
-  g.save();
-  g.lineJoin = 'round';
-  if (ns === 'outline') { g.lineWidth = 8; g.strokeStyle = '#000'; g.strokeText(text, cx, y); g.lineWidth = 4; g.strokeStyle = '#e2b84a'; g.strokeText(text, cx, y); }
-  else { g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(text, cx, y); }
-  if (ns === 'glow') { g.shadowColor = color; g.shadowBlur = 14; }
-  g.fillStyle = nameFill(g, text, cx, color, ns);
-  g.fillText(text, cx, y);
-  g.restore();
-}
-/** Paint a name plate (icon + name, title, health bar) onto a 384x96 canvas. Used by every player plate and by the style preview. */
-function paintPlate(cv, name, hp, mh, ally, pf) {
-  const g = cv.getContext('2d'), o = pfObj(pf) || {};
-  const frac = clamp(hp / (mh || 100), 0, 1), th = Math.round(hs.bThick), bw = PLATE_BAR[hs.pWidth] || 220, fs = PLATE_TEXT[hs.pText] || 28;
-  g.clearRect(0, 0, PLATE_W, PLATE_H);
-  g.globalAlpha = hs.bOpacity;
-  g.textAlign = 'center';
-  const teamCol = ally ? '#4ade80' : '#ff7a62';
-  const nameCol = hs.pNameCol === 'player' && HEX.test(o.nc || '') ? o.nc : teamCol;
-  const title = hs.pTitle && o.t ? o.t : '';
-  let y = 0;
-  if (hs.bName) {
-    g.font = `bold ${fs}px system-ui, sans-serif`;
-    y += fs;
-    paintName(g, (hs.pIcon && o.i ? `${o.i} ` : '') + name, PLATE_W / 2, y, nameCol, hs.pNameCol === 'player' ? o.ns : '');
-    y += 4;
-  }
-  if (title && hs.bName) {
-    const ts = Math.round(fs * 0.58);
-    g.font = `bold ${ts}px system-ui, sans-serif`;
-    g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = HEX.test(o.tc || '') ? o.tc : '#fff';
-    y += ts; g.strokeText(title.toUpperCase(), PLATE_W / 2, y); g.fillText(title.toUpperCase(), PLATE_W / 2, y); y += 4;
-  }
-  const barY = Math.min(y + 4, PLATE_H - th - 6), bx = (PLATE_W - bw) / 2;
-  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(bx - 2, barY, bw + 4, th + 4);
-  g.fillStyle = plateColor(ally, frac);
-  g.fillRect(bx, barY + 2, bw * frac, th);
-  if (hs.pHp !== 'none') {
-    g.font = `bold ${Math.max(10, th)}px system-ui, sans-serif`;
-    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.85)'; g.fillStyle = '#fff';
-    const t = hs.pHp === 'percent' ? `${Math.round(frac * 100)}%` : String(Math.ceil(hp));
-    g.strokeText(t, PLATE_W / 2, barY + th); g.fillText(t, PLATE_W / 2, barY + th);
-  }
-  g.globalAlpha = 1;
+const PLATE_W = PLATE_CW, PLATE_H = PLATE_CH; // the plates are drawn by hudlayout.js (profiles for you / allies / enemies, see the nameplate editor)
+/** Paint a name plate onto its canvas with the profile of its kind ('me' | 'ally' | 'enemy'). Used by every player plate and by the style preview. */
+function paintPlate(cv, name, hp, mh, ally, pf, kind) {
+  drawPlate(cv, { name, hp, mh, ally, kind: kind || (ally ? 'ally' : 'enemy'), pf: pfObj(pf) || {} });
 }
 function applyHudStyle() {
   hsVer++;
@@ -414,9 +384,9 @@ function applyHudStyle() {
 function renderHsPreview() {
   const sample = { i: '\u{1F525}', t: 'Veteran', tc: '#ffd54a', nc: '#5fd8f0', ns: 'fire' };
   const cv = $('hsplate'); cv.width = PLATE_W; cv.height = PLATE_H;
-  paintPlate(cv, 'Enemy', 70, 100, false, sample);
+  paintPlate(cv, 'Enemy', 70, 100, false, sample, 'enemy');
   const cv2 = $('hsplate2'); cv2.width = PLATE_W; cv2.height = PLATE_H;
-  paintPlate(cv2, 'Teammate', 40, 100, true, sample);
+  paintPlate(cv2, 'Teammate', 40, 100, true, sample, 'ally');
   const n = $('hsnum'), nh = $('hsnumh');
   for (const [el, head] of [[n, false], [nh, true]]) {
     el.style.fontSize = `${head ? hs.dHead : hs.dSize}px`;
@@ -452,22 +422,8 @@ function renderHsList() {
   row('Outline', onoff('dOutline'));
   row('Motion', seg([['rise', 'Rise'], ['pop', 'Pop'], ['still', 'Still']], 'dStyle'));
   row('Lasts', slider('dTime', 300, 2000, 50));
-  head('Health bars above players');
-  row('Show', onoff('bOn'));
-  row('Size', slider('bScale', 0.5, 1.8, 0.05));
-  row('Bar thickness', slider('bThick', 6, 20, 1));
-  row('Opacity', slider('bOpacity', 0.2, 1, 0.05));
-  row('Names', onoff('bName'));
-  row('Health text', seg([['none', 'Hidden'], ['percent', 'Percent'], ['value', 'Value']], 'pHp'));
-  head('Nameplates over heads');
-  row('Show for', seg([['all', 'Everyone'], ['enemies', 'Enemies'], ['allies', 'Allies'], ['off', 'Nobody']], 'pShow'));
-  row('Width', seg([['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide'], ['xwide', 'Extra wide']], 'pWidth'));
-  row('Name size', seg([['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']], 'pText'));
-  row('Name colour', seg([['team', 'Ally / enemy'], ['player', "Player's own"]], 'pNameCol'));
-  row('Icon', onoff('pIcon'));
-  row('Title', onoff('pTitle'));
-  row('Bar colour', seg([['team', 'Team'], ['health', 'By health'], ['custom', 'Custom']], 'bMode'));
-  if (hs.bMode === 'custom') { row('Teammate colour', colour('bAlly')); row('Enemy colour', colour('bEnemy')); }
+  head('Nameplates and health bars over heads');
+  { const b = document.createElement('button'); b.textContent = 'Edit nameplates\u2026'; b.title = 'Size, place and style the plates: separate looks for you, allies and enemies, with a live preview'; b.onclick = () => openPlateEditor(); const r = document.createElement('div'); r.className = 'bindrow'; const l = document.createElement('span'); l.textContent = 'Width, height, colours, text, numbers, distance'; r.append(l, b); box.appendChild(r); }
   head('Your health bar');
   row('Size', slider('mScale', 0.6, 1.5, 0.05));
   row('Number', onoff('mNum'));
@@ -637,7 +593,7 @@ function renderPicker(ids, st, onChange) {
     const tooCostly = slot < 0 && used + s.cost > LOADOUT_BUDGET;
     const b = document.createElement('button');
     b.className = 'spellcard' + (slot >= 0 ? ' on' : '') + (tooCostly ? ' costly' : '');
-    b.innerHTML = `${slot >= 0 ? `<span class="badge">${esc(slotLabel(slot))}</span>` : ''}<span class="ic">${iconHtml(id)}</span><span><b>${s.name} <em class="cost">${s.cost} pt${s.cost > 1 ? 's' : ''}</em></b><small>${s.desc} (${s.cd}s)</small></span>`;
+    b.innerHTML = `${slot >= 0 ? `<span class="badge">${esc(slotLabel(slot))}</span>` : ''}<span class="ic">${iconHtml(id)}</span><span><b>${s.name} <em class="cost">${s.cost} pt${s.cost > 1 ? 's' : ''}</em></b><small>${esc(fillDesc(id))}</small><small class="nums">${esc(skillNumbers(id))}</small></span>`;
     b.onclick = () => {
       const a = slotArr(st);
       if (slot >= 0) a[slot] = null;
@@ -688,7 +644,27 @@ function seg(label, items, cur, onPick, req) {
   g.appendChild(row);
   return g;
 }
+let lookTab = store.get('lookTab', 'body'), lookQ = '';
+const LOOK_TABS = [['body', 'Body', 'model soldier enforcer attacker raider shadow tactical urban side'], ['head', 'Headgear', 'helm hat mask goggles beret cap'], ['shoulders', 'Shoulders', 'shoulder plates radio'], ['back', 'Back', 'pack bag back piece'], ['finish', 'Finish', 'material uniform camo'], ['pistol', 'Pistol finish', 'gun glock skin'], ['effect', 'Kill effect', 'fx kill particles'], ['colours', 'Colours', 'colour color primary secondary glow']];
 function renderLookView() {
+  renderLookBody();
+  const box = $('looklist'), n = Object.keys(SIDES).length + 1;
+  const kids = [...box.children];
+  const secOf = (i) => (i < n ? 'body' : i < n + LOOK_GROUPS.length ? ['head', 'shoulders', 'back', 'finish', 'pistol', 'effect'][i - n] : 'colours');
+  const q = lookQ.trim().toLowerCase();
+  const hits = new Set(q ? LOOK_TABS.filter(([, l, w]) => (l + ' ' + w).toLowerCase().includes(q)).map((t) => t[0]) : [lookTab]);
+  kids.forEach((k, i) => { k.hidden = !hits.has(secOf(i)); });
+  const tabs = $('looktabs'); tabs.innerHTML = '';
+  for (const [id, label] of LOOK_TABS) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = 'looktab' + (!q && id === lookTab ? ' on' : '') + (q && hits.has(id) ? ' hit' : '');
+    b.onclick = () => { lookTab = id; lookQ = ''; $('looksearch').value = ''; store.set('lookTab', id); renderLookView(); };
+    tabs.appendChild(b);
+  }
+  { const BL = { body: 'Your soldier. In team matches the first team plays Enforcers and the second Attackers.', head: 'Headgear worn over the body\u2019s own head gear.', shoulders: 'Plates, radios and rank tabs.', back: 'Packs, bags and cases.', finish: 'Uniform finish.', pistol: 'Finish for your pistol. Everyone sees it; it never changes how you fight.', effect: 'The burst of light when you take someone down.', colours: 'Primary, secondary and glow colours.' };
+    $('lookblurb').textContent = q ? 'Search results. Everyone sees your look; it never changes how you fight.' : (BL[lookTab] || ''); }
+  if (q && !hits.size) { const e = document.createElement('div'); e.className = 'dim'; e.textContent = 'Nothing matches that. Try a slot name like "hat", "pack" or "glow".'; box.appendChild(e); }
+}
+function renderLookBody() {
   const box = $('looklist');
   box.innerHTML = '';
   for (const [sid, side] of Object.entries(SIDES)) {
@@ -729,7 +705,7 @@ function openSub(id) {
   $('side').classList.add('looking');
   for (const v of SUBS) $(v).classList.toggle('hidden', v !== id);
   $('side').scrollTop = 0;
-  if (id === 'lookview') renderLookView();
+  if (id === 'lookview') { lookQ = ''; if ($('looksearch')) $('looksearch').value = ''; renderLookView(); }
 }
 function closeSub() {
   $('side').classList.remove('looking');
@@ -742,6 +718,7 @@ $('skillbtn').onclick = () => openSub('skillview');
 $('optbtn').onclick = () => openSub('optview');
 $('lookdone').onclick = closeSub;
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = closeSub;
+if ($('looksearch')) $('looksearch').oninput = (e) => { lookQ = e.target.value; renderLookView(); };
 $('lookrandom').onclick = () => { cfg.look = clampLook(randomLook(), myLevel()); lookChanged(); };
 $('lookreset').onclick = () => { cfg.look = sanitizeLook(DEFAULT_LOOK); lookChanged(); };
 
@@ -758,6 +735,7 @@ function renderMenu() {
   $('ql').classList.toggle('on', cfg.quality === 'low');
   $('sens').value = cfg.sens;
   $('sensv').textContent = Number(cfg.sens).toFixed(2);
+  $('sfxvol').value = sfxLevel; $('sfxvolv').textContent = `${Math.round(sfxLevel * 100)}%`;
   $('vol').value = cfg.volume; $('volv').textContent = `${Math.round(cfg.volume * 100)}%`;
   for (const b of document.querySelectorAll('#teampick button')) b.classList.toggle('on', Number(b.dataset.team) === cfg.team);
   // MMO-style drop-downs in the Match panel
@@ -807,6 +785,7 @@ $('volsel').onchange = (e) => { const v = $('vol'); v.value = e.target.value; v.
 for (const b of document.querySelectorAll('#teampick button')) b.onclick = () => { cfg.team = Number(b.dataset.team); renderMenu(); };
 $('qh').onclick = () => { cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('ql').onclick = () => { cfg.quality = 'low'; renderMenu(); applyQuality(); setPreview(effLook()); };
+$('sfxvol').oninput = (e) => { sfxLevel = Number(e.target.value); store.set('sfxVol', sfxLevel); if (sfxBus) sfxBus.gain.value = sfxLevel; $('sfxvolv').textContent = `${Math.round(sfxLevel * 100)}%`; if (audio()) SFX.hitBody(); };
 $('vol').oninput = (e) => { setVolume(Number(e.target.value)); store.set('volume', cfg.volume); $('volv').textContent = `${Math.round(cfg.volume * 100)}%`; if (audio()) { SFX.hitBody(); } };
 $('sens').oninput = (e) => { cfg.sens = Number(e.target.value); $('sensv').textContent = cfg.sens.toFixed(2); };
 $('ver').textContent = `v${CLIENT_VERSION}`;
@@ -877,18 +856,20 @@ const gunLight = new THREE.DirectionalLight(0xffffff, 1.2);
 gunLight.position.set(1, 2, 2);
 gunScene.add(gunLight);
 const gun = new THREE.Group();
-let GUN_X = 0.15, GUN_Y = -0.23, GUN_Z = -0.52, GUN_SCALE = 1.0; const GUN_X0 = 0.15, GUN_Y0 = -0.23, GUN_SCALE0 = 1.0; // GUN_* follow the HUD editor's 'Gun and hands' box (applyViewmodelHud); // viewmodel placement: tune here (the pistol is 0.26 long; Counter-Strike's sits low and to the right with the forearm leaving the bottom corner)
+let GUN_X = 0.15, GUN_Y = -0.23, GUN_Z = -0.52, GUN_SCALE = 1.0; const GUN_X0 = 0.15, GUN_Y0 = -0.23, GUN_Z0 = -0.52, GUN_SCALE0 = 1.0, GUN_RX0 = 0.05, GUN_RY0 = 0.16, GUN_RZ0 = -0.04; // GUN_* follow the HUD editor's 'Gun and hands' settings (applyViewmodelHud); // viewmodel placement: tune here (the pistol is 0.26 long; Counter-Strike's sits low and to the right with the forearm leaving the bottom corner)
 gun.position.set(GUN_X, GUN_Y, GUN_Z);
 gun.rotation.set(0.05, 0.16, -0.04);
 gunScene.add(gun);
 let animCfg = { ...DEFAULT_ANIM }; // the dev panel's animation editor can replace these (see assets.js)
 let seenAssetVer = 0;
 let gunKey = '', gunRifle = null, vmHands = null, vmLeft = null, vmReadyK = 0;
+let vmMats = [], vmSleeve0 = 0x4d4b3f, vmSet = hudViewmodel(); // the glove / sleeve materials (the editor recolours them) and the editor's settings in force
 /** The gloved hands and sleeves of the viewmodel, in the pistol's own frame (origin: middle of the grip, muzzle -Z, slide up +Y). side 1 = right hand (grips from behind), -1 = left (cups the grip from below and the left). */
 function buildViewHand(side, sleeve) {
   const g = new THREE.Group();
   const glove = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.85, metalness: 0.05 });
   const cloth = new THREE.MeshStandardMaterial({ color: sleeve, roughness: 0.95 });
+  vmMats.push({ m: glove, glove: true }, { m: cloth, glove: false });
   const box = (w, h, d, x, y, z, m, rx = 0, ry = 0, rz = 0) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.rotation.set(rx, ry, rz); g.add(me); return me; };
   if (side > 0) {
     box(0.056, 0.075, 0.045, 0.0, -0.01, 0.04, glove, 0.1);          // palm behind the grip
@@ -911,17 +892,48 @@ function buildViewHand(side, sleeve) {
   return g;
 }
 /** (Re)build the first-person pistol in the finish you wear, with the hands of your side's uniform. */
-/** The HUD editor moves/resizes the gun: pixels on screen become offsets at the gun's depth. */
+/** The HUD editor's 'Gun and hands' settings (hudlayout.js): the screen offset in pixels becomes an offset at the gun's depth; depth, scale, rotation, field of view and hand colours follow. */
 let vmHudKey = '';
 function applyViewmodelHud() {
-  const v = hudViewmodel(), key = `${v.dx},${v.dy},${v.s},${v.hide},${innerHeight}`;
-  if (key === vmHudKey) return; vmHudKey = key;
-  const perPx = (2 * Math.abs(GUN_Z) * Math.tan((70 * Math.PI) / 360)) / Math.max(1, innerHeight); // gunCam fov is 70
-  GUN_X = GUN_X0 + v.dx * perPx; GUN_Y = GUN_Y0 - v.dy * perPx; GUN_SCALE = GUN_SCALE0 * v.s;
-  gun.position.x = GUN_X; gun.position.y = GUN_Y;
+  const v = hudViewmodel(), key = `${v.dx},${v.dy},${v.s},${v.hide},${v.z},${v.yaw},${v.pitch},${v.roll},${v.fov},${v.hands},${v.hand},${v.sleeve},${innerHeight}`;
+  if (key === vmHudKey) return; vmHudKey = key; vmSet = v;
+  if (gunCam.fov !== v.fov) { gunCam.fov = v.fov; gunCam.updateProjectionMatrix(); }
+  GUN_Z = GUN_Z0 + v.z;
+  const perPx = (2 * Math.abs(GUN_Z0) * Math.tan((v.fov * Math.PI) / 360)) / Math.max(1, innerHeight), depth = Math.abs(GUN_Z) / Math.abs(GUN_Z0); // moving it deeper keeps its place on screen
+  GUN_X = (GUN_X0 + v.dx * perPx) * depth; GUN_Y = (GUN_Y0 - v.dy * perPx) * depth; GUN_SCALE = GUN_SCALE0 * v.s;
   if (gunRifle) gunRifle.scale.setScalar(GUN_SCALE);
-  if (vmHands) vmHands.scale.setScalar(GUN_SCALE);
+  if (vmHands) { vmHands.scale.setScalar(GUN_SCALE); vmHands.visible = v.hands; }
+  for (const x of vmMats) x.m.color.set(x.glove ? v.hand || 0x17181a : v.sleeve || vmSleeve0);
   gun.userData.hudHide = v.hide;
+}
+/** The gun's per-frame motion: idle sway, recoil (kick), the muzzle flash and the support hand (comes up when a skill is ready, or always / never as set in the HUD editor). */
+function updateViewmodel(dt, now, anyReady) {
+  kick = Math.max(0, kick - dt * 0.5);
+  flashT = Math.max(0, flashT - dt);
+  applyViewmodelHud();
+  const v = vmSet, t = now / 1000, sw = v.sway;
+  gun.position.set(GUN_X + Math.sin(t * 1.3) * 0.0018 * sw, GUN_Y + Math.sin(t * 1.9 + 1) * 0.0022 * sw, GUN_Z + kick * 2 * v.rec);
+  gun.rotation.set(GUN_RX0 + v.pitch + kick * 3.2 * v.rec + Math.sin(t * 1.1) * 0.004 * sw, GUN_RY0 + v.yaw + Math.sin(t * 0.8) * 0.005 * sw, GUN_RZ0 + v.roll); // the muzzle climbs with each shot
+  gun.userData.flash.visible = flashT > 0;
+  vmReadyK += ((v.left === 'always' ? 1 : v.left === 'off' ? 0 : anyReady ? 1 : 0) - vmReadyK) * Math.min(1, dt * 12);
+  if (vmLeft) { vmLeft.position.set(-0.16 * (1 - vmReadyK), -0.22 * (1 - vmReadyK), 0.1 * (1 - vmReadyK)); vmLeft.visible = vmReadyK > 0.02; }
+}
+/** Where the gun and hands are on screen (for the HUD editor's frame around them). */
+const _vmBox = new THREE.Box3(), _vmV = new THREE.Vector3();
+function vmScreenRect() {
+  if (!gunRifle) return null;
+  gunScene.updateMatrixWorld(true); gunCam.updateMatrixWorld(true);
+  _vmBox.makeEmpty(); _vmBox.expandByObject(gunRifle); // the pistol (the hands follow it; their long sleeves would make the frame huge)
+  if (_vmBox.isEmpty()) return null;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (let i = 0; i < 8; i++) {
+    _vmV.set(i & 1 ? _vmBox.max.x : _vmBox.min.x, i & 2 ? _vmBox.max.y : _vmBox.min.y, i & 4 ? _vmBox.max.z : _vmBox.min.z).project(gunCam);
+    const px = (_vmV.x + 1) / 2 * innerWidth, py = (1 - _vmV.y) / 2 * innerHeight;
+    x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+  }
+  { const px = (x1 - x0) * 0.12, py = (y1 - y0) * 0.12; x0 -= px; x1 += px; y0 -= py; y1 += py; } // a little room around it to grab
+  x0 = clamp(x0, 6, innerWidth - 46); y0 = clamp(y0, 6, innerHeight - 36); x1 = clamp(x1, x0 + 40, innerWidth - 6); y1 = clamp(y1, y0 + 30, innerHeight - 6);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 function setViewGun(look) {
   const key = `${look.gun}|${look.glow}|${look.model}|${assetVer}`;
@@ -929,18 +941,20 @@ function setViewGun(look) {
   gunKey = key;
   if (gunRifle) gun.remove(gunRifle);
   if (vmHands) gun.remove(vmHands);
-  const rifle = customGun(true) || buildRifle(look.gun, look.glow, { flash: true });
+  const rifle = customGun(true) || buildRifle(look.gun, look.glow, { flash: true, view: true });
   rifle.scale.setScalar(GUN_SCALE);
   gun.add(rifle);
   gunRifle = rifle;
   gun.userData.flash = rifle.userData.flash;
   const sleeve = (MODELS[look.model] || MODELS[DEFAULT_MODEL]).side === 'attacker' ? 0x4d4b3f : 0x2c3a31;
+  vmSleeve0 = sleeve; vmMats = [];
   vmHands = new THREE.Group();
   vmHands.scale.setScalar(GUN_SCALE);
   vmHands.add(buildViewHand(1, sleeve));
   vmLeft = buildViewHand(-1, sleeve);
   vmHands.add(vmLeft);
   gun.add(vmHands);
+  vmHudKey = ''; // the editor's colours and visibility go onto the new hands
 }
 setViewGun(effLook());
 function drawFrame(showGun) {
@@ -975,7 +989,7 @@ function markTexture() {
 function makeEntity(pd) {
   const color = colorOf(pd.tm);
   const group = new THREE.Group();
-  const model = customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
+  const model = customRigBody(color) || customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
   group.add(model);
   // Polymorph: a little sheep stands in for the soldier
   const sheep = new THREE.Group();
@@ -1057,10 +1071,11 @@ function setPreview(look) {
 
 function drawTag(ent, pd, ally) {
   const label = pd.n;
-  const key = `${label}|${pd.hp}|${pd.mh}|${ally}|${hsVer}|${pd.pf ? pd.pf.join('~') : ''}`;
+  const kind = pd.id === myId ? 'me' : ally ? 'ally' : 'enemy';
+  const key = `${label}|${pd.hp}|${pd.mh}|${kind}|${hsVer}|${plateVersion()}|${pd.pf ? pd.pf.join('~') : ''}`;
   if (key === ent.key) return;
   ent.key = key;
-  paintPlate(ent.cv, label, pd.hp, pd.mh, ally, pd.pf);
+  paintPlate(ent.cv, label, pd.hp, pd.mh, ally, pd.pf, kind);
   ent.tex.needsUpdate = true;
 }
 
@@ -1515,7 +1530,8 @@ async function showPatches() {
       pnCache[pnWhich] = (await (await fetch(url, { cache: 'no-store' })).json()).patches || [];
     }
     const j = { patches: pnCache[pnWhich] };
-    box.insertAdjacentHTML('beforeend', (j.patches || []).map((p) => `<div class="pn"><h3>v${esc(p.version)} &middot; ${esc(p.title)}<small>${esc(p.date)}</small></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join(''));
+    { const seenV = store.get('patchSeen', ''); const cv = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let k = 0; k < 3; k++) { const d = (x[k] || 0) - (y[k] || 0); if (d) return d; } return 0; };
+      box.insertAdjacentHTML('beforeend', (j.patches || []).map((p, i) => { const fresh = pnWhich === 'aim' && !!seenV && cv(p.version, seenV) > 0; return `<section class="mm-patch${i === 0 ? ' latest' : ''}${fresh ? ' fresh' : ''}"><h3><span class="pv">v${esc(p.version)}</span><span class="pt">${esc(p.title)}</span>${p.by ? `<span class="pby">by ${esc(p.by)}</span>` : ''}${fresh ? '<span class="pnew">NEW</span>' : i === 0 ? '<span class="pnew">Latest</span>' : ''}<span class="pd">${esc(p.date)}</span></h3><ul>${(p.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></section>`; }).join('')); }
     box.querySelector('.empty')?.remove();
   } catch { const e = box.querySelector('.empty'); if (e) e.textContent = pnWhich === 'aim' ? 'Could not load the patch notes.' : 'MMO Arena did not answer. It may be asleep; try again in a minute.'; }
 }
@@ -1729,6 +1745,7 @@ $('specfree').onclick = () => specFree(!sp2.free);
 $('specthird').onclick = () => specThird(!sp2.third);
 
 function startSpectate(roomId) {
+  if (String(roomId).startsWith('replay:')) return startReplay(String(roomId).slice(7));
   searching = false;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
@@ -1737,6 +1754,36 @@ function startSpectate(roomId) {
   };
   ws.onmessage = wsHandler;
   ws.onclose = () => { if (playing) showMessage('Disconnected', 'The server connection was lost.'); };
+}
+// Replay player (staff, from the admin Replays tab): the saved snapshots go through the same path as a live spectated match.
+async function startReplay(id) {
+  searching = false;
+  let j = null;
+  try { const r = await fetch('/api/admin/replay?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } }); if (r.ok) j = await r.json(); } catch { j = null; }
+  if (!j || !j.frames || !j.frames.length) { showMessage('Replay', 'Could not load that replay.'); return; }
+  const m = j.meta, hz = m.hz || 10, n = j.frames.length;
+  wsHandler({ data: JSON.stringify({ t: 'welcome', spec: true, id: -1, team: 0, mode: m.mode, map: m.map, ranked: !!m.ranked, loadout: [], name: 'Replay' }) });
+  let pos = 0, playingR = true, speed = 1, last = performance.now(), shown = -1;
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;display:flex;gap:8px;align-items:center;background:#000a;color:#fff;padding:6px 10px;border-radius:8px;font:13px sans-serif';
+  const pb = document.createElement('button'), sp = document.createElement('select'), sk = document.createElement('input'), tm = document.createElement('span'), lv = document.createElement('button');
+  pb.textContent = 'Pause'; lv.textContent = 'Leave';
+  for (const v of [0.25, 0.5, 1, 2, 4]) { const o = document.createElement('option'); o.value = String(v); o.textContent = v + 'x'; if (v === 1) o.selected = true; sp.appendChild(o); }
+  sk.type = 'range'; sk.min = '0'; sk.max = String(n - 1); sk.value = '0'; sk.style.width = '240px';
+  bar.append(pb, sp, sk, tm, lv); document.body.appendChild(bar);
+  const show = (i) => { if (i === shown) return; shown = i; onSnapshot({ ...j.frames[i] }); sk.value = String(i); tm.textContent = `${Math.floor(i / hz / 60)}:${String(Math.floor(i / hz) % 60).padStart(2, '0')} / ${Math.floor((n - 1) / hz / 60)}:${String(Math.floor((n - 1) / hz) % 60).padStart(2, '0')}`; };
+  pb.onclick = () => { if (!playingR && pos >= n - 1) pos = 0; playingR = !playingR; pb.textContent = playingR ? 'Pause' : 'Play'; };
+  sp.onchange = () => { speed = Number(sp.value) || 1; };
+  sk.oninput = () => { pos = Number(sk.value); show(Math.floor(pos)); };
+  lv.onclick = () => location.reload();
+  show(0);
+  setInterval(() => {
+    const now = performance.now(), dt = (now - last) / 1000; last = now;
+    if (!playingR) return;
+    pos = Math.min(n - 1, pos + dt * hz * speed);
+    show(Math.floor(pos));
+    if (pos >= n - 1) { playingR = false; pb.textContent = 'Play'; }
+  }, 33);
 }
 async function loadGames() {
   const box = $('gamelist');
@@ -1818,9 +1865,12 @@ function onSnapshot(d) {
 
 function nameOf(id) { const p = latest && latest.byId[id]; return p ? p.n : '?'; }
 
+const shotAt = new Map(); // player id -> when they last fired (the soldier's gun arm kicks with it)
 function handleEvent(ev, d) {
+  gateSfx(ev, csfx); // the dev's sound for this effect plays and the built-in beeps of this event stay quiet
   const cam = camera.position;
   if (ev.k === 'shot') {
+    shotAt.set(ev.id, performance.now() / 1000);
     if (ev.id === myId) return;
     const shooter = d.byId[ev.id];
     if (ev.sk && (ev.sk === 'shockwave' || ev.sk === 'polymorph' || ev.sk === 'grapple')) return; // those draw their own beam
@@ -1934,14 +1984,14 @@ function updateRoster(d) {
 }
 
 // ------------------------------------------------------------------ input
-const held = (act) => !!keys[binds[act]];
+const held = (act) => !!keys[binds[act]] || (!!alt[act] && !!keys[alt[act]]);
 /** A key / mouse button / wheel notch went down: cast skills, queue a shot (semi-auto: one press = one shot). */
 function pressCode(code) {
   keys[code] = true;
-  if (code === binds.skill1) castQ = true;
-  if (code === binds.skill2) castE = true;
-  if (code === binds.skill3) castR = true;
-  if (code === binds.shoot) shootBuf = 0.14; // short buffer so fast clicks are not lost
+  if (isBind(code, 'skill1')) castQ = true;
+  if (isBind(code, 'skill2')) castE = true;
+  if (isBind(code, 'skill3')) castR = true;
+  if (isBind(code, 'shoot')) shootBuf = 0.14; // short buffer so fast clicks are not lost
 }
 // F2: the dev + admin tools window anywhere (menu, match, watching); Shift+F2 switches tab; owners only
 let devTab = 'dev';
@@ -1967,8 +2017,8 @@ window.addEventListener('keydown', (e) => {
     if (sp2.free) { keys[e.code] = true; if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); return; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') specCycle(1); else if (e.code === 'ArrowLeft' || e.code === 'KeyA') specCycle(-1); return;
   }
-  if (locked || e.code !== binds.shoot) pressCode(e.code);
-  if (e.code === 'Space' || e.code === binds.jump || e.code.startsWith('Arrow')) e.preventDefault();
+  if (locked || !isBind(e.code, 'shoot')) pressCode(e.code);
+  if (e.code === 'Space' || isBind(e.code, 'jump') || e.code.startsWith('Arrow')) e.preventDefault();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; shootBuf = 0; });
@@ -2302,7 +2352,7 @@ function viewTick(now) {
 }
 
 function localShot() {
-  shotCount++;
+  shotCount++; shotAt.set(myId, performance.now() / 1000);
   const [dx, dy, dz] = lookDir(yaw, pitch);
   const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
@@ -2415,7 +2465,9 @@ function render(dt, now) {
     }
     world.update(now, camera);
     animateZones(now);
-    drawFrame(false);
+    const vmPreview = hudEditing() && !!gunRifle; // the HUD editor shows the real 3D gun and hands over the showroom
+    if (vmPreview) { updateViewmodel(dt, now, false); gun.visible = !vmSet.hide; }
+    drawFrame(vmPreview && !vmSet.hide);
     return;
   }
   if (viewOffsetOn) { camera.clearViewOffset(); viewOffsetOn = false; }
@@ -2441,7 +2493,7 @@ function render(dt, now) {
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y) });
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id) });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
@@ -2459,13 +2511,20 @@ function render(dt, now) {
     const crouching = !!(pd.sf & 16);
     ent.cy += ((crouching ? (animCfg.crouch || 0.78) : 1) - ent.cy) * Math.min(1, dt * 14);
     ent.group.scale.set(1, ent.model.userData.knight ? 1 : ent.cy, 1); // a rigged body crouches with its knees (squashing it as well would bend it twice)
-    ent.sprite.scale.set(2.6 * hs.bScale, (0.65 * hs.bScale) / (ent.model.userData.knight ? 1 : ent.cy), 1);
     ent.eye = crouching ? 1.25 : EYE_H;
     const ally = !inFfa && pd.tm === myTeam;
-    ent.sprite.visible = hs.bOn && hs.pShow !== 'off' && !(hs.pShow === 'enemies' && ally) && !(hs.pShow === 'allies' && !ally);
+    { // the nameplate profile of this player's kind (you / ally / enemy): size, height, fading and visibility (see the nameplate editor)
+      const prof = plateProfile(pd.id === myId ? 'me' : ally ? 'ally' : 'enemy');
+      const pw = plateWorld(prof, Math.hypot(camera.position.x - s.x, camera.position.y - s.y, camera.position.z - s.z));
+      ent.sprite.scale.set(pw.w, pw.h / (ent.model.userData.knight ? 1 : ent.cy), 1);
+      ent.sprite.center.set(0.5, pw.cy); ent.sprite.position.y = pw.y;
+      ent.sprite.material.opacity = pw.alpha;
+      ent.sprite.visible = prof.show && pw.alpha > 0.02;
+      ent.plateWall = prof.wall;
+    }
     drawTag(ent, pd, ally);
     // teammates' plates show through walls; an enemy's plate is only visible while you can actually see the enemy
-    const seeThrough = ally || marked;
+    const seeThrough = ent.plateWall === 'always' || (ent.plateWall !== 'never' && (ally || marked));
     if (ent.plateAlly !== seeThrough) { ent.plateAlly = seeThrough; ent.sprite.material.depthTest = !seeThrough; ent.sprite.material.needsUpdate = true; }
     if (pd.a && ally && !spectateTarget) spectateTarget = ent;
   }
@@ -2521,17 +2580,10 @@ function render(dt, now) {
   updateFloaters(now);
 
   // viewmodel recoil + muzzle flash
-  kick = Math.max(0, kick - dt * 0.5);
-  flashT = Math.max(0, flashT - dt);
-  applyViewmodelHud();
-  gun.position.z = GUN_Z + kick * 2;
-  gun.rotation.x = 0.05 + kick * 3.2; // the muzzle climbs with each shot
-  gun.userData.flash.visible = flashT > 0;
   { // a skill is ready: the off hand comes up and cups the grip (Counter-Strike's two-handed hold), the same cue other players see on your body
     let anyReady = false;
     if (meAlive) for (let i = 0; i < meLoadout.length; i++) if (Math.max(0, (meCd[i] || 0) - (now - cdAt) / 1000) <= 0.05) anyReady = true;
-    vmReadyK += ((anyReady ? 1 : 0) - vmReadyK) * Math.min(1, dt * 12);
-    if (vmLeft) { vmLeft.position.set(-0.16 * (1 - vmReadyK), -0.22 * (1 - vmReadyK), 0.1 * (1 - vmReadyK)); vmLeft.visible = vmReadyK > 0.02; }
+    updateViewmodel(dt, now, anyReady);
   }
 
   animateZones(now);
@@ -2693,11 +2745,27 @@ window.__aim = {
 // HUD customization: drag, resize and hide the parts of the in-game HUD
 fetch('/api/hudlayout').then((r) => r.json()).then((j) => { if (j && j.layout) { setHudDefault(j.layout); applyHudLayout(); } }).catch(() => {});
 applyHudLayout();
-hudBind({ token: () => token, account: () => account, onStyle: (j) => { Object.assign(hs, DEFAULT_HS, j); applyHudStyle(); }, openPlates: () => openHs() });
-$('hudlbtn').textContent = '\u25A6 HUD editor'; $('hudlbtn').onclick = () => editHudLayout();
+hudBind({
+  token: () => token, account: () => account, onStyle: (j) => { Object.assign(hs, DEFAULT_HS, j); applyHudStyle(); }, openPlates: () => openPlateEditor(),
+  vmRect: vmScreenRect, vmShot: () => { kick = 0.09; flashT = 0.05; }, // the editor's frame over the real 3D gun, and its test shot
+  hs: () => hs, legacyHs: () => hs, hsSet: (patch) => { Object.assign(hs, patch); store.set('hudstyle', hs); applyHudStyle(); hudSyncSoon(); }, // damage numbers and your health bar are set from the editor too
+  openCrosshair: () => openXh(), profStyles: () => PROF_STYLES,
+});
+/** Open the HUD editor from the main menu, or over a match from the pause screen (the pause card steps aside meanwhile and comes back). */
+function openHudEditor() {
+  const pauseWas = !$('pause').classList.contains('hidden');
+  $('pause').classList.add('hidden');
+  editHudLayout(() => { if (playing && !locked && pauseWas) $('pause').classList.remove('hidden'); });
+}
+$('hudlbtn').textContent = '\u25A6 HUD editor'; $('hudlbtn').onclick = openHudEditor;
+{ const hb = document.createElement('button'); hb.id = 'hudbtn2'; hb.textContent = '\u25A6 HUD editor'; hb.title = 'Move, resize and restyle every part of the HUD, the gun and the nameplates'; hb.onclick = openHudEditor; const anchor = $('reportbtn'); if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(hb, anchor); }
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
-loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
+loadTuning(SPELLS, MAPS, ICON).then((j) => {
+  // the live game numbers (global rules and per-skill numbers) also drive this client's own prediction, or movement would not match the server
+  try { if (j && j.nums) applyNums(j.nums); me.speed = (MODELS[meModel] || MODELS[DEFAULT_MODEL]).speed; } catch { /* base numbers */ }
+  try { renderMenu(); } catch { /* menu not ready */ }
+});
 loadAssets(); for (const id of RIGGED_LOOKS) loadKnight(id); autoWindows();
 $('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, watch: (rid) => startSpectate(rid), powers: account && !account.owner ? account.powers : null });
 // the staff buttons only exist for signed-in staff: a guest sees neither
@@ -2722,3 +2790,93 @@ const syncHeader = () => {
 };
 syncHeader();
 setInterval(syncHeader, 500);
+
+// ------------------------------------------------------------------ MMO parity: settings, click sounds, tips, tours (menu UI only)
+{
+  const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn); };
+  const setCls = (c, v) => document.body.classList.toggle(c, !!v);
+  // ---- accessibility + sound mixer settings (saved per browser)
+  const ui = { scale: Number(store.get('uiScale', 1)) || 1, cb: store.get('colorblind', 'off'), rm: !!store.get('reduceMotion', false), tips: store.get('showTips', true) !== false, bright: Number(store.get('brightness', 1)) || 1, uivol: Number(store.get('uiVol', 0.6)) };
+  const applyUi = () => {
+    document.documentElement.style.setProperty('--ui', String(ui.scale));
+    for (const k of ['protan', 'deutan', 'tritan']) setCls('cb-' + k, ui.cb === k);
+    setCls('rm', ui.rm);
+    const cv = $('c'); if (cv) cv.style.filter = ui.cb !== 'off' ? `url(#cb${ui.cb[0].toUpperCase()}${ui.cb.slice(1)}) brightness(${ui.bright})` : (ui.bright !== 1 ? `brightness(${ui.bright})` : '');
+    const tp = $('mmtip'); if (tp) tp.style.display = ui.tips ? '' : 'none';
+  };
+  const syncOpts = () => {
+    if (!$('uiscale')) return;
+    $('uiscale').value = String(ui.scale); $('cbsel').value = ui.cb; $('rmtog').checked = ui.rm; $('rmval').textContent = ui.rm ? 'On' : 'Off';
+    $('tipstog').checked = ui.tips; $('tipsval').textContent = ui.tips ? 'On' : 'Off';
+    $('bright').value = ui.bright; $('brightv').textContent = `${Math.round(ui.bright * 100)}%`;
+    $('uivol').value = ui.uivol; $('uivolv').textContent = `${Math.round(ui.uivol * 100)}%`;
+  };
+  on('uiscale', 'change', (e) => { ui.scale = Number(e.target.value) || 1; store.set('uiScale', ui.scale); applyUi(); });
+  on('cbsel', 'change', (e) => { ui.cb = e.target.value; store.set('colorblind', ui.cb); applyUi(); });
+  on('rmtog', 'change', (e) => { ui.rm = e.target.checked; store.set('reduceMotion', ui.rm); $('rmval').textContent = ui.rm ? 'On' : 'Off'; applyUi(); });
+  on('tipstog', 'change', (e) => { ui.tips = e.target.checked; store.set('showTips', ui.tips); $('tipsval').textContent = ui.tips ? 'On' : 'Off'; applyUi(); });
+  on('bright', 'input', (e) => { ui.bright = Number(e.target.value); store.set('brightness', ui.bright); $('brightv').textContent = `${Math.round(ui.bright * 100)}%`; applyUi(); });
+  on('uivol', 'input', (e) => { ui.uivol = Number(e.target.value); store.set('uiVol', ui.uivol); $('uivolv').textContent = `${Math.round(ui.uivol * 100)}%`; uiClick(); });
+  applyUi(); syncOpts();
+  $('optbtn')?.addEventListener('click', syncOpts);
+
+  // ---- a soft tick on every menu button (MMO plays one too); not in a match
+  function uiClick() {
+    if (playing || ui.uivol <= 0 || cfg.volume <= 0) return;
+    beep(660, 0.045, 'sine', 0.05 * ui.uivol * 2, -180);
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest && e.target.closest('button, .tile, select, .tour-btns button');
+    if (b && !b.disabled) uiClick();
+  }, true);
+
+  // ---- tips (the same idea as MMO's tips.ts); only facts that are true in Aim Arena
+  const TIPS = [
+    'Headshots hit harder than body shots; the damage number turns gold.',
+    'Skills are picked in the Skills menu. Your loadout has a point budget, so choose what suits your style.',
+    'Every key can be changed in Options, Keybinds. Mouse buttons and the wheel work too.',
+    'Daily challenges give bonus XP. Kills on bots do not count towards them.',
+    'The Practice range is a safe place to warm up your aim: moving dummies and infinite ammo.',
+    'Rank up your account to unlock more looks. Everyone has the same health and speed, looks are cosmetic.',
+    'Press F11 for full screen. The HUD can be moved and resized with the HUD layout editor.',
+    'Free-for-all: eight players, every player for themselves. First to 20 kills wins.',
+    'Sign in to keep your rating, level and settings on any device.',
+    'Reduced motion, a larger UI and colour-blind modes are in Options, Accessibility.',
+  ];
+  let tipI = Math.floor(Math.random() * TIPS.length);
+  const showTip = () => { const t = $('mmtip'); if (t) t.innerHTML = `<b>Tip</b>${esc(TIPS[tipI])}`; const q = $('searchtip'); if (q) q.innerHTML = `<b>Tip</b>${esc(TIPS[(tipI + 3) % TIPS.length])}`; };
+  showTip();
+  setInterval(() => { if (!document.hidden) { tipI = (tipI + 1) % TIPS.length; showTip(); } }, 14000);
+
+  // tours and the Help window live in /ui-tours.js; they reach the menu through these hooks
+  window.AimUI = { store, esc, openSub, closeSub, isPlaying: () => playing };
+  import('/ui-tours.js').catch(() => {});
+
+
+  // ---- MMO-style modal header: the title on the left, a small Close button on the right (the bottom Close button is hidden)
+  for (const id of ['games', 'fr', 'lb', 'daily', 'prof']) {
+    const m = $(id); const card = m && m.querySelector('.card'); const h = card && card.querySelector('h2'); if (!h || h.parentElement.classList.contains('mm-modal-head')) continue;
+    const cb = [...card.querySelectorAll('button')].find((b) => /close$/.test(b.id) && !b.classList.contains('playbtn')); if (!cb) continue;
+    const head = document.createElement('div'); head.className = 'mm-modal-head'; h.replaceWith(head); head.append(h);
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'mm-small'; x.textContent = 'Close'; x.onclick = () => cb.click(); head.append(x);
+    cb.classList.add('mm-bottom-close');
+  }
+  // ---- patch notes: unseen badge on the header icon (the number of newer entries) and NEW marks
+  const cmpV = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let k = 0; k < 3; k++) { const d = (x[k] || 0) - (y[k] || 0); if (d) return d; } return 0; };
+  const badge = document.createElement('span'); badge.className = 'hdr-badge new hidden';
+  $('h_patchbtn')?.appendChild(badge);
+  window.__patchSeen = () => store.get('patchSeen', '');
+  fetch('/api/patches', { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+    const list = j.patches || []; if (!list.length) return;
+    const seen = store.get('patchSeen', null);
+    if (seen === null) { store.set('patchSeen', list[0].version); return; } // first visit: nothing is "news" yet
+    const n = list.filter((p) => cmpV(p.version, seen) > 0).length;
+    if (n) { badge.textContent = String(n); badge.classList.remove('hidden'); }
+  }).catch(() => {});
+  on('patchbtn', 'click', () => setTimeout(() => {
+    const seen = store.get('patchSeen', '');
+    const first = pnCache.aim && pnCache.aim[0];
+    if (first) { store.set('patchSeen', first.version); badge.classList.add('hidden'); }
+    for (const h of document.querySelectorAll('#pnlist .pn')) { const v = (h.querySelector('h3')?.textContent.match(/^v([\d.]+)/) || [])[1]; if (v && seen && cmpV(v, seen) > 0) h.classList.add('unseen'); }
+  }, 4000));
+}

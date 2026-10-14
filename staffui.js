@@ -6,11 +6,15 @@ const input = (type, ph, w) => { const i = $el('input'); i.type = type; if (ph) 
 const sel = (opts) => { const s = document.createElement('select'); for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); } return s; };
 
 export function staffTab(tab, body, k) {
-  const { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload, owner } = k;
+  const { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload, owner, token } = k;
   if (tab === 'matches') return matchesTab(body, { api, say, may, tbl, watch, owner });
   if (tab === 'bots') return botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch });
   if (tab === 'requests') return requestsTab(body, { api, say, tbl });
   if (tab === 'server') return serverTab(body, { api, say, may });
+  if (tab === 'time') return timeTab(body, { api, say, tbl });
+  if (tab === 'replays') return replaysTab(body, { api, say, tbl, watch, token });
+  if (tab === 'proposals') return proposalsTab(body, { api, say, tbl, SPELLS: k.SPELLS });
+  if (tab === 'log') return logTab(body, { tbl, data: k.data });
   if (tab === 'accounts') return accountsTab(body, { api, say, may, tbl, reload, owner });
 }
 
@@ -138,6 +142,10 @@ async function accountsTab(body, { api, say, may, tbl, reload, owner }) {
         const rs = $el('button', 'dsmall', 'Reset stats'); rs.onclick = async () => { if (!confirm(`Reset all of ${u.username}'s stats and rating?`)) return; const x = await api('/api/admin/player', { username: u.username, action: 'reset' }); say(x.ok ? 'Reset.' : (x.error || 'Failed.')); run(); };
         act.append(sr, rs);
       }
+      if (may('rename') && !u.owner) {
+        const rn = $el('button', 'dsmall', 'Rename'); rn.onclick = async () => { const v = prompt(`New name for ${u.username} (3-14 letters, digits, _ or -)`, u.username); if (v === null || v === u.username) return; const x = await api('/api/admin/rename', { from: u.username, to: v.trim() }); say(x.ok ? `Renamed to ${x.to}. They sign in again with the new name.` : (x.error || 'Failed.')); run(); };
+        act.appendChild(rn);
+      }
       if (may('moderate') && !u.owner) {
         const bn = $el('button', 'dsmall', u.banned ? 'Unban' : 'Ban');
         bn.onclick = async () => {
@@ -169,4 +177,138 @@ async function matchesTab(body, { api, say, may, tbl, watch, owner }) {
     }), 'No live matches.'));
   };
   await draw();
+}
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+
+/** Time tab: minutes played per day over the last 30 days (all players together) and the players who played most. */
+async function timeTab(body, { api, say, tbl }) {
+  body.appendChild($el('h4', '', 'Play time'));
+  body.appendChild($el('div', 'dsummary', 'Minutes real players spent inside matches (not the practice range, not menus). Days are UTC. Only staff with the Time power see this.'));
+  const r = await api('/api/admin/playtime', null, 'GET');
+  if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
+  const max = Math.max(1, ...r.days.map((d) => d.minutes)), W = 640, H = 150, bw = W / r.days.length;
+  const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H + 18}`); svg.style.cssText = 'width:100%;max-width:700px;background:#15111f;border-radius:8px';
+  r.days.forEach((d, i) => {
+    const h = Math.round((d.minutes / max) * H), rc = document.createElementNS(SVGNS, 'rect');
+    rc.setAttribute('x', String(i * bw + 2)); rc.setAttribute('y', String(H - h)); rc.setAttribute('width', String(bw - 4)); rc.setAttribute('height', String(Math.max(h, d.minutes ? 1 : 0))); rc.setAttribute('fill', '#ffd54a');
+    const tt = document.createElementNS(SVGNS, 'title'); tt.textContent = `${d.day}: ${fmtMin(d.minutes)}`; rc.appendChild(tt); svg.appendChild(rc);
+    if (i % 5 === 0 || i === r.days.length - 1) { const tx = document.createElementNS(SVGNS, 'text'); tx.setAttribute('x', String(i * bw)); tx.setAttribute('y', String(H + 13)); tx.setAttribute('fill', '#9a90b0'); tx.setAttribute('font-size', '10'); tx.textContent = d.day.slice(5); svg.appendChild(tx); }
+  });
+  body.appendChild(svg);
+  const total = r.days.reduce((a, d) => a + d.minutes, 0);
+  body.appendChild($el('div', 'dim', `Last 30 days: ${fmtMin(total)} in total, busiest day ${fmtMin(max === 1 && !total ? 0 : max)}. ${r.players} players recorded.`));
+  body.appendChild($el('h4', '', 'Top players'));
+  body.appendChild(tbl(['Player', 'Last 30 days', 'All time'], r.top.map((p) => [p.name, fmtMin(p.minutes30), fmtMin(p.totalMinutes)]), 'Nobody has played yet since play time started being counted.'));
+}
+
+/** Replays tab: saved matches. Play opens the spectator view and plays the frames back; only the owner deletes. */
+async function replaysTab(body, { api, say, tbl, watch, token }) {
+  const draw = async () => {
+    body.innerHTML = '';
+    const r = await api('/api/admin/replays', null, 'GET');
+    if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
+    const head = $el('div', 'dacts'); head.appendChild($el('h4', '', `Replays (${r.replays.length})`));
+    const rf = $el('button', 'dsmall', '↻ Refresh'); rf.onclick = draw; head.appendChild(rf);
+    if (r.canDelete && r.replays.length) { const pr = $el('button', 'dsmall', 'Delete all'); pr.onclick = async () => { if (!confirm('Delete every saved replay?')) return; const x = await api('/api/admin/replays/prune', {}); say(x.ok ? `Deleted ${x.removed}.` : (x.error || 'Failed.')); draw(); }; head.appendChild(pr); }
+    body.appendChild(head);
+    body.appendChild($el('div', 'dsummary', !r.enabled ? 'Replays are off: this server keeps its data in a remote database (Upstash), which is not meant for replay files.' : `The newest 40 finished matches are kept (${r.backend === 'file' ? 'saved in the data folder' : 'kept in memory only, lost on restart'}).`));
+    body.appendChild(tbl(['When', 'Map', 'Mode', 'Length', 'Players', 'Result', ''], r.replays.map((m) => {
+      const act = $el('span');
+      const pl = $el('button', 'dsmall', 'Play'); pl.onclick = () => watch('replay:' + m.id); act.appendChild(pl);
+      const dl = $el('button', 'dsmall', 'Download'); dl.onclick = async () => { const x = await fetch('/api/admin/replay?raw=1&id=' + m.id, { headers: { Authorization: 'Bearer ' + token() } }); if (!x.ok) return say('Could not download.'); const a = document.createElement('a'); a.href = URL.createObjectURL(await x.blob()); a.download = `aim-replay-${m.id}.json.gz`; a.click(); }; act.appendChild(dl);
+      if (r.canDelete) { const x = $el('button', 'dsmall', 'Delete'); x.onclick = async () => { if (!confirm('Delete this replay?')) return; const z = await api('/api/admin/replay/delete', { id: m.id }); say(z.ok ? 'Deleted.' : (z.error || 'Failed.')); draw(); }; act.appendChild(x); }
+      if (m.old) { const b = $el('span', 'dim', ` recorded on v${m.ver}`); b.title = 'Recorded on an older version: it still plays, but the map or skills may look different.'; act.appendChild(b); }
+      const names = (m.players || []).filter((p) => !p.b).map((p) => p.n).join(', ') || 'bots';
+      const res = m.ffa ? ((m.players || []).find((p) => p.tm === m.winner) || {}).n || '-' : m.winner < 0 ? 'Draw' : `Team ${m.winner === 0 ? 'Blue' : 'Red'} won ${(m.scores || [0, 0]).join('-')}`;
+      return [new Date(m.at).toLocaleString(), m.mapName, `${m.ffa ? 'FFA' : m.mode + 'v' + m.mode}${m.ranked ? ' ranked' : ''}${m.priv ? ' private' : ''}`, fmtMin(Math.max(1, Math.round(m.dur / 60))) + ` (${m.dur}s)`, names, res + (m.old ? ' (older version)' : ''), act];
+    }), r.enabled ? 'No replays yet. Finished matches with real players show up here.' : 'Replays are off.'));
+  };
+  await draw();
+}
+
+/** Proposals tab: changes devs sent from the dev panel (old to new). The owner applies, rejects or deletes; a dev sees only their own. */
+async function proposalsTab(body, { api, say, tbl, SPELLS }) {
+  const draw = async () => {
+    body.innerHTML = '';
+    const r = await api('/api/admin/proposals', null, 'GET');
+    if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
+    body.appendChild($el('h4', '', `Proposals (${r.proposals.filter((p) => p.status === 'open').length} waiting)`));
+    body.appendChild($el('div', 'dsummary', r.canReview ? 'Changes devs sent from the dev panel. Apply puts them live for everyone from the next match; nothing changes until you do.' : 'Changes you sent. The owner applies or rejects them.'));
+    const nm = (id) => (SPELLS && SPELLS[id] ? SPELLS[id].name : id);
+    const lines = (p) => [
+      ...Object.entries(p.tune || {}).flatMap(([id, o]) => Object.entries(o).map(([k, v]) => `${nm(id)} ${k}: ${String(v).slice(0, 40)}`)),
+      ...Object.entries(p.nums || {}).flatMap(([id, o]) => Object.entries(o).map(([k, v]) => `${nm(id)} ${k}: ${v}`)),
+      ...Object.entries(p.rules || {}).map(([k, v]) => `rule ${k}: ${v}`),
+    ];
+    body.appendChild(tbl(['When', 'From', 'Title', 'Changes', 'State', ''], r.proposals.map((p) => {
+      const act = $el('span');
+      if (r.canReview && p.status === 'open') {
+        const ap = $el('button', 'dgold', 'Apply'); ap.onclick = async () => { const x = await api('/api/admin/proposals', { op: 'apply', id: p.id }); say(x.ok ? 'Applied: live from the next match.' : (x.error || 'Failed.')); draw(); };
+        const rj = $el('button', 'dsmall', 'Reject'); rj.onclick = async () => { const why = prompt('Why? (optional, the dev sees it)', ''); if (why === null) return; await api('/api/admin/proposals', { op: 'reject', id: p.id, note: why }); draw(); };
+        act.append(ap, rj);
+      }
+      if (r.canReview) { const x = $el('button', 'dsmall', 'Delete'); x.onclick = async () => { await api('/api/admin/proposals', { op: 'delete', id: p.id }); draw(); }; act.appendChild(x); }
+      const l = lines(p), c = $el('div'); c.style.cssText = 'max-width:380px;font-size:12px'; c.textContent = l.slice(0, 8).join(' · ') + (l.length > 8 ? ` · +${l.length - 8} more` : '');
+      return [new Date(p.at).toLocaleString(), p.by, p.title, c, p.status + (p.note ? ` (${p.note})` : ''), act];
+    }), 'No proposals yet. Devs send them from the dev panel with "Propose to owner".'));
+  };
+  await draw();
+}
+
+const LOG_GROUPS = [['all', 'Everything'], ['mod', 'Reports and flags', ['report', 'flag']], ['bans', 'Bans', ['ban', 'unban']], ['tuning', 'Tuning and rules', ['tuning', 'maps']], ['match', 'Match control', ['matchctl', 'kick', 'takeover', 'botmatch']], ['staff', 'Staff and server', ['dev', 'player', 'rename', 'announce', 'maint', 'redeploy', 'notes', 'hud', 'botlevels', 'botnames', 'replay']]];
+/** Log tab: the audit log with a type filter, a text search and a "who" filter. */
+function logTab(body, { tbl, data }) {
+  const row = $el('div', 'dacts'); const f = document.createElement('select');
+  for (const [id, label] of LOG_GROUPS) { const o = document.createElement('option'); o.value = id; o.textContent = label; f.appendChild(o); }
+  const q = input('text', 'Search who or what…'); q.style.flex = '1'; const out = $el('div'); const cnt = $el('span', 'dim');
+  row.append(f, q, cnt); body.append(row, out);
+  const draw = () => {
+    const kinds = (LOG_GROUPS.find((g) => g[0] === f.value) || [])[2], t = q.value.trim().toLowerCase();
+    const rows = data.log.slice().reverse().filter((e) => (!kinds || kinds.includes(e.kind)) && (!t || `${e.who} ${e.kind} ${e.detail || ''} ${e.reason || ''}`.toLowerCase().includes(t)));
+    cnt.textContent = `${rows.length} of ${data.log.length}`;
+    out.innerHTML = ''; out.appendChild(tbl(['When', 'Type', 'Who', 'Detail'], rows.map((e) => [new Date(e.t).toLocaleString(), String(e.kind) + (e.flag ? ' / ' + e.flag : ''), String(e.who ?? ''), String(e.detail ?? e.reason ?? '')]), 'Nothing logged yet.'));
+  };
+  f.onchange = draw; q.oninput = draw; draw();
+}
+
+/** Match tools: one live match at a time. Pause, resume, restart the round, refill ammo, reset cooldowns, heal everyone, end it, and a damage meter that refreshes itself. */
+export function matchTools(box, { api, say, tbl, watch, may, quick }) {
+  let sel = '', timer = 0;
+  const stop = () => { clearInterval(timer); timer = 0; };
+  const draw = async () => {
+    if (!box.isConnected) return stop();
+    const r = await api('/api/admin/matches', null, 'GET');
+    if (!r.ok) { box.innerHTML = ''; box.appendChild($el('div', 'dim', r.error || 'You may not control matches.')); return; }
+    if (!r.matches.find((m) => m.id === sel)) sel = (r.matches[0] || {}).id || '';
+    const info = sel ? await api('/api/admin/match/info?id=' + encodeURIComponent(sel), null, 'GET') : null;
+    box.innerHTML = '';
+    const pick = document.createElement('select'); for (const m of r.matches) { const o = document.createElement('option'); o.value = m.id; o.textContent = `${m.mapName} · ${m.mode === 'ffa' ? 'FFA' : m.mode + 'v' + m.mode} · ${m.humans.join(', ') || 'bots'}`; pick.appendChild(o); }
+    pick.value = sel; pick.onchange = () => { sel = pick.value; draw(); };
+    const head = $el('div', 'dacts'); head.style.alignItems = 'center'; head.append($el('b', '', 'Match'), ...(r.matches.length ? [pick] : []), ...(r.matches.length ? [] : [$el('span', 'dim', 'No live match.')]));
+    if (!r.matches.length && quick) { const q = $el('button', 'dgold', 'Start a bot battle (2v2)'); q.onclick = async () => { const x = await quick(); say(x.ok ? 'Started.' : (x.error || 'Failed.')); draw(); }; head.appendChild(q); }
+    box.appendChild(head);
+    if (!info || !info.ok) return;
+    const act = async (a, msg) => { const x = await api('/api/admin/match/ctl', { id: sel, act: a }); say(x.ok ? msg : (x.error || 'Failed.')); draw(); };
+    const bar = $el('div', 'dacts');
+    const mk = (t, f, cls = '') => { const b = $el('button', cls || 'dsmall', t); b.onclick = f; bar.appendChild(b); };
+    mk(info.paused ? '▶ Resume' : '⏸ Pause', () => act(info.paused ? 'resume' : 'pause', info.paused ? 'Resumed.' : 'Paused.'), 'dgold');
+    mk('↻ Restart round', () => act('restart', 'Round restarted.'));
+    mk('Refill ammo', () => act('ammo', 'Ammo refilled.'));
+    mk('Reset cooldowns', () => act('cooldowns', 'Cooldowns reset.'));
+    mk('Heal everyone', () => act('heal', 'Healed.'));
+    mk('Spectate', () => watch(sel));
+    mk('End match', async () => { if (!confirm('End this match for everyone in it?')) return; const x = await api('/api/admin/match/stop', { id: sel }); say(x.ok ? 'Ended.' : (x.error || 'Failed.')); draw(); });
+    box.appendChild(bar);
+    box.appendChild($el('div', 'dsummary', `${info.mapName}${info.paused ? ' (paused)' : ''}${info.scores ? ' · score ' + [].concat(info.scores).join(' - ') : ''}. Spectating gives you the free camera, the HUD hider and the recorder.`));
+    const total = Math.max(1, ...info.players.map((p) => p.dmg));
+    box.appendChild($el('h4', '', 'Damage meter'));
+    box.appendChild(tbl(['Player', 'Team', 'Damage', '', 'Hits / shots', 'Headshots', 'Skills', 'HP', 'Ammo'], info.players.slice().sort((a, b) => b.dmg - a.dmg).map((p) => {
+      const bar2 = $el('div'); bar2.style.cssText = `height:8px;border-radius:4px;background:${p.team === 0 ? '#3b82ff' : '#ff5436'};width:${Math.round((p.dmg / total) * 120)}px`;
+      return [p.name + (p.bot ? ' (bot)' : ''), p.team === 0 ? 'Blue' : 'Red', p.dmg, bar2, `${p.hits} / ${p.shots}`, p.heads, p.casts, p.alive ? p.hp : 'dead', p.ammo];
+    }), 'Nobody here.'));
+  };
+  draw(); timer = setInterval(draw, 2500);
+  return stop;
 }

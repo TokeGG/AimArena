@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fetchModel } from './modelpack.js';
 import { parseGlb, decode } from './kit.js';
 import { bumpAssetVer } from './assets.js';
+import { gunNum } from './rigfx.js';
 
 const GUN_FILE = '/models/glock.glb';
 const LEN = 0.5, MUZZLE = 0.4; // the file's own units: the gun is 0.5 long and its muzzle is 0.4 from the grip point (see scripts/models/weapons.json)
@@ -124,6 +125,10 @@ export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
     inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0)));
     inner.scale.setScalar(GUN_SCALE);
   } else { inner.add(placeholder()); loadGun(); }
+  if (opts.view) { // the pistol in your own hands: the dev panel's first-person numbers (Models > Pistol), on top of the HUD editor's placement
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunNum('vrx') * Math.PI / 180, gunNum('vry') * Math.PI / 180, gunNum('vrz') * Math.PI / 180));
+    inner.quaternion.premultiply(q); inner.scale.multiplyScalar(gunNum('vsize')); inner.position.set(gunNum('vpx'), gunNum('vpy'), gunNum('vpz'));
+  }
   root.add(inner);
   // a small sight dot in the player's glow colour
   const accent = new THREE.MeshBasicMaterial({ color: glow });
@@ -133,7 +138,7 @@ export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
   root.userData.accent = accent;
   if (opts.flash) {
     const flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
-    flash.position.set(0, 0.13, -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02);
+    flash.position.set(gunNum('fx'), 0.13 + gunNum('fy'), -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02 - gunNum('fz')); // the dev panel can move the flash point (Models > Pistol)
     flash.visible = false;
     root.add(flash);
     root.userData.flash = flash;

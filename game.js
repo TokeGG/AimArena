@@ -1,49 +1,31 @@
 // Authoritative game room: players, bots, rounds, hitscan, skills, status effects.
 import {
   DT, eyeH, FIRE_INTERVAL, AMMO_START, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE, SPELLS, MODELS, DEFAULT_MODEL, modelForTeam, SLOT_COUNT,
-  LOADOUT_BUDGET, loadoutCost, resolveWalls, PLAYER_R,
+  LOADOUT_BUDGET, loadoutCost, resolveWalls, unstick, PLAYER_R, num,
+  WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT, HAZARD_DPS,
+  BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
   ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, ffaSpawn, ffaSpawnCount,
 } from './sim.js';
 
-export const WIN_ROUNDS = 3;
-export const ROUND_TIME = 90;
+export { WIN_ROUNDS, ROUND_TIME, FFA_KILLS, FFA_TIME }; // live rules: they are defined in sim.js (RULES_INFO) so the dev panel can change them
 export const MATCH_END_TIME = 15; // seconds players get to re-pick champion + skills after a match
 export const RANGE_PLAYERS = 6; // you + 5 dummies
 export const FFA_PLAYERS = 8;   // free-for-all: humans + bots
-export const FFA_KILLS = 20;     // first to this many kills wins
-export const FFA_TIME = 300;     // or the best score after 5 minutes
 /** Custom practice-match settings, clamped. rounds = rounds to win, time = seconds per round (FFA: whole match), kills = FFA target. */
 export function cleanCustom(c) {
   const n = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : d);
   c = c && typeof c === 'object' ? c : {};
   return { rounds: n(c.rounds, 1, 7, WIN_ROUNDS), time: n(c.time, 30, 600, ROUND_TIME), kills: n(c.kills, 3, 60, FFA_KILLS), skills: c.skills !== false, hs: c.hs === true, inf: c.inf === true };
 }
-const RESPAWN_TIME = 3, SPAWN_PROTECT = 1.5;
 export const MAX_REWIND = 24; // ticks (400 ms at 60 Hz): the most a shot can be rewound
 
-// tuning
+// tuning (everything a skill does lives in sim.js SPELL_FIELDS and is read through num(spell, key); these are not skill numbers)
 const FIRE_TOLERANCE = 0.06; // seconds
-const PLACE_RANGE = 40; // how far a Decoy / Slow Trap can be shot
-const BUFF_TIME = 6;
-const BURN_DPS = 14, BURN_LINGER = 1.2;
-const BLEED_DPS = 6, BLEED_MOVING_MULT = 1.8, BLEED_TIME = 4;
-const BIND_TIME = 1.8;
-const SHOCK_RANGE = 30, SHOCK_RADIUS = 0.9, SHOCK_PUSH = 24;
-const PUSHBACK_RADIUS = 7, PUSHBACK_FORCE = 26;
+const BURN_LINGER = 1.2; // hazards (lava): how long the burn lasts after stepping out
 const HAZARD_BURN = 1.0;
-const POOL_RANGE = 30, POOL_RADIUS = 3, POOL_TIME = 5;
-const NOVA_RADIUS = 5, NOVA_DMG = 12, NOVA_SLOW = 3;
-const BLINK_DIST = 9, GRAPPLE_RANGE = 28, GRAPPLE_SPEED = 30;
-const SMOKE_RADIUS = 3.6, SMOKE_TIME = 7, SMOKE_RANGE = 24;
-const DECOY_TIME = 6, DECOY_SPEED = 5;
-const TRAP_R = 1.5, TRAP_TIME = 45, TRAP_ARM = 0.8, TRAP_SLOW = 3, TRAP_MAX = 2;
-const MARK_TIME = 5, MARK_RANGE = 60, MARK_RADIUS = 1.3;
-const WELL_R = 4.5, WELL_TIME = 2.5, WELL_PULL = 4.5, WELL_RANGE = 26;
-const OVER_MULT = 2;
 const CREDIT_MAX = 12, CREDIT_REFILL = 1.05; // inputs a client may process: ~60/s plus a small burst (stops speed hacks that send inputs faster than real time)
 const VIS_GRACE = 0.6, NEAR_REVEAL = 3.5, TRAP_REVEAL = 7, KILLER_REVEAL = 3; // visibility culling (anti wall-hack)
 const REMATCH_GO = 2; // seconds left on the post-match timer once everyone voted to play again
-const POLY_TIME = 2, POLY_RANGE = 40;
 let nextDecoyId = 1000000;
 
 const SPELL_IDS = Object.keys(SPELLS);
@@ -107,7 +89,7 @@ function applyModel(p, key) {
 }
 
 function clearStatuses(p) {
-  p.rootT = 0; p.slowT = 0; p.burnT = 0; p.bleedT = 0; p.burnSrc = null; p.bleedSrc = null;
+  p.rootT = 0; p.slowT = 0; p.burnT = 0; p.bleedT = 0; p.burnDps = 0; p.bleedDps = 0; p.bleedMove = 1; p.burnSrc = null; p.bleedSrc = null;
   p.bleedBuffT = 0; p.bindBuffT = 0; p.invulnT = 0; p.markT = 0; p.markTeam = -9; p.overT = 0; p.polyT = 0;
 }
 
@@ -153,10 +135,6 @@ export class Room {
     this.private = !!opts.private; // custom practice match: solo room, never matched into by Quick Play, no stats
     this.custom = opts.custom ? cleanCustom(opts.custom) : null;
     if (this.custom) this.noStats = true;
-    this.winRounds = this.custom ? this.custom.rounds : WIN_ROUNDS;
-    this.roundTime = this.custom ? this.custom.time : ROUND_TIME;
-    this.ffaTime = this.custom ? this.custom.time : FFA_TIME;
-    this.ffaKills = this.custom ? this.custom.kills : FFA_KILLS;
     this.skillsOn = !this.custom || this.custom.skills;
     this.infAmmo = !!(opts.range || (this.custom && this.custom.inf));
     this.hsOnly = !!(this.custom && this.custom.hs);
@@ -166,7 +144,7 @@ export class Room {
     this.zones = [];
     this.decoys = [];
     this.phase = 'countdown';
-    this.phaseT = 5;
+    this.phaseT = ROUND_START_FREEZE + 2;
     this.roundT = this.ffa ? this.ffaTime : this.roundTime;
     this.scores = [0, 0];
     this.round = 1;
@@ -191,6 +169,12 @@ export class Room {
     if (this.range) { this.phaseT = 2; this.roundT = 1e9; this.players.forEach((p, i) => { p.dummy = true; p.name = `Target ${i + 1}`; }); }
     this.resetRound();
   }
+
+  // match rules: a custom match brings its own, otherwise the live global rules (sim.js RULES_INFO) apply
+  get winRounds() { return this.custom ? this.custom.rounds : WIN_ROUNDS; }
+  get roundTime() { return this.custom ? this.custom.time : ROUND_TIME; }
+  get ffaTime() { return this.custom ? this.custom.time : FFA_TIME; }
+  get ffaKills() { return this.custom ? this.custom.kills : FFA_KILLS; }
 
   humans() { return this.players.filter((p) => !p.isBot); }
   hasBot() { return this.players.some((p) => p.isBot); }
@@ -335,9 +319,11 @@ export class Room {
       } else sp = spawnPoint(p.team, p.slot);
       p.respawnT = 0;
       p.x = sp.x; p.y = 0; p.z = sp.z;
+      unstick(p); // a spawn point that a wider body (Body radius rule) or an edited map puts inside cover
       p.vx = p.vy = p.vz = 0; p.crouch = false;
       p.dvx = p.dvz = 0; p.dashT = 0;
       p.yaw = sp.yaw; p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
+      if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp; // live Max health rule
       p.hp = p.maxHp; p.alive = true;
       p.cd = [0, 0, 0]; p.armed = -1; p.fireCd = 0; p.ammo = AMMO_START; p.shieldT = 0;
       clearStatuses(p);
@@ -365,7 +351,7 @@ export class Room {
       if (this.onStats && !this.noStats) this.onStats(this, w);
     } else {
       this.phase = 'roundEnd';
-      this.phaseT = 3.5;
+      this.phaseT = ROUND_END_TIME;
     }
   }
 
@@ -396,8 +382,10 @@ export class Room {
     cands.sort((a, b) => b.score - a.score);
     const c = pick(cands.slice(0, Math.min(3, cands.length))).f;
     p.x = c.x; p.y = 0; p.z = c.z;
+    unstick(p);
     p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false;
     p.yaw = Math.atan2(c.x, c.z); p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
+    if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp;
     p.hp = p.maxHp; p.alive = true; p.fireCd = 0; p.ammo = AMMO_START;
     clearStatuses(p);
     p.invulnT = this.range ? 0 : SPAWN_PROTECT; p.shieldT = this.range ? 0 : SPAWN_PROTECT;
@@ -429,7 +417,7 @@ export class Room {
           this.round++;
           this.resetRound();
           this.phase = 'countdown';
-          this.phaseT = 3;
+          this.phaseT = ROUND_START_FREEZE;
         } else if (this.phase === 'matchEnd') {
           this.scores = [0, 0];
           this.round = 1;
@@ -443,7 +431,7 @@ export class Room {
           }
           this.resetRound();
           this.phase = 'countdown';
-          this.phaseT = 5;
+          this.phaseT = ROUND_START_FREEZE + 2;
         }
       }
     }
@@ -591,7 +579,7 @@ export class Room {
         if (z.arm > 0) { z.arm -= dt; continue; }
         for (const o of this.players) {
           if (!o.alive || o.team === z.team || o.y > 1.4 || Math.hypot(o.x - z.x, o.z - z.z) > z.r) continue;
-          o.slowT = Math.max(o.slowT, TRAP_SLOW);
+          o.slowT = Math.max(o.slowT, z.slow);
           z.t = 0;
           this.events.push({ k: 'trapped', v: o.id, x: r2(z.x), z: r2(z.z) });
           break;
@@ -603,23 +591,23 @@ export class Room {
           if (!o.alive || o.y > 3) continue;
           const wx = z.x - o.x, wz = z.z - o.z, d = Math.hypot(wx, wz);
           if (d > z.r || d < 0.4) continue;
-          const step = Math.min(WELL_PULL * dt * (o.team === z.team ? 0.5 : 1), d - 0.3);
+          const step = Math.min(z.pull * dt * (o.team === z.team ? 0.5 : 1), d - 0.3);
           o.x += (wx / d) * step; o.z += (wz / d) * step;
-          resolveWalls(o);
+          resolveWalls(o); unstick(o);
           if (o.team !== z.team) o.slowT = Math.max(o.slowT, 0.3);
         }
         continue;
       }
       for (const o of this.players) {
         if (!o.alive || o.team === z.team) continue;
-        if (o.y < 1.2 && Math.hypot(o.x - z.x, o.z - z.z) < z.r) this.ignite(o, z.src, BURN_LINGER);
+        if (o.y < 1.2 && Math.hypot(o.x - z.x, o.z - z.z) < z.r) this.ignite(o, z.src, z.linger, z.dps);
       }
     }
     this.zones = this.zones.filter((z) => z.t > 0);
     for (const d of this.decoys) {
       d.t -= dt;
-      d.x += -Math.sin(d.yaw) * DECOY_SPEED * dt;
-      d.z += -Math.cos(d.yaw) * DECOY_SPEED * dt;
+      d.x += -Math.sin(d.yaw) * num('decoy', 'speed') * dt;
+      d.z += -Math.cos(d.yaw) * num('decoy', 'speed') * dt;
       resolveWalls(d);
     }
     this.decoys = this.decoys.filter((d) => d.t > 0);
@@ -629,27 +617,28 @@ export class Room {
     for (const p of this.players) {
       if (!p.alive) continue;
       for (const h of HAZARDS) {
-        if (p.y < 1.0 && Math.hypot(p.x - h.x, p.z - h.z) < h.r) this.ignite(p, null, HAZARD_BURN);
+        if (p.y < 1.0 && Math.hypot(p.x - h.x, p.z - h.z) < h.r) this.ignite(p, null, HAZARD_BURN, HAZARD_DPS);
       }
       if (p.burnT > 0) {
         p.burnT -= dt;
-        this.dot(p, BURN_DPS * dt, p.burnSrc);
+        this.dot(p, p.burnDps * dt, p.burnSrc);
       }
       if (p.alive && p.bleedT > 0) {
         p.bleedT -= dt;
         const moving = Math.hypot(p.vx, p.vz) > 1;
-        this.dot(p, BLEED_DPS * (moving ? BLEED_MOVING_MULT : 1) * dt, p.bleedSrc);
+        this.dot(p, p.bleedDps * (moving ? p.bleedMove : 1) * dt, p.bleedSrc);
       }
     }
   }
 
-  ignite(victim, src, time) {
+  ignite(victim, src, time, dps) {
     victim.burnT = Math.max(victim.burnT, time);
     victim.burnSrc = src;
+    victim.burnDps = dps;
   }
 
-  addZone(owner, x, z, r, dur, kind) {
-    const zone = { id: nextZoneId++, x, z, r, t: dur, max: dur, team: owner.team, src: owner, kind };
+  addZone(owner, x, z, r, dur, kind, extra) {
+    const zone = { id: nextZoneId++, x, z, r, t: dur, max: dur, team: owner.team, src: owner, kind, ...extra }; // extra: the skill's numbers as they were when it was cast
     this.zones.push(zone);
     return zone;
   }
@@ -706,11 +695,11 @@ export class Room {
     } else if (best) {
       if (bindShot) {
         const v = best.who;
-        v.rootT = BIND_TIME;
+        v.rootT = num('bind', 'time');
         v.vx = 0; v.vz = 0; v.dashT = 0; v.dvx = 0; v.dvz = 0;
         this.events.push({ k: 'bound', v: v.id });
       }
-      this.damage(best.who, this.hsOnly && !best.head ? 0 : (best.head ? HEAD_DMG : BODY_DMG) * (over ? OVER_MULT : 1), p, best.head, over ? 'oc' : bindShot ? 'bd' : p.bleedBuffT > 0 ? 'bl' : '');
+      this.damage(best.who, this.hsOnly && !best.head ? 0 : (best.head ? HEAD_DMG : BODY_DMG) * (over ? num('overcharge', 'mult') : 1), p, best.head, over ? 'oc' : bindShot ? 'bd' : p.bleedBuffT > 0 ? 'bl' : '');
       this.onRifleHit(p, best.who);
     }
   }
@@ -736,7 +725,7 @@ export class Room {
   /** On-hit effects from Barbed Rounds. */
   onRifleHit(p, v) {
     if (!v.alive) return;
-    if (p.bleedBuffT > 0) { v.bleedT = BLEED_TIME; v.bleedSrc = p; }
+    if (p.bleedBuffT > 0) { v.bleedT = num('barbed', 'time'); v.bleedSrc = p; v.bleedDps = num('barbed', 'dps'); v.bleedMove = num('barbed', 'moving'); }
   }
 
   /** Where player `o` was at (fractional) server tick `vt`; falls back to now when vt is missing. */
@@ -759,7 +748,7 @@ export class Room {
 
   damage(victim, amount, attacker, head, tag) {
     if (!victim.alive || victim.invulnT > 0) return;
-    if (victim.shieldT > 0) amount *= 0.6; // Shield: 40% less damage
+    if (victim.shieldT > 0) amount *= 1 - num('shield', 'reduce') / 100; // Shield: blocks part of the damage
     if (attacker !== victim && attacker.team !== victim.team && !victim.isBot) { // daily-challenge tallies (bots are worth nothing)
       attacker.dDmg += Math.max(0, Math.min(amount, victim.hp));
       if (head) attacker.dHeads++;
@@ -790,24 +779,26 @@ export class Room {
         let wx = -s * inp.mz + c * inp.mx, wz = -c * inp.mz - s * inp.mx;
         const l = Math.hypot(wx, wz);
         if (l < 0.01) { wx = -s; wz = -c; } else { wx /= l; wz /= l; }
-        p.dvx = wx * 30; p.dvz = wz * 30; p.dashT = 0.2;
+        const dt2 = num('dash', 'time'), sp2 = num('dash', 'dist') / dt2;
+        p.dvx = wx * sp2; p.dvz = wz * sp2; p.dashT = dt2;
         break;
       }
       case 'shield':
-        p.shieldT = 2.5;
+        p.shieldT = num('shield', 'time');
         break;
       case 'heal':
-        p.hp = Math.min(p.maxHp, p.hp + 50 * p.healMult);
+        p.hp = Math.min(p.maxHp, p.hp + num('heal', 'amount') * p.healMult);
         break;
       case 'shockwave': { // aimed shot: pushes the first enemy hit straight back, no damage
-        const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, SHOCK_RANGE), SHOCK_RANGE);
-        const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt, SHOCK_RADIUS);
+        const range = num('shockwave', 'range');
+        const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, range), range);
+        const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt, num('shockwave', 'radius'));
         let t = best ? best.t : tWall;
         if (!best && dy < 0) t = Math.min(t, -oy / dy);
         if (best) {
           const v = best.who;
           const hl = Math.hypot(dx, dz) || 1;
-          v.dvx = (dx / hl) * SHOCK_PUSH; v.dvz = (dz / hl) * SHOCK_PUSH; v.dashT = 0.3; v.vy = 4;
+          v.dvx = (dx / hl) * num('shockwave', 'push'); v.dvz = (dz / hl) * num('shockwave', 'push'); v.dashT = num('shockwave', 'time'); v.vy = 4;
           this.events.push({ k: 'pushed', v: v.id });
         }
         ev.ox = r2(ox); ev.oy = r2(oy); ev.oz = r2(oz);
@@ -821,99 +812,106 @@ export class Room {
           if (o.team === p.team || !o.alive) continue;
           let ddx = o.x - p.x, ddz = o.z - p.z;
           const dd = Math.hypot(ddx, ddz);
-          if (dd > PUSHBACK_RADIUS || Math.abs(o.y - p.y) > 3) continue;
+          if (dd > num('pushback', 'radius') || Math.abs(o.y - p.y) > 3) continue;
           if (dd < 0.05) { ddx = -Math.sin(inp.yaw); ddz = -Math.cos(inp.yaw); } else { ddx /= dd; ddz /= dd; }
-          o.dvx = ddx * PUSHBACK_FORCE; o.dvz = ddz * PUSHBACK_FORCE; o.dashT = 0.3; o.vy = 3;
+          o.dvx = ddx * num('pushback', 'push'); o.dvz = ddz * num('pushback', 'push'); o.dashT = num('pushback', 'time'); o.vy = 3;
           o.rootT = 0;
           this.events.push({ k: 'pushed', v: o.id });
           n++;
         }
-        ev.r = PUSHBACK_RADIUS;
+        ev.r = num('pushback', 'radius');
         ev.n = n;
         break;
       }
-      case 'bind': p.bindBuffT = BUFF_TIME; break; // next rifle shot roots its target
+      case 'bind': p.bindBuffT = num('bind', 'window'); break; // next rifle shot roots its target
       case 'firepool': {
-        let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, POOL_RANGE), POOL_RANGE);
-        if (!Number.isFinite(t)) t = POOL_RANGE;
+        const range = num('firepool', 'range'), radius = num('firepool', 'radius');
+        let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, range), range);
+        if (!Number.isFinite(t)) t = range;
         const px = clamp(ox + dx * t, -ARENA + 1, ARENA - 1), pz = clamp(oz + dz * t, -ARENA + 1, ARENA - 1);
-        this.addZone(p, px, pz, POOL_RADIUS, POOL_TIME);
-        ev.tx = r2(px); ev.tz = r2(pz); ev.r = POOL_RADIUS;
+        this.addZone(p, px, pz, radius, num('firepool', 'time'), undefined, { dps: num('firepool', 'dps'), linger: num('firepool', 'linger') });
+        ev.tx = r2(px); ev.tz = r2(pz); ev.r = radius;
         break;
       }
       case 'nova':
         for (const o of this.players) {
           if (o.team === p.team || !o.alive) continue;
-          if (Math.hypot(o.x - p.x, o.z - p.z) > NOVA_RADIUS || Math.abs(o.y - p.y) > 3) continue;
-          o.slowT = NOVA_SLOW;
-          this.damage(o, NOVA_DMG, p, false, 'nv');
+          if (Math.hypot(o.x - p.x, o.z - p.z) > num('nova', 'radius') || Math.abs(o.y - p.y) > 3) continue;
+          o.slowT = num('nova', 'slow');
+          if (num('nova', 'damage') > 0) this.damage(o, num('nova', 'damage'), p, false, 'nv');
         }
-        ev.r = NOVA_RADIUS;
+        ev.r = num('nova', 'radius');
         break;
-      case 'barbed': p.bleedBuffT = BUFF_TIME; break;
+      case 'barbed': p.bleedBuffT = num('barbed', 'window'); break;
       case 'blink': {
         const hx = -Math.sin(inp.yaw), hz = -Math.cos(inp.yaw);
-        const wall = Math.min(rayWalls(p.x, 0.5, p.z, hx, 0, hz, BLINK_DIST + 1), rayWalls(p.x, 1.3, p.z, hx, 0, hz, BLINK_DIST + 1));
-        const dist = Math.max(0, Math.min(BLINK_DIST, wall - PLAYER_R - 0.15));
+        const bd = num('blink', 'dist');
+        const wall = Math.min(rayWalls(p.x, 0.5, p.z, hx, 0, hz, bd + 1), rayWalls(p.x, 1.3, p.z, hx, 0, hz, bd + 1));
+        const dist = Math.max(0, Math.min(bd, wall - PLAYER_R - 0.15));
         ev.fx = ev.x; ev.fz = ev.z;
         p.x += hx * dist; p.z += hz * dist;
-        resolveWalls(p);
+        resolveWalls(p); unstick(p);
         p.vx *= 0.3; p.vz *= 0.3;
         ev.x = r2(p.x); ev.z = r2(p.z); ev.tx = ev.x; ev.tz = ev.z;
         break;
       }
       case 'grapple': {
-        const t = rayWalls(ox, oy, oz, dx, dy, dz, GRAPPLE_RANGE);
-        if (!Number.isFinite(t) || t > GRAPPLE_RANGE) { p.cd[slot] = 1; return; } // nothing to hook: no cooldown spent
+        const gr = num('grapple', 'range'), gs = num('grapple', 'speed');
+        const t = rayWalls(ox, oy, oz, dx, dy, dz, gr);
+        if (!Number.isFinite(t) || t > gr) { p.cd[slot] = 1; return; } // nothing to hook: no cooldown spent
         const px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t;
         const hl = Math.hypot(px - p.x, pz - p.z) || 1;
-        const move = Math.max(0.1, Math.min(0.55, (hl - 1.3) / GRAPPLE_SPEED));
-        p.dvx = ((px - p.x) / hl) * GRAPPLE_SPEED; p.dvz = ((pz - p.z) / hl) * GRAPPLE_SPEED; p.dashT = move;
+        const move = Math.max(0.1, Math.min(0.55 * Math.max(1, gr / 28), (hl - 1.3) / gs));
+        p.dvx = ((px - p.x) / hl) * gs; p.dvz = ((pz - p.z) / hl) * gs; p.dashT = move;
         p.vy = clamp((py - p.y) * 2.2, 2.5, 9);
         ev.ox = r2(ox); ev.oy = r2(oy - 0.25); ev.oz = r2(oz); ev.ex = r2(px); ev.ey = r2(py); ev.ez = r2(pz);
         break;
       }
       case 'smoke': {
-        let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, SMOKE_RANGE), SMOKE_RANGE);
-        if (!Number.isFinite(t)) t = SMOKE_RANGE;
+        const range = num('smoke', 'range');
+        let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, range), range);
+        if (!Number.isFinite(t)) t = range;
         const px = clamp(ox + dx * t, -ARENA + 1, ARENA - 1), pz = clamp(oz + dz * t, -ARENA + 1, ARENA - 1);
-        this.addZone(p, px, pz, SMOKE_RADIUS, SMOKE_TIME, 'smoke');
-        ev.tx = r2(px); ev.tz = r2(pz); ev.r = SMOKE_RADIUS;
+        this.addZone(p, px, pz, num('smoke', 'radius'), num('smoke', 'time'), 'smoke');
+        ev.tx = r2(px); ev.tz = r2(pz); ev.r = num('smoke', 'radius');
         break;
       }
       case 'decoy': {
-        const at = aimed ? this.landing(p, inp, PLACE_RANGE) : p;
-        this.decoys.push({ id: nextDecoyId++, x: at.x, y: at.y, z: at.z, yaw: inp.yaw, pitch: 0, t: DECOY_TIME, team: p.team, model: p.model, look: p.look, crouch: false, hist: [] });
+        const at = aimed ? this.landing(p, inp, num('decoy', 'range')) : p;
+        this.decoys.push({ id: nextDecoyId++, x: at.x, y: at.y, z: at.z, yaw: inp.yaw, pitch: 0, t: num('decoy', 'time'), team: p.team, model: p.model, look: p.look, crouch: false, hist: [] });
         ev.tx = r2(at.x); ev.tz = r2(at.z);
         break;
       }
       case 'slowtrap': {
-        const at = aimed ? this.landing(p, inp, PLACE_RANGE) : p;
+        const at = aimed ? this.landing(p, inp, num('slowtrap', 'range')) : p;
         const mine = this.zones.filter((z) => z.kind === 'trap' && z.src === p);
-        while (mine.length >= TRAP_MAX) { const old = mine.shift(); old.t = 0; }
-        this.addZone(p, at.x, at.z, TRAP_R, TRAP_TIME, 'trap').arm = TRAP_ARM;
-        ev.tx = r2(at.x); ev.tz = r2(at.z); ev.r = TRAP_R;
+        while (mine.length >= num('slowtrap', 'max')) { const old = mine.shift(); old.t = 0; }
+        this.addZone(p, at.x, at.z, num('slowtrap', 'radius'), num('slowtrap', 'time'), 'trap', { slow: num('slowtrap', 'slow') }).arm = num('slowtrap', 'arm');
+        ev.tx = r2(at.x); ev.tz = r2(at.z); ev.r = num('slowtrap', 'radius');
         break;
       }
       case 'mark': {
-        const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, MARK_RANGE), MARK_RANGE);
-        const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt, MARK_RADIUS);
+        const range = num('mark', 'range');
+        const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, range), range);
+        const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt, num('mark', 'radius'));
         if (!best) { p.cd[slot] = 1; return; } // nobody under the crosshair: no cooldown spent
-        best.who.markT = MARK_TIME; best.who.markTeam = p.team;
+        best.who.markT = num('mark', 'time'); best.who.markTeam = p.team;
         this.events.push({ k: 'marked', v: best.who.id });
         break;
       }
       case 'gravity': {
-        let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, WELL_RANGE), WELL_RANGE);
-        if (!Number.isFinite(t)) t = WELL_RANGE;
+        const range = num('gravity', 'range');
+        let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, range), range);
+        if (!Number.isFinite(t)) t = range;
         const px = clamp(ox + dx * t, -ARENA + 1, ARENA - 1), pz = clamp(oz + dz * t, -ARENA + 1, ARENA - 1);
-        this.addZone(p, px, pz, WELL_R, WELL_TIME, 'well');
-        ev.tx = r2(px); ev.tz = r2(pz); ev.r = WELL_R;
+        this.addZone(p, px, pz, num('gravity', 'radius'), num('gravity', 'time'), 'well', { pull: num('gravity', 'pull') });
+        ev.tx = r2(px); ev.tz = r2(pz); ev.r = num('gravity', 'radius');
         break;
       }
       case 'polymorph': {
-        const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, POLY_RANGE), POLY_RANGE);
-        const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt, SHOCK_RADIUS);
+        const range = num('polymorph', 'range');
+        const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, range), range);
+        const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt, num('polymorph', 'radius'));
         let t = best ? best.t : tWall;
         if (!best && dy < 0) t = Math.min(t, -oy / dy);
         ev.ox = r2(ox); ev.oy = r2(oy); ev.oz = r2(oz);
@@ -921,12 +919,12 @@ export class Room {
         ev.hit = best ? 1 : 0;
         if (best) {
           const v = best.who;
-          v.polyT = POLY_TIME; v.armed = -1; v.bindBuffT = 0; v.bleedBuffT = 0; v.overT = 0;
+          v.polyT = num('polymorph', 'time'); v.armed = -1; v.bindBuffT = 0; v.bleedBuffT = 0; v.overT = 0;
           this.events.push({ k: 'poly', v: v.id });
         }
         break;
       }
-      case 'overcharge': p.overT = BUFF_TIME; break; // next rifle shot deals double damage
+      case 'overcharge': p.overT = num('overcharge', 'window'); break; // next rifle shot deals double damage
       default: break;
     }
     this.events.push(ev);
@@ -1173,14 +1171,14 @@ function botThink(room, p, dt) {
     ai.noiseT -= dt;
     if (ai.noiseT <= 0) {
       ai.noiseT = 0.15;
-      ai.noiseY = (Math.random() - 0.5) * 2 * (1 - skill) * 0.12;
-      ai.noiseP = (Math.random() - 0.5) * 2 * (1 - skill) * 0.08;
+      ai.noiseY = (Math.random() - 0.5) * 2 * (1 - skill) * BOT_NOISE_YAW;
+      ai.noiseP = (Math.random() - 0.5) * 2 * (1 - skill) * BOT_NOISE_PITCH;
     }
-    const turn = Math.min(1, (6 + skill * 8) * dt);
+    const turn = Math.min(1, (BOT_TURN + skill * 8) * dt);
     inp.yaw = p.yaw + angDiff(wantYaw + ai.noiseY, p.yaw) * turn;
     inp.pitch = clamp(p.pitch + (wantPitch + ai.noiseP - p.pitch) * turn, -1.4, 1.4);
 
-    inp.mz = dist > 13 ? 1 : dist < 7 ? -1 : 0;
+    inp.mz = dist > BOT_FAR ? 1 : dist < BOT_NEAR ? -1 : 0;
     ai.strafeT -= dt;
     if (ai.strafeT <= 0) { ai.strafeT = rand(0.5, 1.7); ai.strafe = Math.random() < 0.5 ? -1 : 1; }
     inp.mx = ai.strafe;
@@ -1193,7 +1191,7 @@ function botThink(room, p, dt) {
       ai.bursting = !ai.bursting;
       ai.burstT = ai.bursting ? rand(0.6, 1.1) : rand(0.25, 0.65);
     }
-    inp.shoot = ai.bursting && ai.seenT > 0.15 + (1 - skill) * 0.5 && aimed;
+    inp.shoot = ai.bursting && ai.seenT > BOT_REACT + (1 - skill) * BOT_REACT_SLOW && aimed;
   } else {
     // Chase: head for the target, steer around walls.
     if (moved < 0.03) ai.stuckT += dt; else ai.stuckT = Math.max(0, ai.stuckT - dt);

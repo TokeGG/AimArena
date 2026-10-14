@@ -111,8 +111,9 @@ const foundry = {
   walls: build([
     // two catwalks cross over the lava (a plus): walk the deck above the pit, or run the rim below it
     deck(0, 0, 18, 3),
-    deck(0, 0, 3, 18),
   ], [
+    // the north-south catwalk stops short of the crossing so two decks never share a coplanar top
+    deck(0, -5.25, 3, 7.5),
     // corner pocket: shield wall closing the corner on the centre side (open to the east)
     [-13, -10, 14, 1.2, SHIELD_H, 'shield'],
     // catwalk ramps (the twin climbs the opposite end)
@@ -350,7 +351,7 @@ const dunes = {
     [-6, -5, 1.6, 1.6, 3],
     [8, -16, 1.2, 6, 1.0],
     [14, 8, 4, 4, 3.5, 'temple'],
-    [-14, 28, 1.6, 1.6, 3],
+    [-14, 22, 1.6, 1.6, 3],
     [2, 30, 1.6, 1.6, 3],
     [-8, -26, 12, 1.2, 1.0],
     [16, -24, 1.6, 1.6, 3],
@@ -420,7 +421,7 @@ necroHalf.push([28, -39.5, 22, 1.2, 1.0], [44, -26, 1.2, 8, 3], [16, -28, 1.2, 8
 necroHalf.push([22, -18, 3, 3, 1.0], [36, -18, 3, 3, 1.0], [29, -26, 6, 6, 1.0], [29, -26, 1.4, 1.4, 3], [30, -13, 6, 1.2, 3]);
 // boulevards between the districts: tall walls and low barricades every ~15 m, plus two watch decks (ramp up, open ground below)
 necroHalf.push([-9, -30, 1.6, 6, 3], [5, -26, 6, 1.2, 1.0], [-27, 6, 1.6, 6, 3], [-24, -6, 6, 1.2, 1.0], [-20, 2, 1.2, 5, 3]);
-necroHalf.push([-41.5, -14, 5, 1.2, 3], [-44, 12, 1.2, 5, 3], [12, -8, 1.2, 5, 3], [38, -8, 5, 1.2, 1.0], [22, -8, 1.6, 1.6, 3]);
+necroHalf.push([-41.5, -14, 5, 1.2, 3], [-44, 12, 1.2, 5, 3], [12, -8, 1.2, 5, 3], [38, -13, 5, 1.2, 1.0], [22, -8, 1.6, 1.6, 3]);
 necroHalf.push(deck(-36, 4, 10, 8), ramp(-36, -3.25, 3, 6.5, 'pz'), deck(0, -36, 10, 6), ramp(8.25, -36, 6.5, 3, 'nx'));
 // a screen next to the spawns that could see the most of the map
 necroHalf.push([14, -20, 1.2, 6, 3], [-6, -44, 1.2, 4, 3], [-9, -14, 1.2, 5, 3], [-46, -20, 1.6, 6, 3], [-46, 36, 1.6, 6, 3]);
@@ -461,8 +462,9 @@ const ashpit = {
   walls: build([
     // two catwalks cross over the lava; the rim below them is the ground route
     deck(0, 0, 18, 3),
-    deck(0, 0, 3, 18),
   ], [
+    // the north-south catwalk stops short of the crossing so two decks never share a coplanar top
+    deck(0, -5.25, 3, 7.5),
     ramp(12.25, 0, 6.5, 3, 'nx'),
     ramp(0, 12.25, 3, 6.5, 'nz'),
     // pillars round the pit
@@ -531,19 +533,68 @@ export function registerCustomMap(def) {
   if (!base || base.custom || base.range) return false;
   const copy = (o) => JSON.parse(JSON.stringify(o));
   const map = { ...copy({ ...base, theme: undefined, walls: undefined }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from: def.from, walls: copy(def.walls) };
+  const look = cleanLook(def); // optional own style and colours; old maps without them keep the look of `from`
+  if (look.style) map.style = look.style;
+  if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
+  if (look.hidden) map.hidden = true;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
   delete map.range;
   const known = !!MAPS[def.id];
   MAPS[def.id] = map;
   if (!known) MAP_IDS.push(def.id);
-  const list = map.ffa ? FFA_MAP_IDS : TEAM_MAP_IDS;
-  if (!list.includes(def.id)) list.push(def.id);
+  UNLISTED.delete(def.id);
+  if (look.hidden) UNLISTED.add(def.id); // a draft: not in the pick lists until it is published
+  relist();
   return true;
 }
-export function hideCustomMap(id) {
-  for (const list of [TEAM_MAP_IDS, FFA_MAP_IDS]) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); }
+// ---- which maps are on offer. UNLISTED: deleted custom maps, drafts and editor previews. MAP_OFF: the owner's switches per map
+// { mapId: { m2, m3, ffa, ranked, quick } } where `false` means off (a missing key is on). A map off in every mode of its kind leaves the pick lists.
+const UNLISTED = new Set();
+export let MAP_OFF = {};
+const MODE_KEYS = ['m2', 'm3', 'ffa', 'ranked', 'quick'];
+export function cleanMapOff(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, o] of Object.entries(raw)) {
+    if (!MAPS[id] || MAPS[id].range || !o || typeof o !== 'object') continue;
+    const c = {}; for (const k of MODE_KEYS) if (o[k] === false) c[k] = false;
+    if (Object.keys(c).length) out[id] = c;
+  }
+  return out;
 }
+/** Is the map on in this mode ('m2' | 'm3' | 'ffa') and queue ('ranked' | 'quick')? */
+export function mapAllowed(id, mode, queue) {
+  const o = MAP_OFF[id];
+  return !o || (o[mode] !== false && o[queue] !== false);
+}
+const offEverywhere = (id) => { const o = MAP_OFF[id]; if (!o) return false; const m = MAPS[id]; return (m.ffa ? o.ffa === false : o.m2 === false && o.m3 === false) || (o.ranked === false && o.quick === false); };
+function relist() {
+  for (const [list, ffa] of [[TEAM_MAP_IDS, false], [FFA_MAP_IDS, true]]) {
+    const next = MAP_IDS.filter((id) => !MAPS[id].range && !!MAPS[id].ffa === ffa && !UNLISTED.has(id) && !offEverywhere(id));
+    list.length = 0; list.push(...next);
+  }
+}
+export function applyMapOff(raw) { MAP_OFF = cleanMapOff(raw); relist(); return MAP_OFF; }
+// in a browser the owner's switches come from the server (the lists are shared module state, so every menu sees them)
+if (typeof location !== 'undefined' && typeof fetch === 'function') fetch('/api/tuning').then((r) => r.json()).then((j) => { if (j && j.mapoff) applyMapOff(j.mapoff); }).catch(() => {});
+/** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
+export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone'];
+export const CUSTOM_COLORS = ['haze', 'gold', 'accent', 'torch', 'stone', 'sand', 'floor']; // stone / sand / floor tint the style's textures (see world.js)
+/** The optional look of a custom map from a saved or posted definition: { style?, colors?: {key: '#rrggbb'}, hidden? }. */
+export function cleanLook(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  if (CUSTOM_STYLES.includes(raw.style)) out.style = raw.style;
+  if (raw.colors && typeof raw.colors === 'object') {
+    const c = {};
+    for (const k of CUSTOM_COLORS) if (typeof raw.colors[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.colors[k])) c[k] = raw.colors[k].toLowerCase();
+    if (Object.keys(c).length) out.colors = c;
+  }
+  if (raw.hidden === true) out.hidden = true;
+  return out;
+}
+export function hideCustomMap(id) { UNLISTED.add(id); relist(); }
 
 // ---------------------------------------------------------------- wall pieces from the editor (shared by the server, the dev panel and the tests)
 export const WALKWAY_MIN = 2.2; // the lowest a walkway's underside may be (a player is 1.8 tall)
@@ -558,6 +609,7 @@ export function cleanWallPiece(w, lim) {
   const [minX, maxX, minZ, maxZ, h] = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
   if (![minX, maxX, minZ, maxZ, h].every(Number.isFinite) || minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return { error: 'A piece has a size or position that does not fit the arena.' };
   const out = { minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2) };
+  if (typeof w.tint === 'string' && /^#[0-9a-fA-F]{6}$/.test(w.tint)) out.tint = w.tint.toLowerCase(); // optional own colour of this piece
   const y0 = Number(w.y0) || 0;
   if (RAMP_DIRS.includes(w.ramp)) {
     if (y0 < 0 || y0 > h - 0.3) return { error: 'A ramp must rise by at least 0.3 m.' };

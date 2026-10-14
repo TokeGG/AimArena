@@ -6,8 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
-import { setFx, fxNum, cleanRig, HOLD_FIELDS } from './rigfx.js';
-import { bumpAssetVer } from './assets.js';
+import { setFx, setGun, fxNum, cleanRig, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
+import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
 
@@ -85,11 +85,43 @@ export function loadKnight(key = 'urban') {
   return loadings[key];
 }
 
+/** A rigged body a dev uploaded (a .glb with the standard skeleton), loaded under the key `c:<id>`. Returns the key, or null when it is not a rigged body. */
+export async function loadCustomRig(id) {
+  const key = 'c:' + id;
+  if (assets[key]) return key;
+  if (failedKeys[key]) return null;
+  if (!loadings[key]) loadings[key] = (async () => {
+    try {
+      const buf = await (await fetch(`/api/asset/${id}`)).arrayBuffer();
+      const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
+      const names = new Set(); let skinned = false;
+      gltf.scene.traverse((o) => { names.add(o.name); if (o.isSkinnedMesh) skinned = true; });
+      if (!skinned || ['hips', 'spine', 'chest', 'neck', 'head', 'hand_r', 'hand_l', 'foot_r', 'foot_l'].some((n) => !names.has(n))) throw new Error('not rigged');
+      gltf.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      gltf.scene.traverse((o) => { if (!o.isSkinnedMesh) return; o.frustumCulled = false; o.castShadow = true; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = THREE.DoubleSide; });
+      assets[key] = { scene: gltf.scene, meta: { height: Math.max(0.5, box.max.y - box.min.y) } };
+      return true;
+    } catch { failedKeys[key] = true; return false; }
+  })();
+  return (await loadings[key]) ? key : null;
+}
+/** The body the owner chose (Models > Player body), when it is a rigged upload: it moves with the game's own motions in matches too. Null while it loads, when it is not
+ *  rigged or fails to build: the caller then uses the static custom model or the built-in soldier. */
+export function customRigBody(color) {
+  const a = assetState.active.body; if (!a) return null;
+  const key = 'c:' + a.id;
+  if (failedKeys[key]) return null;
+  if (!assets[key]) { loadCustomRig(a.id).then((k) => { if (k) bumpAssetVer(); }); return null; }
+  try { return buildKnight(color, undefined, key); } catch { failedKeys[key] = true; return null; }
+}
+
 let knightCfgs = {}; // the dev's body-part edits per look ({ warrior: { bones, pose, style, hold }, phantom: … }, see rigfx.js cleanRig)
 /** The dev's animation numbers ({ fx: { running: { lean: 1.2 } }, bones, pose, style }) reach the animator through rigfx and buildKnight. */
 export function applyKnightAnim(anim) {
   setFx(anim && anim.fx);
   knightCfgs = { urban: cleanRig(anim) };
+  setGun(knightCfgs.urban.gun);
   for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
 }
 const RAD = Math.PI / 180;
@@ -126,6 +158,12 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   const hand = new THREE.Group();
   new THREE.Matrix4().copy(bones.hand_r.matrixWorld).invert().multiply(new THREE.Matrix4().makeTranslation(at.x, at.y, at.z)).decompose(hand.position, hand.quaternion, hand.scale);
   bones.hand_r.add(hand);
+  // the pistol's placement in the palm: the dev's global numbers plus this body's own grip offset, on a group inside the hand group (the gun is added to it)
+  const gv = (k) => (cfg.gun && cfg.gun[k] !== undefined ? cfg.gun[k] : !cfg.shipped && knightCfgs.urban?.gun?.[k] !== undefined ? knightCfgs.urban.gun[k] : GUN_FIELDS[k][4]), pv = (k) => (cfg.grip && cfg.grip[k] !== undefined ? cfg.grip[k] : GRIP_FIELDS[k][4]);
+  const palm = new THREE.Group(); hand.add(palm);
+  palm.position.set(gv('px') + pv('px'), gv('py') + pv('py'), gv('pz') + pv('pz'));
+  palm.rotation.set((gv('rx') + pv('rx')) * (Math.PI / 180), (gv('ry') + pv('ry')) * (Math.PI / 180), (gv('rz') + pv('rz')) * (Math.PI / 180));
+  palm.scale.setScalar(gv('size') * pv('size'));
   const tint = new THREE.Color(teamColor);
   for (const m of meshes) {
     root.add(m);
@@ -143,7 +181,7 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   pivot.rotation.y = Math.PI; // the file faces +Z, Aim faces -Z. Turned only now: the animator measures the bones in the file's own frame, so "forward" for its swings is the way the body faces
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
-  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: hand }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look) dressRigged(group, look, teamColor, key);
   return group;
 }
@@ -180,7 +218,8 @@ export function poseKnight(model, time, o = {}) {
   u.anim.crK = s.cr;
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   u.anim.gripForce = o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol
-  u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead });
+  const recoil = o.recoilAt !== undefined && o.recoilAt > -1e8 ? Math.exp(-Math.max(0, time - o.recoilAt) * 14 * fxNum('shoot', 'settle')) * (time >= o.recoilAt ? 1 : 0) : 0; // 1 at the shot, then settles
+  u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead, recoil });
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
   if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 

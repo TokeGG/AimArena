@@ -335,6 +335,18 @@ const STYLES = {
       floor: surface(S, (g) => { const fc = hexToRgb(parseInt(floorCss.slice(1), 16)); noisyFill(g, S, fc, 51, 0.16, 5, shade(fc, 1.3), 0.5); veins(g, S, mixc(fc, [255, 255, 255], 0.4), 7, 52, 1.6, 0.3); slabs(g, S, 1, shade(fc, 0.35), 53, 0.05); cracks(g, S, shade(fc, 0.35), 3, 54, 1.1, 0.5, 26); grain(g, S, 55, 2400); }, 1.2),
     };
   },
+  // Colosseum / dunes: pale sandstone ashlar, worn carved plinths, sand-blown flagstone floor (the kit's sandstone textures replace these once loaded)
+  sandstone(S, T, floorCss) {
+    const m = hexToRgb(T.marble), md = hexToRgb(T.marbleDark), sa = hexToRgb(T.sand), sd = hexToRgb(T.sandDark);
+    const fc = hexToRgb(parseInt(floorCss.slice(1), 16)), light = mixc(m, [255, 240, 205], 0.4);
+    return {
+      wall: surface(S, (g) => { noisyFill(g, S, m, 411, 0.14, 5, light, 0.45); blocks(g, S, 4, 7, m, shade(md, 0.45), 412, { tone: 0.12, gap: 5, bevel: 0.3 }); cracks(g, S, shade(md, 0.4), 4, 413, 1.1, 0.5, 20); grain(g, S, 414, 2600); }),
+      wallDark: surface(S, (g) => { noisyFill(g, S, md, 421, 0.14, 5, shade(md, 1.3), 0.4); blocks(g, S, 2, 4, md, shade(md, 0.4), 422, { tone: 0.14, gap: 6, bevel: 0.3 }); grain(g, S, 423, 2400); }),
+      sand: surface(S, (g) => { noisyFill(g, S, sa, 431, 0.2, 5, shade(sa, 1.25), 0.5); blocks(g, S, 3, 6, sa, shade(sd, 0.5), 432, { tone: 0.16 }); cracks(g, S, shade(sd, 0.4), 4, 433, 1.1, 0.5, 18); grain(g, S, 434, 2000); }),
+      sandDark: surface(S, (g) => { noisyFill(g, S, sd, 441, 0.2, 5); blocks(g, S, 3, 6, sd, shade(sd, 0.4), 442, { tone: 0.16 }); grain(g, S, 443, 2000); }),
+      floor: surface(S, (g) => { noisyFill(g, S, fc, 451, 0.16, 5, shade(fc, 1.3), 0.5); slabs(g, S, 2, shade(fc, 0.35), 452, 0.12); cracks(g, S, shade(fc, 0.4), 5, 453, 1.2, 0.5, 22); grain(g, S, 454, 3000); }, 1.3),
+    };
+  },
   // Foundry: riveted iron, scorched basalt, glowing floor cracks
   forge(S, T, floorCss) {
     const m = hexToRgb(T.marble), md = hexToRgb(T.marbleDark), sa = hexToRgb(T.sand), sd = hexToRgb(T.sandDark), ac = hexToRgb(T.accent);

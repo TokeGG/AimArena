@@ -10,4 +10,5 @@ let g = withPower([], 'maps', false); assert.deepEqual(g, ['deny:maps']); assert
 g = withPower([], 'matchctl', true); assert.deepEqual(g, ['power:matchctl']); assert.deepEqual(withPower(g, 'matchctl', false), []);
 assert.deepEqual(cleanGrants(['deny:maps', 'power:bogus', 'x', 'deny:maps', 5]), ['deny:maps']);
 assert.deepEqual(powersOf(['deny:tuning', 'power:watchall']).sort(), DEV_POWERS.filter((p) => p.id === 'watchall' || (p.on && p.id !== 'tuning')).map((p) => p.id).sort());
+for (const id of ['time', 'rename', 'replays']) { assert.ok(DEV_POWERS.some((p) => p.id === id && !p.on)); assert.equal(hasPower(['power:' + id], id), true); }
 console.log('devpowers: ok');

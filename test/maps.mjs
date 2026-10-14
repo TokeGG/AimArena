@@ -1,6 +1,6 @@
 // Map checks for every entry in maps.js (own ray/BFS helpers; reads map data directly, no sim.js).
 import assert from 'node:assert/strict';
-import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS } from '../maps.js';
+import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, cleanLook, CUSTOM_STYLES } from '../maps.js';
 
 const EYE = 1.6, GAP_MIN = 2.2, CLEAR = 0.6, EPS = 1e-6;
 const KINDS = ['temple', 'shield', 'cover', 'low', 'ramp', 'walkway'];
@@ -184,5 +184,18 @@ for (const id of MAP_IDS) {
   const L = longestLine(map);
   extra = ` longest line ${L.toFixed(1)}m`;
   console.log(`${id}: size ${ARENA}, ${map.ffa ? 'ffa' : 'team'}, ${map.walls.length} walls, ${map.hazards.length} hazards, ${r.pct.toFixed(1)}% reachable${extra}`);
+}
+
+// custom map looks: an optional style, a few free colours and a draft flag; old maps without them keep the base look
+{
+  assert.deepEqual(cleanLook({ style: 'nope', colors: { gold: 'red', accent: '#AABBCC', bogus: '#000000' }, hidden: 'yes' }), { colors: { accent: '#aabbcc' } });
+  assert.ok(CUSTOM_STYLES.includes('sandstone'));
+  const w = [{ minX: -2, maxX: 2, minZ: -1, maxZ: 1, h: 3, kind: 'cover' }];
+  assert.ok(registerCustomMap({ id: 'c_look01', name: 'Old', from: 'colosseum', walls: w }));
+  assert.equal(MAPS.c_look01.style, undefined); assert.equal(MAPS.c_look01.theme.gold, MAPS.colosseum.theme.gold); assert.ok(TEAM_MAP_IDS.includes('c_look01'));
+  assert.ok(registerCustomMap({ id: 'c_look01', name: 'New', from: 'colosseum', walls: w, style: 'ice', colors: { gold: '#102030' }, hidden: true }));
+  assert.equal(MAPS.c_look01.style, 'ice'); assert.equal(MAPS.c_look01.theme.gold, 0x102030); assert.notEqual(MAPS.colosseum.theme.gold, 0x102030, 'the base map is untouched');
+  assert.ok(!TEAM_MAP_IDS.includes('c_look01'), 'a draft is not in the pick list');
+  hideCustomMap('c_look01');
 }
 console.log('maps: ok');

@@ -25,12 +25,23 @@ export const FX_INFO = {
     bounce: m('Bounce', 'How much the body rises and falls with each step.'),
   } },
   idle: { title: 'Standing still', fields: { breathing: m('Breathing', 'How much the chest rises and falls while idle (0 stands perfectly still).') } },
+  shoot: { title: 'Shooting recoil', fields: {
+    kick: m('Recoil kick', 'How far the gun arm kicks up when a shot goes off (0 holds the gun still).'),
+    settle: m('Settle speed', 'How fast the arm comes back down after the kick (2 is twice as fast).', 0.3, 3),
+  } },
+  ready: { title: 'Skill ready (two hands)', fields: { speed: m('Hand speed', 'How fast the other hand comes up onto the grip when a skill is ready, and lets go again (2 is twice as fast).', 0.3, 3) } },
+  dead: { title: 'Falling down', fields: { speed: m('Fall speed', 'How fast the body goes limp and drops when killed (2 is twice as fast).', 0.3, 3) } },
   attack: { title: 'Melee swings (unused by guns)', fields: {
     swingSpeed: m('Swing speed', '', 0.4, 2.5), armArc: m('Arm swing size', ''), bodyTwist: m('Body twist', ''), hipTurn: m('Hip turn', ''),
     legPlant: m('Foot planting', ''), lunge: m('Lunge forward', ''), lean: m('Lean into the blow', ''),
   } },
 };
 let values = {};
+let gunValues = {};
+/** The pistol's placement numbers (GUN_FIELDS) as saved; weapon.js reads the muzzle flash point, knight.js the hand placement. */
+export function setGun(v) { gunValues = v && typeof v === 'object' ? v : {}; }
+export const getGun = () => gunValues;
+export function gunNum(key) { const f = GUN_FIELDS[key]; const v = gunValues[key]; return typeof v === 'number' && Number.isFinite(v) ? v : f[4]; }
 /** Replace the saved numbers ({ running: { lean: 1.2 } }); anything missing or out of range falls back to 1. */
 export function setFx(v) { values = v && typeof v === 'object' ? v : {}; }
 export function getFx() { return values; }
@@ -89,6 +100,28 @@ export const HOLD_FIELDS = {
   // the one-handed hold (no skill ready): right arm only; knight.js should read these into hold.rest.r in place of PISTOL_REST.r
   r1x: ['One-handed: arm forward / back', -2.2, 1, 0.01, -1.45, ''], r1z: ['One-handed: arm in / out', -1.2, 1.2, 0.01, 0.5, ''], r1e: ['One-handed: elbow bend', -2.4, 0.4, 0.01, -0.15, ''],
 };
+/** The pistol itself, in the hand (the same for every body): size (1 = as built), nudges in metres, turns in degrees, and where the muzzle flash appears. */
+export const GUN_FIELDS = {
+  size: ['Pistol size', 0.4, 2.5, 0.01, 1, 'Scales the pistol in the hand.'],
+  px: ['Pistol sideways (m)', -0.2, 0.2, 0.002, 0, 'Moves the pistol to the left or right of the palm.'],
+  py: ['Pistol up / down (m)', -0.2, 0.2, 0.002, 0, 'Moves the pistol up or down in the palm.'],
+  pz: ['Pistol forward / back (m)', -0.2, 0.2, 0.002, 0, 'Moves the pistol along the arm.'],
+  rx: ['Pistol tilt up / down (°)', -90, 90, 1, 0, 'Points the muzzle up or down.'],
+  ry: ['Pistol turn (°)', -90, 90, 1, 0, 'Turns the muzzle left or right.'],
+  rz: ['Pistol roll (°)', -90, 90, 1, 0, 'Rolls the pistol about the barrel.'],
+  vsize: ['First-person pistol size', 0.5, 2, 0.01, 1, 'The pistol you see in your own hands (the HUD editor keeps its place on screen).'],
+  vpx: ['First-person pistol sideways (m)', -0.1, 0.1, 0.002, 0, 'Moves the pistol in your own hands.'],
+  vpy: ['First-person pistol up / down (m)', -0.1, 0.1, 0.002, 0, 'Moves the pistol in your own hands.'],
+  vpz: ['First-person pistol forward / back (m)', -0.1, 0.1, 0.002, 0, 'Moves the pistol in your own hands.'],
+  vrx: ['First-person pistol tilt (°)', -45, 45, 1, 0, 'Points the pistol up or down in your own hands.'],
+  vry: ['First-person pistol turn (°)', -45, 45, 1, 0, 'Turns the pistol left or right in your own hands.'],
+  vrz: ['First-person pistol roll (°)', -45, 45, 1, 0, 'Rolls the pistol in your own hands.'],
+  fx: ['Muzzle flash sideways (m)', -0.1, 0.1, 0.002, 0, 'Moves the muzzle flash to the left or right.'],
+  fy: ['Muzzle flash up / down (m)', -0.1, 0.1, 0.002, 0, 'Moves the muzzle flash up or down.'],
+  fz: ['Muzzle flash forward (m)', -0.2, 0.2, 0.002, 0, 'Moves the muzzle flash along the barrel (also moves the first-person flash).'],
+};
+/** One body's own grip offset, added on top of the pistol's placement (so a bulky body can hold it a bit differently). */
+export const GRIP_FIELDS = Object.fromEntries(['size', 'px', 'py', 'pz', 'rx', 'ry', 'rz'].map((k) => [k, [GUN_FIELDS[k][0].replace('Pistol', 'Grip'), GUN_FIELDS[k][1], GUN_FIELDS[k][2], GUN_FIELDS[k][3], GUN_FIELDS[k][4], 'This body only. ' + GUN_FIELDS[k][5]]]));
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** Only known numbers inside their bounds survive: { bones: {name: {rx..}}, pose: {...}, style: {...} } (degrees as the editor shows them). */
 export function cleanRig(raw) {
@@ -100,7 +133,7 @@ export function cleanRig(raw) {
     for (const [k, f] of Object.entries(BONE_FIELDS)) { const v = Number(o[k]); if (Number.isFinite(v) && v !== f[4]) (bones[b] ??= {})[k] = clampTo(v, f[1], f[2]); }
   }
   if (Object.keys(bones).length) out.bones = bones;
-  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS], ['hold', HOLD_FIELDS]]) {
+  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS], ['hold', HOLD_FIELDS], ['gun', GUN_FIELDS], ['grip', GRIP_FIELDS]]) {
     const o = raw[name]; if (!o || typeof o !== 'object') continue; const r = {};
     for (const [k, f] of Object.entries(fields)) { const v = Number(o[k]); if (Number.isFinite(v) && Math.abs(v - f[4]) > 1e-9) r[k] = clampTo(v, f[1], f[2]); }
     if (Object.keys(r).length) out[name] = r;

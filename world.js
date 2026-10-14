@@ -22,8 +22,10 @@ const mat = (color, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMat
 let MARBLE, MARBLE_DARK, SAND, SAND_DARK, GOLD_MAT;
 let THEME = null;
 let STYLE = 'marble';
+let floorTint = null, curMapId = null;
+const tintCache = new Map(); // '#rrggbb' -> the stone materials of a piece with its own tint
 let texList = []; // textures of the current arena (disposed with it, anisotropy set by setQuality)
-const STYLE_BY_MAP = { olympus: 'marble', foundry: 'forge', frostpeak: 'ice', colosseum: 'brick', agora: 'marble', dunes: 'brick', necropolis: 'crypt', ashpit: 'forge', range: 'marble' };
+const STYLE_BY_MAP = { olympus: 'marble', foundry: 'forge', frostpeak: 'ice', colosseum: 'sandstone', agora: 'marble', dunes: 'sandstone', necropolis: 'crypt', ashpit: 'forge', range: 'marble' };
 function tex(canvas, repeat = true, srgb = true) {
   const t = new THREE.CanvasTexture(canvas);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -39,7 +41,7 @@ let dressGen = 0; // bumped per arena so a late texture pack skips an arena that
 let SNOW, EMBER, MOSS;
 function applyTheme(t, mapId) {
   THEME = t;
-  STYLE = STYLE_BY_MAP[mapId] || STYLE_BY_MAP[MAPS[mapId]?.from] || 'marble'; // custom maps wear the look of the map they were made from
+  STYLE = MAPS[mapId]?.style || STYLE_BY_MAP[mapId] || STYLE_BY_MAP[MAPS[mapId]?.from] || 'marble'; // custom maps wear the look of the map they were made from
   for (const x of texList) x.dispose();
   texList = [];
   SURF = makeSurfaceSet(STYLE, t, t.floor, 512);
@@ -55,6 +57,11 @@ function applyTheme(t, mapId) {
   const gen = ++dressGen, cur = () => gen === dressGen, keep = (c) => texList.push(c);
   dressMaterial(MARBLE, STYLE, 'wall', 1, cur, keep); dressMaterial(MARBLE_DARK, STYLE, 'wallDark', 1, cur, keep);
   dressMaterial(SAND, STYLE, 'sand', 1, cur, keep); dressMaterial(SAND_DARK, STYLE, 'sandDark', 1, cur, keep);
+  const own = MAPS[mapId] && MAPS[mapId].colors; // a custom map's own colours multiply the style's textures
+  if (own && own.stone) { MARBLE.color.set(own.stone); MARBLE_DARK.color.set(own.stone); }
+  if (own && own.sand) { SAND.color.set(own.sand); SAND_DARK.color.set(own.sand); }
+  floorTint = own && own.floor ? own.floor : null;
+  tintCache.clear(); curMapId = mapId;
   flameMats[0].color.setHex(t.torch);
   flameMats[1].color.setHex(mix(t.torch, 0xffffff, 0.5));
 }
@@ -267,7 +274,22 @@ function rampMesh(w, material) {
   const m = new THREE.Mesh(g, material); m.castShadow = true; m.receiveShadow = true;
   return m;
 }
+/** The four stone materials in one piece's own tint (made once per colour; the kit textures are put on them too). */
+function tintedSet(hex) {
+  if (!tintCache.has(hex)) {
+    const gen = dressGen, cur = () => gen === dressGen, keep = (c) => texList.push(c);
+    const mk = (base, surface) => { const m = base.clone(); m.color.set(hex); dressMaterial(m, STYLE, surface, 1, cur, keep); return m; };
+    tintCache.set(hex, [mk(MARBLE, 'wall'), mk(MARBLE_DARK, 'wallDark'), mk(SAND, 'sand'), mk(SAND_DARK, 'sandDark')]);
+  }
+  return tintCache.get(hex);
+}
 function buildWallMesh(scene, w) {
+  if (!w.tint) return buildWallMesh0(scene, w);
+  const keep = [MARBLE, MARBLE_DARK, SAND, SAND_DARK];
+  [MARBLE, MARBLE_DARK, SAND, SAND_DARK] = tintedSet(w.tint);
+  try { return buildWallMesh0(scene, w); } finally { [MARBLE, MARBLE_DARK, SAND, SAND_DARK] = keep; }
+}
+function buildWallMesh0(scene, w) {
   const sx = w.maxX - w.minX, sz = w.maxZ - w.minZ;
   const cx = (w.minX + w.maxX) / 2, cz = (w.minZ + w.maxZ) / 2;
   if (w.ramp) { // a ramp: marble slope with a gold lip along its high edge
@@ -394,7 +416,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   const reps = (ARENA * 2) / TILE;
   const floorMap = tex(SURF.floor.color), floorBump = tex(SURF.floor.bump, true, false);
   floorMap.repeat.set(reps, reps); floorBump.repeat.set(reps, reps);
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: floorMap, bumpMap: floorBump, bumpScale: 1.2, roughness: 0.88 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: floorTint || 0xffffff, map: floorMap, bumpMap: floorBump, bumpScale: 1.2, roughness: 0.88 });
   if (SURF.floor.emissive) { // glowing cracks (foundry)
     const em = tex(SURF.floor.emissive);
     em.repeat.set(reps, reps);

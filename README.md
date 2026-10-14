@@ -116,8 +116,8 @@ The game owner can also wear any custom title, icon and colour, and can award sp
 ## Match end, kill effects, daily challenges
 
 - After every match: PLAY AGAIN (everyone pressing it starts the next match in 2s; otherwise the normal 15s timer runs) and LEAVE.
-- Kill effects: what everybody sees where YOU score a kill. Burst (free), Embers Lv3, Frost shatter Lv6, Lightning Lv9, Confetti Lv12, Ghost rise Lv16, Gold coins Lv20, Void collapse Lv25. Clicking one in the customizer previews it.
-- New parts: Crown helm Lv18, Skull mask Lv22, Orbs Lv15, Crystals Lv24, Halo Lv16, Wings Lv27, Gilded material Lv20, Void material Lv26.
+- Kill effects: what everybody sees where YOU score a kill. Muzzle burst (free), Sparks Lv3, Glass shatter Lv6, Flashbang pop Lv9, Confetti Lv12, Ghost rise Lv16, Gold coins Lv20, Smoke implosion Lv25. Clicking one in the customizer previews it.
+- Gear unlocks: Gas mask Lv12, Ballistic faceguard Lv15, Cap + shades Lv18, Beret Lv22, Tac light Lv15, Flag + patch rig Lv24, Medic bag Lv16, Rifle case Lv27, Gold trim Lv20, Digital camo Lv26 (the rest unlock earlier, see the customizer).
 - Daily challenges (menu button): 3 per day (easy / medium / hard) paying 40 / 70 / 110 XP. Same for everyone, reset at midnight US Central. Kills and damage on bots do not count, and matches only count with 2+ real players. Needs a signed-in account.
 ## Pistol and finishes
 
