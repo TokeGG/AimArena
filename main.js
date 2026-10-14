@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
-  MOVE_SPEED, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
+  MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
 import { buildRifle } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
@@ -2737,7 +2737,11 @@ $('hudlbtn').textContent = '\u25A6 HUD editor'; $('hudlbtn').onclick = openHudEd
 { const hb = document.createElement('button'); hb.id = 'hudbtn2'; hb.textContent = '\u25A6 HUD editor'; hb.title = 'Move, resize and restyle every part of the HUD, the gun and the nameplates'; hb.onclick = openHudEditor; const anchor = $('reportbtn'); if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(hb, anchor); }
 
 // dev panel (owner): skill balance. Everyone loads the current balance at start so cooldowns and costs match the server.
-loadTuning(SPELLS, MAPS, ICON).then(() => { try { renderMenu(); } catch { /* menu not ready */ } });
+loadTuning(SPELLS, MAPS, ICON).then((j) => {
+  // the live game numbers (global rules and per-skill numbers) also drive this client's own prediction, or movement would not match the server
+  try { if (j && j.nums) applyNums(j.nums); me.speed = (MODELS[meModel] || MODELS[DEFAULT_MODEL]).speed; } catch { /* base numbers */ }
+  try { renderMenu(); } catch { /* menu not ready */ }
+});
 loadAssets(); for (const id of RIGGED_LOOKS) loadKnight(id); autoWindows();
 $('devbtn').onclick = () => openDevPanel({ SPELLS, MAPS, ICON, token: () => token, tab: 'dev', tryMap, watch: (rid) => startSpectate(rid), powers: account && !account.owner ? account.powers : null });
 // the staff buttons only exist for signed-in staff: a guest sees neither

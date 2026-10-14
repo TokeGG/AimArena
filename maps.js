@@ -543,11 +543,41 @@ export function registerCustomMap(def) {
   const known = !!MAPS[def.id];
   MAPS[def.id] = map;
   if (!known) MAP_IDS.push(def.id);
-  const list = map.ffa ? FFA_MAP_IDS : TEAM_MAP_IDS;
-  if (!list.includes(def.id)) list.push(def.id);
-  if (look.hidden) hideCustomMap(def.id); // a draft: not in the pick lists until it is published
+  UNLISTED.delete(def.id);
+  if (look.hidden) UNLISTED.add(def.id); // a draft: not in the pick lists until it is published
+  relist();
   return true;
 }
+// ---- which maps are on offer. UNLISTED: deleted custom maps, drafts and editor previews. MAP_OFF: the owner's switches per map
+// { mapId: { m2, m3, ffa, ranked, quick } } where `false` means off (a missing key is on). A map off in every mode of its kind leaves the pick lists.
+const UNLISTED = new Set();
+export let MAP_OFF = {};
+const MODE_KEYS = ['m2', 'm3', 'ffa', 'ranked', 'quick'];
+export function cleanMapOff(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, o] of Object.entries(raw)) {
+    if (!MAPS[id] || MAPS[id].range || !o || typeof o !== 'object') continue;
+    const c = {}; for (const k of MODE_KEYS) if (o[k] === false) c[k] = false;
+    if (Object.keys(c).length) out[id] = c;
+  }
+  return out;
+}
+/** Is the map on in this mode ('m2' | 'm3' | 'ffa') and queue ('ranked' | 'quick')? */
+export function mapAllowed(id, mode, queue) {
+  const o = MAP_OFF[id];
+  return !o || (o[mode] !== false && o[queue] !== false);
+}
+const offEverywhere = (id) => { const o = MAP_OFF[id]; if (!o) return false; const m = MAPS[id]; return (m.ffa ? o.ffa === false : o.m2 === false && o.m3 === false) || (o.ranked === false && o.quick === false); };
+function relist() {
+  for (const [list, ffa] of [[TEAM_MAP_IDS, false], [FFA_MAP_IDS, true]]) {
+    const next = MAP_IDS.filter((id) => !MAPS[id].range && !!MAPS[id].ffa === ffa && !UNLISTED.has(id) && !offEverywhere(id));
+    list.length = 0; list.push(...next);
+  }
+}
+export function applyMapOff(raw) { MAP_OFF = cleanMapOff(raw); relist(); return MAP_OFF; }
+// in a browser the owner's switches come from the server (the lists are shared module state, so every menu sees them)
+if (typeof location !== 'undefined' && typeof fetch === 'function') fetch('/api/tuning').then((r) => r.json()).then((j) => { if (j && j.mapoff) applyMapOff(j.mapoff); }).catch(() => {});
 /** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
 export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone'];
 // (stone and floor colours come from the style's textures, so only the light, trim and glow colours are free)
@@ -565,9 +595,7 @@ export function cleanLook(raw) {
   if (raw.hidden === true) out.hidden = true;
   return out;
 }
-export function hideCustomMap(id) {
-  for (const list of [TEAM_MAP_IDS, FFA_MAP_IDS]) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); }
-}
+export function hideCustomMap(id) { UNLISTED.add(id); relist(); }
 
 // ---------------------------------------------------------------- wall pieces from the editor (shared by the server, the dev panel and the tests)
 export const WALKWAY_MIN = 2.2; // the lowest a walkway's underside may be (a player is 1.8 tall)

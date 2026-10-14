@@ -162,7 +162,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   };
   let actx = null;
   const assetDiff = () => { let n = 0; if (JSON.stringify(draftA.active.body) !== JSON.stringify(saved.active.body)) n++; if (JSON.stringify(draftA.active.gun) !== JSON.stringify(saved.active.gun)) n++; for (const ev of new Set([...Object.keys(draftA.active.sounds), ...Object.keys(saved.active.sounds)])) if (JSON.stringify(draftA.active.sounds[ev]) !== JSON.stringify(saved.active.sounds[ev])) n++; for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (JSON.stringify(draftA.anim[k]) !== JSON.stringify(saved.anim[k])) n++; return n; };
-  const pending = () => { let n = assetDiff() + numsDiff().length; for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) n++; return n; };
+  const optState = { cur: null, live: null, base: null, info: null }; // game options: typed / saved / original
+  const optDiff = () => (optState.cur ? Object.keys(optState.cur).filter((k) => optState.cur[k] !== optState.live[k]) : []);
+  const pending = () => { let n = assetDiff() + numsDiff().length + optDiff().length; for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) n++; return n; };
 
   const bar = $el('div', 'dbar');
   const isOwner = powers === null, canLive = isOwner || may('savelive');
@@ -858,21 +860,21 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   const optionsPage = async () => {
     nav.innerHTML = ''; detail.innerHTML = '';
     nav.appendChild($el('div', 'dim', 'Rules that apply to every match.'));
-    const j = await (await fetch('/api/tuning', { cache: 'no-store' })).json().catch(() => null);
-    if (!j || !j.ok || !j.rulesInfo) { detail.textContent = 'Could not load the options.'; return; }
-    const cur = { ...j.rulesBase, ...(j.rules || {}) };
+    let j = optState.info;
+    if (!j) { j = await (await fetch('/api/tuning', { cache: 'no-store' })).json().catch(() => null); if (!j || !j.ok || !j.rulesInfo) { detail.textContent = 'Could not load the options.'; return; } optState.info = j; optState.base = j.rulesBase; optState.live = { ...j.rulesBase, ...(j.rules || {}) }; optState.cur = { ...optState.live }; }
+    const cur = optState.cur;
     let group = '';
     for (const i of j.rulesInfo) {
       if (i.group !== group) { group = i.group; detail.appendChild($el('div', 'dsec', group)); }
       const row = $el('label', 'dsideRow', i.label), inp = document.createElement('input');
       inp.type = 'number'; inp.min = i.min; inp.max = i.max; inp.step = i.step; inp.value = cur[i.key]; inp.title = `${i.hint} Original: ${j.rulesBase[i.key]}`;
-      inp.oninput = () => { const v = Number(inp.value); if (Number.isFinite(v)) cur[i.key] = v; row.classList.toggle('chg', cur[i.key] !== j.rulesBase[i.key]); };
+      inp.oninput = () => { const v = Number(inp.value); if (Number.isFinite(v)) cur[i.key] = v; refreshCount(); row.classList.toggle('chg', cur[i.key] !== j.rulesBase[i.key]); };
       row.classList.toggle('chg', cur[i.key] !== j.rulesBase[i.key]); row.append(inp, $el('small', 'dim', ' ' + i.hint));
       detail.appendChild(row);
     }
     const bar = $el('div', 'dsidebtns'), apply = $el('button', 'dgold', 'Apply to the game'), orig = $el('button', '', 'Back to original');
-    apply.onclick = async () => { const r = await api('/api/admin/rules', { rules: cur }); if (!r.ok) return say(r.error || 'Could not save.'); applyRules(r.rules); say(`Applied (${Object.keys(r.rules).length} changed). New rounds use these numbers.`); };
-    orig.onclick = async () => { if (!confirm('Put every game option back to the original?')) return; const r = await api('/api/admin/rules', { rules: {} }); if (!r.ok) return say(r.error || 'Could not reset.'); applyRules({}); say('Back to the original.'); optionsPage(); };
+    apply.onclick = async () => { const r = await api('/api/admin/rules', { rules: cur }); if (!r.ok) return say(r.error || 'Could not save.'); applyRules(r.rules); optState.live = { ...cur }; refreshCount(); say(`Applied (${Object.keys(r.rules).length} changed). New rounds use these numbers.`); };
+    orig.onclick = async () => { if (!confirm('Put every game option back to the original?')) return; const r = await api('/api/admin/rules', { rules: {} }); if (!r.ok) return say(r.error || 'Could not reset.'); applyRules({}); optState.cur = { ...optState.base }; optState.live = { ...optState.base }; refreshCount(); say('Back to the original.'); optionsPage(); };
     const mySess = $el('button', '', 'Keep for my session'), myProp = $el('button', 'dgold', 'Propose to owner');
     mySess.onclick = () => { applyRules(cur); sessionKept = true; say('Kept for this tab only.'); };
     myProp.onclick = async () => { const diff = {}; for (const k of Object.keys(cur)) if (cur[k] !== j.rulesBase[k]) diff[k] = cur[k]; if (!Object.keys(diff).length) return say('There is nothing to propose yet.'); const t = prompt('Name this proposal', 'Game options'); if (t === null) return; const r = await api('/api/admin/proposals', { op: 'add', title: t, rules: diff }); say(r.ok ? 'Sent to the owner: it is on the Proposals tab.' : (r.error || 'Could not send.')); };
@@ -897,6 +899,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     for (const [id, d] of Object.entries(draft)) tune[id] = { cd: d.cd, cost: d.cost, name: d.name, desc: d.desc, icon: d.icon };
     say('Saving…'); const r = await api('/api/admin/tuning', { tune, nums: fields.length ? draftN : undefined });
     if (!r.ok) return say(r.error || 'Could not save.');
+    if (optDiff().length) { const rr = await api('/api/admin/rules', { rules: optState.cur }); if (!rr.ok) return say(rr.error || 'Could not save the options.'); applyRules(rr.rules); optState.live = { ...optState.cur }; }
     if (assetDiff()) {
       const ra = await api('/api/admin/assets/active', { active: draftA.active, anim: draftA.anim });
       if (!ra.ok) return say(ra.error || 'Could not save the models and sounds.');
@@ -913,6 +916,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const r = await api('/api/admin/tuning', { tune: {}, nums: {} });
     if (!r.ok) return say(r.error || 'Could not reset.');
     numsBack(); liveN = JSON.parse(JSON.stringify(draftN));
+    if (optState.cur && canLive) { const rr = await api('/api/admin/rules', { rules: {} }); if (rr.ok) { applyRules({}); optState.cur = { ...optState.base }; optState.live = { ...optState.base }; } }
     const ra = await api('/api/admin/assets/active', { active: { body: null, gun: null, sounds: {} }, anim: {} });
     if (ra.ok) { saved.active = clone(ra.active); saved.anim = clone(ra.anim); draftA.active = clone(ra.active); draftA.anim = clone(ra.anim); await loadAssets(); }
     for (const id of Object.keys(draft)) { const b = baseOf(id); Object.assign(draft[id], b); SPELLS[id].cd = b.cd; SPELLS[id].cost = b.cost; SPELLS[id].name = b.name; SPELLS[id].desc = b.desc; if (ICON && baseIcons) ICON[id] = baseIcons[id]; liveVals[id] = { ...draft[id] }; }
@@ -926,7 +930,12 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const out = [];
     for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) out.push({ what: `${SPELLS[id].name}: ${SK[k] || k}`, from: liveVals[id][k], to: draft[id][k], undo: () => { draft[id][k] = liveVals[id][k]; } });
     for (const f of numsDiff()) out.push({ what: `${SPELLS[f.spell].name}: ${f.label}`, from: `${liveN[f.spell][f.key]}${f.unit || ''}`, to: `${draftN[f.spell][f.key]}${f.unit || ''}`, undo: () => { draftN[f.spell][f.key] = liveN[f.spell][f.key]; } });
-    if (assetDiff()) out.push({ what: 'Models, sounds and animation numbers', from: 'saved', to: `${assetDiff()} changed`, undo: () => { draftA.active = clone(saved.active); draftA.anim = clone(saved.anim); applyKnightAnim(saved.anim); } });
+    const J = JSON.stringify, ra = draftA.active, sa = saved.active;
+    if (J(ra.body) !== J(sa.body)) out.push({ what: 'Model: player body', from: 'saved', to: 'changed', undo: () => { ra.body = clone(sa.body); } });
+    if (J(ra.gun) !== J(sa.gun)) out.push({ what: 'Model: gun', from: 'saved', to: 'changed', undo: () => { ra.gun = clone(sa.gun); } });
+    for (const ev of new Set([...Object.keys(ra.sounds), ...Object.keys(sa.sounds)])) if (J(ra.sounds[ev]) !== J(sa.sounds[ev])) out.push({ what: `Sound: ${ev}`, from: 'saved', to: 'changed', undo: () => { if (sa.sounds[ev] === undefined) delete ra.sounds[ev]; else ra.sounds[ev] = clone(sa.sounds[ev]); } });
+    for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (J(draftA.anim[k]) !== J(saved.anim[k])) out.push({ what: `Animation: ${k}`, from: J(saved.anim[k]) ?? 'default', to: J(draftA.anim[k]) ?? 'default', undo: () => { if (saved.anim[k] === undefined) delete draftA.anim[k]; else draftA.anim[k] = clone(saved.anim[k]); applyKnightAnim(draftA.anim); } });
+    for (const k of optDiff()) { const lab = ((optState.info.rulesInfo.find((i) => i.key === k)) || {}).label || k; out.push({ what: `Option: ${lab}`, from: optState.live[k], to: optState.cur[k], undo: () => { optState.cur[k] = optState.live[k]; } }); }
     return out;
   };
   const showChanges = () => {
@@ -947,6 +956,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   // keep for my session: this tab plays on the numbers; the server and everyone else do not
   sess.onclick = () => {
     for (const [id, d] of Object.entries(draft)) { SPELLS[id].cd = d.cd; SPELLS[id].cost = d.cost; SPELLS[id].name = d.name; SPELLS[id].desc = d.desc; if (ICON && d.icon) ICON[id] = d.icon; }
+    if (optState.cur) applyRules(optState.cur);
     sessionKept = true; say('Kept for this tab only. Reloading goes back to what everyone has.'); refreshCount();
   };
   // propose to the owner: only what differs from the live numbers
@@ -954,8 +964,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const tune = {}, nums = {};
     for (const id of Object.keys(draft)) { const o = {}; for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) o[k] = draft[id][k]; if (Object.keys(o).length) tune[id] = o; }
     for (const f of numsDiff()) (nums[f.spell] = nums[f.spell] || {})[f.key] = draftN[f.spell][f.key];
-    const body = { op: 'add', tune, nums, ...(extra || {}) };
-    if (!Object.keys(tune).length && !Object.keys(nums).length && !(extra && extra.rules)) return say('There is nothing to propose yet.');
+    const rules = {}; for (const k of optDiff()) rules[k] = optState.cur[k];
+    const body = { op: 'add', tune, nums, rules, ...(extra || {}) };
+    if (!Object.keys(tune).length && !Object.keys(nums).length && !Object.keys(rules).length) return say('There is nothing to propose yet.');
     const title = prompt('Name this proposal', 'My changes'); if (title === null) return;
     body.title = title; const r = await api('/api/admin/proposals', body);
     say(r.ok ? 'Sent to the owner: it is on the Proposals tab.' : (r.error || 'Could not send.'));
