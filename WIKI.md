@@ -198,13 +198,13 @@ Your next shot deals double damage (6s to use it).
 | Map | Mode | Size | Walls | Hazards | About |
 | --- | --- | --- | --- | --- | --- |
 | [Temple of Zeus](#map-olympus) | team | 60 × 60 m | 37 | 0 | Balanced marble ruins around a central temple |
-| [Hades' Foundry](#map-foundry) | team | 40 × 40 m | 20 | 1 | Tiny corner-to-corner arena around a lava pit |
+| [Hades' Foundry](#map-foundry) | team | 40 × 40 m | 21 | 1 | Tiny corner-to-corner arena around a lava pit |
 | [Frostpeak Ruins](#map-frostpeak) | team | 84 × 84 m | 79 | 0 | Huge open glacier, long sight lines, sniper spires |
 | [Gladiator Colosseum](#map-colosseum) | team | 56 × 56 m | 33 | 0 | Round sand arena: pillar ring, low arcs, central plinth |
 | [Agora Market](#map-agora) | team | 48 × 48 m | 29 | 0 | Compact square with stalls, fast flanks |
 | [Ember Dunes](#map-dunes) | team | 76 × 76 m | 71 | 0 | Wide desert ruins, dune ridges and broken arches |
 | [Necropolis](#map-necropolis) | free-for-all | 96 × 96 m | 121 | 3 | Sprawling graveyard city for free-for-all deathmatch |
-| [Ashpit](#map-ashpit) | free-for-all | 64 × 64 m | 54 | 1 | Free-for-all ring around a lava pit, bridges and pillars |
+| [Ashpit](#map-ashpit) | free-for-all | 64 × 64 m | 55 | 1 | Free-for-all ring around a lava pit, bridges and pillars |
 | [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
 
 ### Temple of Zeus <a id="map-olympus"></a>
@@ -224,7 +224,7 @@ Tiny corner-to-corner arena around a lava pit
 - Id: `foundry`
 - Mode: team
 - Arena: 40 × 40 m
-- Walls: 2 walkway, 2 shield, 4 ramp, 8 cover, 4 low
+- Walls: 3 walkway, 2 shield, 4 ramp, 8 cover, 4 low
 - Hazards: lava
 
 ### Frostpeak Ruins <a id="map-frostpeak"></a>
@@ -284,7 +284,7 @@ Free-for-all ring around a lava pit, bridges and pillars
 - Id: `ashpit`
 - Mode: free-for-all
 - Arena: 64 × 64 m
-- Walls: 2 walkway, 4 ramp, 42 cover, 2 temple, 4 low
+- Walls: 3 walkway, 4 ramp, 42 cover, 2 temple, 4 low
 - Hazards: lava
 
 ### Practice Range <a id="map-range"></a>

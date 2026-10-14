@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { SOUND_CATALOG, playSteps, soundIdOf } from './soundcat.js';
 
 export const state = { items: [], active: { body: null, gun: null, sounds: {} }, anim: {} };
 export let assetVer = 0;
@@ -30,7 +31,7 @@ async function loadModel(id) {
   loading.delete(id);
 }
 async function loadSound(id, actx) {
-  if (buffers.has(id) || !actx) return;
+  if (!id || buffers.has(id) || !actx) return;
   try {
     if (!raw.has(id)) raw.set(id, await (await fetch(`/api/asset/${id}`)).arrayBuffer());
     buffers.set(id, await actx.decodeAudioData(raw.get(id).slice(0)));
@@ -95,18 +96,45 @@ export function customGun(withFlash) {
 export const hasCustomBody = () => !!(state.active.body && models.get(state.active.body.id));
 export const hasCustomGun = () => !!(state.active.gun && models.get(state.active.gun.id));
 
-/** Play the dev's sound for an event; true when one played (the built-in synthesized sound is then skipped). */
-export function customSfx(ev, actx, dest) {
-  const s = state.active.sounds && state.active.sounds[ev]; const buf = s && buffers.get(s.id);
-  if (!buf || !actx || !dest) return false;
-  const src = actx.createBufferSource(), g = actx.createGain();
-  src.buffer = buf; g.gain.value = s.vol ?? 1; src.connect(g).connect(dest); src.start();
-  return true;
+/** Play the dev's sound for an event; true when the event was handled (the built-in synthesized sound is then skipped).
+ *  A sound entry is { id?: uploaded file, vol, pitch, off }: `off` silences it, a file replaces it, and a changed volume or pitch plays the built-in recipe (soundcat.js) that way. */
+export function customSfx(ev, actx, dest, gain = 1) {
+  const s = state.active.sounds && state.active.sounds[ev];
+  if (!s || !actx || !dest) return false;
+  if (s.off) return true;
+  const vol = (s.vol ?? 1) * gain, pitch = s.pitch ?? 1;
+  const buf = s.id ? buffers.get(s.id) : null;
+  if (buf) {
+    const src = actx.createBufferSource(), g = actx.createGain();
+    src.buffer = buf; src.playbackRate.value = pitch; g.gain.value = vol; src.connect(g).connect(dest); src.start();
+    return true;
+  }
+  if (s.id) return false; // the file is still loading: the built-in plays
+  const cat = SOUND_CATALOG[ev];
+  if (!cat || (vol === gain && pitch === 1)) return false;
+  playSteps(cat.steps, actx, dest, { vol, pitch }); return true;
 }
+/** Wraps the game's synthesized sound table so the dev's volume, pitch, on/off and replacement files apply to every sound that has an entry. */
+export function wrapSfx(SFX, play) {
+  for (const [id, c] of Object.entries(SOUND_CATALOG)) {
+    const orig = c.sfx && SFX[c.sfx]; if (!orig || orig.wrapped) continue;
+    const f = (...a) => { if (!play(id, typeof a[0] === 'number' && id === 'shot' ? a[0] : 1)) orig(...a); }; f.wrapped = true; SFX[c.sfx] = f;
+  }
+}
+let gated = false;
+/** Called at the top of an effect event: plays the dev's sound for it and mutes the built-in beeps of that event for this call (see soundMuted). */
+export function gateSfx(ev, play) {
+  const id = soundIdOf(ev); if (!id) return;
+  const s = state.active.sounds && state.active.sounds[id]; if (!s) return;
+  if (play(id, 1)) { gated = true; queueMicrotask(() => { gated = false; }); }
+}
+export const soundMuted = () => gated;
 /** Preview helpers for the dev panel. */
 export function previewModel(a, kind) { const src = models.get(a.id); return src ? fitModel(src, a, kind) : null; }
 export async function preloadModel(id) { await loadModel(id); return models.get(id) || null; }
-export async function previewSound(id, vol, actx, dest) {
+export async function previewSound(id, vol, actx, dest, pitch = 1) {
   await loadSound(id, actx); const buf = buffers.get(id); if (!buf) return false;
-  const src = actx.createBufferSource(), g = actx.createGain(); src.buffer = buf; g.gain.value = vol; src.connect(g).connect(dest || actx.destination); src.start(); return true;
+  const src = actx.createBufferSource(), g = actx.createGain(); src.buffer = buf; src.playbackRate.value = pitch; g.gain.value = vol; src.connect(g).connect(dest || actx.destination); src.start(); return true;
 }
+/** The decoded samples of an uploaded sound (for the loudness picture), or null. */
+export async function soundSamples(id, actx) { await loadSound(id, actx); const b = buffers.get(id); return b ? { data: b.getChannelData(0), rate: b.sampleRate } : null; }

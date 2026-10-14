@@ -68,6 +68,7 @@ export function loadKit(file) {
 export const KIT_STYLES = {
   marble: { pack: 'kit.pak', wall: 'carved', wallDark: 'obeliskstone', sand: 'sandstone', sandDark: 'sandbrick', floor: 'flagstone' },
   ice: { pack: 'kit.pak', wall: 'frostbrick', wallDark: 'ice', sand: 'snow', sandDark: 'frostbrick', floor: 'snow' },
+  sandstone: { pack: 'kit.pak', wall: 'sandstone', wallDark: 'carved', sand: 'sand', sandDark: 'sandbrick', floor: 'flagstone' },
   brick: { pack: 'kit.pak', wall: 'sandbrick', wallDark: 'sandstone', sand: 'sand', sandDark: 'dirt', floor: 'cobble' },
   crypt: { pack: 'kit.pak', wall: 'mossbrick', wallDark: 'obeliskstone', sand: 'dirt', sandDark: 'cobble', floor: 'flagstone' },
   forge: { pack: 'forge.pak', wall: 'blackbrick', wallDark: 'basalt', sand: 'greybrick', sandDark: 'basalt', floor: 'basalt' },

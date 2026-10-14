@@ -1,11 +1,13 @@
 // Staff panel (owner only), laid out like MMO Arena's: Dev | Admin tabs, a step row of pages, a searchable list on the left and the
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
 import { STEP_UP, applyRules, registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS, cleanWallPiece } from '/sim.js';
+import { CUSTOM_STYLES, CUSTOM_COLORS, cleanLook } from '/maps.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
 import { useNav, navNodeAt, G as navG } from '/nav.js';
-import { staffTab } from '/staffui.js';
+import { staffTab, matchTools } from '/staffui.js';
+import { runTour, TOURS, TOUR_CSS, tourSeen } from '/devtour.js';
 import { DEV_POWERS, hasPower, withPower } from '/devpowers.js';
 import { loadAssets, state as assetState } from '/assets.js';
 let baseIcons = null;
@@ -93,6 +95,19 @@ const PIECES = [
 ];
 let tool = 0;
 const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a', ramp: '#b0a070', walkway: '#6fa5a0' };
+/** Ready-made groups for the map editor ("Insert template"): pieces relative to the group's centre, all in the editor's row format. */
+const TEMPLATES = [
+  ['Overlook: deck with ramp', 'A raised deck (walk under it, stand on it) with a ramp up its south side', [{ kind: 'walkway', cx: 0, cz: 0, w: 9, d: 7, h: 2.5, y0: 2.2 }, { kind: 'ramp', cx: 0, cz: 6.75, w: 3, d: 6.5, h: 2.95, y0: 0, ramp: 'nz' }]],
+  ['Catwalk bridge', 'A long narrow walkway with a ramp at each end', [{ kind: 'walkway', cx: 0, cz: 0, w: 14, d: 3, h: 2.5, y0: 2.2 }, { kind: 'ramp', cx: -10.25, cz: 0, w: 6.5, d: 3, h: 2.95, y0: 0, ramp: 'px' }, { kind: 'ramp', cx: 10.25, cz: 0, w: 6.5, d: 3, h: 2.95, y0: 0, ramp: 'nx' }]],
+  ['Gate screen', 'A tall shield wall with a short return at each end, like a spawn gate', [{ kind: 'shield', cx: 0, cz: 0, w: 14, d: 1.2, h: 3.5 }, { kind: 'shield', cx: -6.6, cz: 3.25, w: 1.2, d: 5.3, h: 3.5 }, { kind: 'shield', cx: 6.6, cz: 3.25, w: 1.2, d: 5.3, h: 3.5 }]],
+  ['Pillar ring', 'Eight tall pillars in a ring with a low block in the middle', [...[[-5, -5], [0, -7], [5, -5], [7, 0], [5, 5], [0, 7], [-5, 5], [-7, 0]].map(([x, z]) => ({ kind: 'cover', cx: x, cz: z, w: 1.6, d: 1.6, h: 3 })), { kind: 'low', cx: 0, cz: 0, w: 3, d: 3, h: 1 }]],
+  ['L corner', 'Two tall walls forming an L: cover from two sides', [{ kind: 'cover', cx: 0, cz: 0, w: 6, d: 1.2, h: 3 }, { kind: 'cover', cx: -2.4, cz: 3.1, w: 1.2, d: 5, h: 3 }]],
+  ['Barricade row', 'Three low walls with gaps, for peeking and ducking', [-5, 0, 5].map((x) => ({ kind: 'low', cx: x, cz: 0, w: 3.5, d: 1.2, h: 1 }))],
+  ['Plaza block', 'A temple block ringed with low walls', [{ kind: 'temple', cx: 0, cz: 0, w: 4, d: 4, h: 3.5 }, { kind: 'low', cx: 0, cz: -4.5, w: 6, d: 1.2, h: 1 }, { kind: 'low', cx: 0, cz: 4.5, w: 6, d: 1.2, h: 1 }]],
+];
+const STYLE_LABELS = { marble: 'Marble (Olympus)', forge: 'Forge (Foundry, Ashpit)', ice: 'Ice (Frostpeak)', brick: 'Mossy brick', crypt: 'Crypt (Necropolis)', sandstone: 'Sandstone (Colosseum, Dunes)' };
+const COLOR_LABELS = { haze: 'Sky haze', gold: 'Trim', accent: 'Glow', torch: 'Torch light' };
+const hex6 = (n) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : /^#[0-9a-f]{6}$/i.test(n) ? n : '#888888');
 const DIRS = [['px', 'rises toward +X (right)'], ['nx', 'rises toward −X (left)'], ['pz', 'rises toward +Z (down)'], ['nz', 'rises toward −Z (up)']];
 
 export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', tryMap = null, powers = null, watch = () => {} }) {
@@ -112,8 +127,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   // ---- top tabs: Dev | Admin
   const top = $el('div', 'dtop');
   const tDev = $el('button', 'dtoptab', 'Dev'), tAdm = $el('button', 'dtoptab', 'Admin');
+  const tourBtn = $el('button', 'dsmall dtours', '? Tours');
   const closeBtn = $el('button', 'dclose', '✕'); closeBtn.onclick = () => root.remove();
-  top.append(tDev, tAdm, $el('span', 'dgrow'), closeBtn); card.appendChild(top);
+  top.append(tDev, tAdm, $el('span', 'dgrow'), tourBtn, closeBtn); card.appendChild(top);
   const devView = $el('div', 'dview'), admView = $el('div', 'dview'); card.append(devView, admView);
 
   // =================================================================== DEV
@@ -126,6 +142,13 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   const draft = {};
   for (const [id, sp] of Object.entries(SPELLS)) draft[id] = { cd: sp.cd, cost: sp.cost, name: sp.name, desc: sp.desc, icon: (ICON && ICON[id]) || '' };
   const liveVals = JSON.parse(JSON.stringify(draft));
+  // per-skill number fields (sim.js SPELL_FIELDS): draftN = what is typed, liveN = what the server has; no fields from the server = the section stays hidden
+  const fields = Array.isArray(live && live.spellFields) ? live.spellFields.filter((f) => SPELLS[f.spell]) : [];
+  const draftN = {}; let liveN = {};
+  for (const f of fields) { const cur = (((live && live.nums) || {})[f.spell] || {})[f.key]; (draftN[f.spell] = draftN[f.spell] || {})[f.key] = cur ?? f.base; (liveN[f.spell] = liveN[f.spell] || {})[f.key] = cur ?? f.base; }
+  const numsDiff = () => fields.filter((f) => draftN[f.spell][f.key] !== liveN[f.spell][f.key]);
+  const numsBack = () => { for (const f of fields) draftN[f.spell][f.key] = f.base; };
+  let sessionKept = false;
   const baseOf = (id) => ({ cd: (base[id] || {}).cd ?? SPELLS[id].cd, cost: (base[id] || {}).cost ?? SPELLS[id].cost, name: (base[id] || {}).name ?? SPELLS[id].name, desc: (base[id] || {}).desc ?? SPELLS[id].desc, icon: (baseIcons && baseIcons[id]) || '' });
   // models, sounds and animation numbers (what is saved vs what is being edited)
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -139,12 +162,17 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   };
   let actx = null;
   const assetDiff = () => { let n = 0; if (JSON.stringify(draftA.active.body) !== JSON.stringify(saved.active.body)) n++; if (JSON.stringify(draftA.active.gun) !== JSON.stringify(saved.active.gun)) n++; for (const ev of new Set([...Object.keys(draftA.active.sounds), ...Object.keys(saved.active.sounds)])) if (JSON.stringify(draftA.active.sounds[ev]) !== JSON.stringify(saved.active.sounds[ev])) n++; for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (JSON.stringify(draftA.anim[k]) !== JSON.stringify(saved.anim[k])) n++; return n; };
-  const pending = () => { let n = assetDiff(); for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) n++; return n; };
+  const pending = () => { let n = assetDiff() + numsDiff().length; for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) n++; return n; };
 
   const bar = $el('div', 'dbar');
-  const keep = $el('button', 'dgold', 'Keep for everyone'), back = $el('button', '', 'Put all back'), changes = $el('button', '', 'Changes (0)');
+  const isOwner = powers === null, canLive = isOwner || may('savelive');
+  const keep = $el('button', 'dgold', 'Save for everyone'), sess = $el('button', '', 'Keep for my session'), prop = $el('button', 'dgold', 'Propose to owner');
+  const back = $el('button', '', 'Put all back'), changes = $el('button', '', 'Changes (0)');
+  keep.title = 'Everyone gets these numbers from the next match on.'; sess.title = 'Only this browser tab plays on these numbers until you reload. Nobody else sees them.'; prop.title = 'Sends your changes (old and new numbers) to the owner\'s Proposals tab. Nothing goes live until the owner applies it.';
   const note = $el('span', 'dnote');
-  bar.append(keep, back, changes, note); editView.appendChild(bar);
+  if (!canLive) keep.style.display = 'none';
+  if (isOwner) prop.style.display = 'none';
+  bar.append(keep, sess, prop, back, changes, note); editView.appendChild(bar);
   const stepRow = $el('div', 'dsteps'); editView.appendChild(stepRow);
   const searchRow = $el('div', 'dsearchrow');
   const search = $el('input'); search.type = 'text'; search.placeholder = 'Search skills…';
@@ -154,7 +182,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 
   const PAGES = [['What they do', may('tuning') ? [['skills', 'Skills']] : []], ['Look', [['icons', 'Icon edit'], ...(may('models') ? [['models', 'Models'], ['anims', 'Animations'], ['sounds', 'Sounds']] : [])]], ['Rules', may('tuning') ? [['options', 'Game options']] : []], ['World', may('maps') ? [['maps', 'Maps']] : []]].filter(([, l]) => l.length);
   let page = 'skills', selected = 'dash', mapSel = Object.keys(MAPS)[0];
-  const collapsed = new Set();
+  const collapsed = new Set(), openGroups = new Set();
   const say = (t) => { note.textContent = t; };
   const refreshCount = () => { changes.textContent = `Changes (${pending()})`; };
   // upload a skill picture; returns the stored item ({ id, url ... }) or null
@@ -199,7 +227,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         const b = $el('button', 'dnavitem' + (id === selected ? ' on' : ''));
         const ic = $el('span', 'dnavic'); ic.appendChild(artNode(draft[id].icon || (ICON && ICON[id]), id));
         b.append(ic, $el('span', 'dnavname', draft[id].name), $el('small', '', SPELLS[id].aim ? 'aimed' : 'instant'));
-        if (['cd', 'cost', 'name', 'desc', 'icon'].some((k) => String(draft[id][k]) !== String(liveVals[id][k]))) b.classList.add('chg');
+        if (['cd', 'cost', 'name', 'desc', 'icon'].some((k) => String(draft[id][k]) !== String(liveVals[id][k])) || numsDiff().some((f) => f.spell === id)) b.classList.add('chg');
         b.onclick = () => { selected = id; paint(); };
         imageDrop(b, (f) => { selected = id; setArt(id, f); }, say);
         b.title = 'Drop a picture here to replace this skill\'s art';
@@ -227,7 +255,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const id = selected, sp = SPELLS[id], d = draft[id], b = baseOf(id);
     if (!sp) return;
     const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', d.name));
-    const rs = $el('button', 'dsmall', '↺ Reset this'); rs.onclick = () => { Object.assign(d, b); refreshCount(); paint(); };
+    const rs = $el('button', 'dsmall', '↺ Reset this'); rs.onclick = () => { Object.assign(d, b); for (const f of fields) if (f.spell === id) draftN[id][f.key] = f.base; refreshCount(); paint(); };
     head.appendChild(rs); detail.appendChild(head);
     const chips = $el('div', 'dchips');
     for (const t of [sp.aim ? 'Aimed: press, then shoot' : 'Instant', `${d.cd}s cooldown`, `Costs ${d.cost} point${d.cost > 1 ? 's' : ''}`, 'Max 5 points per loadout']) chips.appendChild($el('span', 'dchip', t));
@@ -244,6 +272,24 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       field('Cooldown', numInput(id, 'cd', 1, 120, 0.5), 'seconds', `default ${b.cd}`),
       field('Point cost', numInput(id, 'cost', 1, 5, 1), 'of your 5 points', `default ${b.cost}`),
     );
+    // every other number of this skill, grouped like MMO Arena's designer (fold-outs; a group with a changed number stays open)
+    const mine = fields.filter((f) => f.spell === id);
+    for (const g of ['Damage', 'Timing', 'Area', 'Movement', 'Effects']) {
+      const list = mine.filter((f) => (f.group || 'Effects') === g); if (!list.length) continue;
+      const open = list.some((f) => draftN[id][f.key] !== liveN[id][f.key]) || openGroups.has(g);
+      const head2 = $el('div', 'dsec dfold', `${open ? '▼' : '▶'} ${g}`); const bodyG = $el('div', 'dfoldbody'); bodyG.style.display = open ? '' : 'none';
+      head2.onclick = () => { const o = bodyG.style.display === 'none'; bodyG.style.display = o ? '' : 'none'; head2.textContent = `${o ? '▼' : '▶'} ${g}`; if (o) openGroups.add(g); else openGroups.delete(g); };
+      for (const f of list) {
+        const i = $el('input'); i.type = 'number'; i.min = f.min; i.max = f.max; i.step = f.step; i.value = draftN[id][f.key]; i.title = f.hint || '';
+        const mark = () => i.classList.toggle('chg', draftN[id][f.key] !== f.base);
+        i.oninput = () => { const n = Number(i.value); if (Number.isFinite(n)) { draftN[id][f.key] = Math.min(f.max, Math.max(f.min, n)); mark(); refreshCount(); } };
+        mark();
+        const undo = $el('button', 'dsmall', '↺'); undo.title = `Put back to ${f.base}${f.unit || ''}`; undo.onclick = () => { draftN[id][f.key] = f.base; refreshCount(); paint(); };
+        const row = field(f.label, i, `${f.unit || ''} ${f.hint ? '· ' + f.hint : ''}`.trim(), `default ${f.base}${f.unit || ''}`); row.querySelector('.dfright').appendChild(undo);
+        bodyG.appendChild(row);
+      }
+      detail.append(head2, bodyG);
+    }
   };
 
   const iconDetail = () => {
@@ -292,18 +338,31 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     for (const sp of m.spawns || []) { g.fillStyle = '#3b82ff'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 3.5, 0, 7); g.fill(); g.fillStyle = '#ff5436'; g.beginPath(); g.arc(X(-sp.x), Z(-sp.z), 3.5, 0, 7); g.fill(); }
     for (const sp of m.ffaSpawns || []) { g.fillStyle = '#5be08d'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 3, 0, 7); g.fill(); }
   };
+  /** A small top-down picture of a map for the pick list (the same colours as the editor's 2D view). */
+  const mapThumb = (m, px) => {
+    const c = document.createElement('canvas'); c.width = c.height = px * 2; c.style.cssText = `position:static;inset:auto;display:block;width:${px}px;height:${px}px;border-radius:5px;flex:none;background:#0e0d12;border:1px solid #3a352c`;
+    const g = c.getContext('2d'), k = (px * 2 - 4) / (2 * m.size), X = (x) => 2 + (x + m.size) * k;
+    for (const h of m.hazards || []) { g.fillStyle = '#d4551f'; g.beginPath(); g.arc(X(h.x), X(h.z), h.r * k, 0, 7); g.fill(); }
+    for (const w of [...m.walls].sort((a, b) => (a.y0 || 0) - (b.y0 || 0))) { g.fillStyle = COLORS[w.kind] || '#8a7a5a'; g.fillRect(X(w.minX), X(w.minZ), Math.max(1.5, (w.maxX - w.minX) * k), Math.max(1.5, (w.maxZ - w.minZ) * k)); }
+    const dot = (x, z, col) => { g.fillStyle = col; g.beginPath(); g.arc(X(x), X(z), 3, 0, 7); g.fill(); };
+    for (const sp of m.spawns || []) { dot(sp.x, sp.z, '#3b82ff'); dot(-sp.x, -sp.z, '#ff5436'); }
+    for (const sp of m.ffaSpawns || []) dot(sp.x, sp.z, '#5be08d');
+    return c;
+  };
   const mapNav = () => {
     nav.innerHTML = '';
     const q = search.value.trim().toLowerCase();
     const addMap = $el('button', 'dgold', '+ New map'); addMap.style.margin = '2px 0 6px'; addMap.onclick = () => newMapForm(); nav.appendChild(addMap);
-    const listed = (id) => TEAM_MAP_IDS.includes(id) || FFA_MAP_IDS.includes(id);
+    const listed = (id) => TEAM_MAP_IDS.includes(id) || FFA_MAP_IDS.includes(id) || MAPS[id].hidden;
     for (const [title, ffa, custom] of [['My maps', null, true], ['Team maps', false, false], ['Free-for-all maps', true, false]]) {
       const ids = Object.keys(MAPS).filter((id) => (custom ? MAPS[id].custom && listed(id) : !MAPS[id].custom && !!MAPS[id].ffa === ffa) && (!q || MAPS[id].name.toLowerCase().includes(q)));
       if (!ids.length) continue;
       nav.appendChild($el('div', 'dgroup', `▼ ${title}`));
       for (const id of ids) {
         const b = $el('button', 'dnavitem' + (id === mapSel ? ' on' : ''));
-        b.append($el('span', 'dnavname', MAPS[id].name), $el('small', '', `${MAPS[id].walls.length} walls`));
+        const nm = $el('span', 'dnavname', MAPS[id].name), sub = $el('small', '', `${MAPS[id].walls.length} walls${MAPS[id].hidden ? ' · draft' : ''}`);
+        const tx = $el('span'); tx.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;min-width:0;flex:1'; tx.append(nm, sub);
+        b.style.cssText = 'display:flex;align-items:center;gap:8px;text-align:left'; b.append(mapThumb(MAPS[id], 40), tx);
         if (live && live.maps && live.maps[id]) b.classList.add('chg');
         b.onclick = () => { mapSel = id; rows = toRows(MAPS[id].walls); focus = -1; paint(); };
         nav.appendChild(b);
@@ -348,6 +407,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const spList = () => (FFA ? spSt.ffa : spSt.team);
     let snap = 0.5, hist = [JSON.stringify({ rows, sp: spSt })], hi = 0, S = new Set(), drag = null, dirty = false, mode = 'pieces', ssel = -1, mirror = !FFA;
     let zoom = 1, cx0 = 0, cz0 = 0, spaceDown = false, hover = null;
+    let layer = 'all', gridOn = true; // layer: which pieces the 2D view shows and picks (all / ground / raised)
+    const vis = (r) => layer === 'all' || (layer === 'raised') === !!(r.ramp || r.y0);
     const sel = () => { let p = -1; for (const i of S) p = i; return p; }; // the piece the side panel shows: the last one picked
     const selOne = () => (S.size === 1 ? sel() : -1);
     const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', m.name)); detail.appendChild(head);
@@ -369,23 +430,39 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     modeSel.onchange = () => { mode = modeSel.value; S = new Set(); ssel = -1; toolSel.style.display = mode === 'pieces' ? '' : 'none'; refresh(); };
     const fitBtn = $el('button', '', 'Fit'); fitBtn.title = 'Show the whole arena (0)';
     bar.append(undo, redo, modeSel, toolSel, snapSel, mirLab, fitBtn, view3, exp, imp, fileIn); detail.appendChild(bar);
-    // look: the arena style (textures, sky, colours) comes from the built-in map a custom map is made from
+    // look: the base map gives sky, floor and spawns; the style picks the textures; a few colours (sky haze, trim, glow, torches) are free
+    const lk = lookSt || { from: curFrom, style: m.style, colors: m.colors, hidden: m.hidden };
+    const lookNow = () => ({ style: lk.style, colors: lk.colors, hidden: !!lk.hidden });
+    const setLook = (patch) => { lookSt = { id: mapSel, from: curFrom, style: lk.style, colors: lk.colors ? { ...lk.colors } : undefined, hidden: !!lk.hidden, ...patch }; dirty = true; paint(); };
     if (m.custom) {
-      const lookBar = $el('div', 'dmapbar'), lookSel = document.createElement('select');
+      const lookBar = $el('div', 'dmapbar'), lookSel = document.createElement('select'), styleSel = document.createElement('select');
       for (const id of Object.keys(MAPS)) if (!MAPS[id].custom && !MAPS[id].range && !!MAPS[id].ffa === FFA) { const o = document.createElement('option'); o.value = id; o.textContent = `${MAPS[id].name} (${MAPS[id].size * 2} m)`; lookSel.appendChild(o); }
-      lookSel.value = curFrom;
-      const th = baseMap.theme || {}, sw = (c) => { const s = $el('span', 'dsw'); s.style.background = css(c); return s; };
-      lookSel.onchange = () => { lookSt = { id: mapSel, from: lookSel.value }; say(`Look: ${MAPS[lookSel.value].name}. Press Save map to keep it.`); paint(); };
-      lookBar.append($el('span', 'dim', 'Arena style:'), lookSel, sw(th.haze), sw(th.floor), sw(th.marble), sw(th.gold), $el('span', 'dim', 'sky, floor and stone colours come with the style'));
+      lookSel.value = curFrom; lookSel.title = 'The built-in map whose sky, lights and size this map uses';
+      const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Style: as the base map'; styleSel.appendChild(o0);
+      for (const st of CUSTOM_STYLES) { const o = document.createElement('option'); o.value = st; o.textContent = `Style: ${STYLE_LABELS[st] || st}`; styleSel.appendChild(o); }
+      styleSel.value = lk.style || ''; styleSel.title = 'The textures of walls and floor (sandstone, marble, ice ...)';
+      lookSel.onchange = () => { say(`Base: ${MAPS[lookSel.value].name}. Press Save map to keep it.`); setLook({ from: lookSel.value }); };
+      styleSel.onchange = () => { say('Style changed. Press Save map to keep it.'); setLook({ style: styleSel.value || undefined }); };
+      lookBar.append($el('span', 'dim', 'Arena:'), lookSel, styleSel);
+      const th = baseMap.theme || {};
+      for (const k of CUSTOM_COLORS) {
+        const ci = document.createElement('input'); ci.type = 'color'; ci.value = hex6(lk.colors && lk.colors[k] ? lk.colors[k] : th[k]); ci.title = `${COLOR_LABELS[k] || k} colour`; ci.style.cssText = 'width:30px;height:24px;padding:0;border:1px solid #0006;border-radius:4px;background:none';
+        ci.onchange = () => setLook({ colors: { ...(lk.colors || {}), [k]: ci.value } });
+        const lab = $el('label', 'dchk'); lab.append(ci, ' ' + (COLOR_LABELS[k] || k)); lookBar.appendChild(lab);
+      }
+      if (lk.colors) { const rc = $el('button', '', 'Reset colours'); rc.onclick = () => setLook({ colors: undefined }); lookBar.appendChild(rc); }
+      const pubLab = $el('label', 'dchk'), pub = document.createElement('input'); pub.type = 'checkbox'; pub.checked = !lk.hidden; pubLab.append(pub, ' Listed for players'); pubLab.title = 'Off = a draft: only you see it here, nobody can pick it (Save & try is off for drafts)';
+      pub.onchange = () => setLook({ hidden: !pub.checked });
+      lookBar.appendChild(pubLab);
       detail.appendChild(lookBar);
     }
     const wrap = $el('div', 'dmapwrap');
     const cvL = document.createElement('canvas'); cv = cvL; cvL.width = CV; cvL.height = CV; cvL.className = 'dmapcv'; cvL.style.width = CV + 'px'; cvL.style.height = CV + 'px'; cvL.tabIndex = 0; cvL.style.outline = 'none';
     const side = $el('div', 'dmapside'); wrap.append(cvL, side); detail.appendChild(wrap);
     detail.appendChild($el('div', 'dmaphelp', ''));
-    detail.lastChild.innerHTML = '<b>Wheel</b> zoom at the mouse · <b>right / middle drag</b> or <b>Space+drag</b> pan · <b>Shift+click</b> add to selection, <b>Shift+drag</b> box select · <b>Del</b> delete · <b>Arrows</b> nudge (Shift: 2 m) · <b>D</b> duplicate · <b>R</b> turn a ramp · <b>M</b> mirror · <b>Ctrl+A</b> all · <b>Ctrl+Z / Ctrl+Y</b> undo / redo · <b>Esc</b> deselect · <b>0</b> fit · drop a map .json here to open it';
+    detail.lastChild.innerHTML = '<b>Wheel</b> zoom at the mouse · <b>right / middle drag</b> or <b>Space+drag</b> pan · <b>Shift+click</b> add to selection, <b>Shift+drag</b> box select · <b>Del</b> delete · <b>Arrows</b> nudge (Shift: 2 m) · <b>D</b> duplicate · <b>Ctrl+C / X / V</b> copy, cut, paste (between maps too) · <b>G</b> grid · <b>R</b> turn a ramp · <b>M</b> mirror · <b>Ctrl+A</b> all · <b>Ctrl+Z / Ctrl+Y</b> undo / redo · <b>Esc</b> deselect · <b>0</b> fit · drop a map .json here to open it';
     let view = null; // the 3D view sits under the editor while it is on
-    const defOf = () => ({ from: curFrom, name: m.name, ffa: FFA, walls: toWalls(), spawns: spSt.team, ffaSpawns: spSt.ffa });
+    const defOf = () => ({ from: curFrom, name: m.name, ffa: FFA, walls: toWalls(), spawns: spSt.team, ffaSpawns: spSt.ffa, style: lk.style, colors: lk.colors });
     const show3 = () => { if (view) view.setSelection([...S].map((i) => toWalls()[i]).filter(Boolean)); };
     view3.onclick = () => {
       if (view) { view.dispose(); view.el.remove(); view = null; view3.classList.remove('on'); view3.textContent = '3D view'; return; }
@@ -425,6 +502,34 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const twinSel = () => { if (!S.size) return; const idx = [...S], have = new Set(twinMap(idx).map((p) => p[0])); let n = 0; for (const i of idx) if (!have.has(i)) { const t = mirrorRow(rows[i]); if (close(t.cx, rows[i].cx) && close(t.cz, rows[i].cz)) continue; rows.push(t); n++; } commit(n ? 'Twin added.' : 'Already has a twin.'); };
     const nudge = (dx, dz) => { if (!S.size) return; const idx = [...S], tw = twinMap(idx); for (const i of idx) { rows[i].cx += dx; rows[i].cz += dz; clampR(rows[i]); } syncTwins(tw); commit(); };
     const turnRamp = () => { const idx = [...S].filter((i) => rows[i].ramp); if (!idx.length) return; const tw = twinMap(idx), order = ['px', 'pz', 'nx', 'nz']; for (const i of idx) rows[i].ramp = order[(order.indexOf(rows[i].ramp) + 1) % 4]; syncTwins(tw); commit('Ramp turned.'); };
+    // ---- copy / paste (also between maps: the clipboard is kept in the browser) and ready-made templates
+    const CLIP_KEY = 'aimMapClip';
+    const getClip = () => { try { const c = JSON.parse(localStorage.getItem(CLIP_KEY)); return Array.isArray(c) && c.length ? c : null; } catch { return null; } };
+    const insertRows = (list, ox, oz, why) => { // put copies of `list` (rows) down shifted by (ox, oz); the mirror twin goes with them
+      const keep = [];
+      for (const r0 of list) {
+        const r = { ...r0, cx: +(r0.cx + sn(ox)).toFixed(2), cz: +(r0.cz + sn(oz)).toFixed(2) }; clampR(r); // the group moves as a whole, so ramps stay flush with their deck rows.push(r); keep.push(rows.length - 1);
+        if (mirror) { const t = mirrorRow(r); if (!(close(t.cx, r.cx) && close(t.cz, r.cz))) rows.push(t); }
+      }
+      S = new Set(keep); mode = 'pieces'; modeSel.value = 'pieces'; commit(why);
+    };
+    const copySel = (cut) => { if (!S.size) return; const c = [...S].sort((a, b) => a - b).map((i) => ({ ...rows[i] })); try { localStorage.setItem(CLIP_KEY, JSON.stringify(c)); } catch { /* no storage: paste works only in this tab */ } clipMem = c; if (cut) delSel(); say(`${cut ? 'Cut' : 'Copied'} ${c.length} piece${c.length > 1 ? 's' : ''}. Ctrl+V pastes (also into another map).`); refresh(true); };
+    let clipMem = null;
+    const pasteClip = () => {
+      const c = getClip() || clipMem; if (!c) return say('Nothing copied yet: select pieces and press Ctrl+C.');
+      const x0 = Math.min(...c.map((r) => r.cx - r.w / 2)), x1 = Math.max(...c.map((r) => r.cx + r.w / 2)), z0 = Math.min(...c.map((r) => r.cz - r.d / 2)), z1 = Math.max(...c.map((r) => r.cz + r.d / 2));
+      const at = hover || [cx0, cz0]; insertRows(c, at[0] - (x0 + x1) / 2, at[1] - (z0 + z1) / 2, `Pasted ${c.length} piece${c.length > 1 ? 's' : ''}.`);
+    };
+    const tmplSel = document.createElement('select'); tmplSel.title = 'Drop a ready-made group (overlook, bridge, gate, pillar ring ...) in the middle of the view';
+    const t0 = document.createElement('option'); t0.value = ''; t0.textContent = 'Insert template…'; tmplSel.appendChild(t0);
+    TEMPLATES.forEach((t, i) => { const o = document.createElement('option'); o.value = i; o.textContent = t[0]; o.title = t[1]; tmplSel.appendChild(o); });
+    tmplSel.onchange = () => { const t = TEMPLATES[Number(tmplSel.value)]; tmplSel.value = ''; if (t) insertRows(t[2], cx0, cz0, `${t[0]} added (${t[1]}).`); };
+    const copyB = $el('button', '', 'Copy'), pasteB = $el('button', '', 'Paste'); copyB.title = 'Ctrl+C'; pasteB.title = 'Ctrl+V'; copyB.onclick = () => copySel(false); pasteB.onclick = pasteClip;
+    const laySel = document.createElement('select'); laySel.title = 'Which pieces the 2D view shows and lets you pick';
+    for (const [v, l] of [['all', 'Layers: all'], ['ground', 'Layers: ground only'], ['raised', 'Layers: decks and ramps']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; laySel.appendChild(o); }
+    laySel.onchange = () => { layer = laySel.value; S = new Set([...S].filter((i) => vis(rows[i]))); refresh(true); };
+    const gridLab = $el('label', 'dchk'), gridBox = document.createElement('input'); gridBox.type = 'checkbox'; gridBox.checked = true; gridLab.append(gridBox, ' Grid'); gridBox.onchange = () => { gridOn = gridBox.checked; draw(); };
+    const bar2 = $el('div', 'dmapbar'); bar2.append(tmplSel, copyB, pasteB, laySel, gridLab); bar.after(bar2);
     // ---- problems: the same list as MMO's map editor, plus Aim's navigation and sightline audits
     const spawnPts = () => (FFA ? spSt.ffa.map((s, i) => ({ ...s, label: `Spawn ${i + 1}` })) : [...spSt.team.map((s, i) => ({ ...s, label: `Blue spawn ${i + 1}` })), ...spSt.team.map((s, i) => ({ x: -s.x, z: -s.z, label: `Red spawn ${i + 1}` }))]);
     const solidAt = (r) => !r.ramp && !(r.y0 && r.y0 >= 2.2) && r.h >= 0.5;
@@ -480,6 +585,24 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         for (let o = -8; o <= 8; o += 2) for (const ax of [0, 1]) { const len = run(ax, o); if (len > worst[0]) worst = [len, ax, o]; }
         if (worst[0] > 40) auditOut.push({ text: `Long sightline: ${Math.round(worst[0])} m clear ${worst[1] ? 'along the z axis at x' : 'along the x axis at z'} = ${worst[2]} through the middle (keep it under about 40 m: add cover).`, at: worst[1] ? [worst[2], 0] : [0, worst[2]], warn: true });
       }
+      { // first-person exposure: can a player standing at a spawn see an enemy spawn (or, in free-for-all, several others) straight away?
+        const eyeBlock = rows.filter((r) => !r.ramp && !(r.y0 && r.y0 >= 2.0) && r.h >= 1.7);
+        const los = (a, b) => { // segment a-b against the boxes that stop a line at eye height (slab test)
+          for (const r of eyeBlock) {
+            let t0 = 0, t1 = 1; const dx = b.x - a.x, dz = b.z - a.z;
+            for (const [o, d, lo, hi] of [[a.x, dx, r.cx - r.w / 2, r.cx + r.w / 2], [a.z, dz, r.cz - r.d / 2, r.cz + r.d / 2]]) {
+              if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) { t0 = 2; break; } continue; }
+              let ta = (lo - o) / d, tb = (hi - o) / d; if (ta > tb) [ta, tb] = [tb, ta]; t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+            }
+            if (t0 <= t1) return false;
+          }
+          return true;
+        };
+        const sp = spawnPts(), seen = [];
+        if (!FFA) { const half = spSt.team.length; for (let i = 0; i < half; i++) for (let k = half; k < sp.length; k++) if (los(sp[i], sp[k])) seen.push(`${sp[i].label} sees ${sp[k].label.toLowerCase()}`); }
+        else sp.forEach((p, i) => { const n = sp.filter((q, k) => k !== i && Math.hypot(q.x - p.x, q.z - p.z) < 45 && los(p, q)).length; if (n >= 3) auditOut.push({ text: `${p.label} sees ${n} other spawn points straight away (add a screen so nobody is shot on spawning).`, at: [p.x, p.z], warn: true }); });
+        if (seen.length) auditOut.push({ text: `${seen.slice(0, 2).join('; ')}${seen.length > 2 ? ` (+${seen.length - 2} more)` : ''}: a clear line of fire the moment the round starts. Put a wall between the bases.`, at: [sp[0].x, sp[0].z], warn: true });
+      }
       return auditOut;
     };
     const problems = () => {
@@ -501,12 +624,12 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       g.fillStyle = '#0e0d12'; g.fillRect(0, 0, CV, CV);
       const s = sc(), minor = s >= 9 ? 1 : 5;
       g.lineWidth = 1;
-      for (let v = -SZ; v <= SZ; v += minor) { g.strokeStyle = v % 5 === 0 ? 'rgba(201,162,74,.16)' : 'rgba(201,162,74,.07)'; g.beginPath(); g.moveTo(X(v), Z(-SZ)); g.lineTo(X(v), Z(SZ)); g.moveTo(X(-SZ), Z(v)); g.lineTo(X(SZ), Z(v)); g.stroke(); }
+      for (let v = -SZ; gridOn && v <= SZ; v += minor) { g.strokeStyle = v % 5 === 0 ? 'rgba(201,162,74,.16)' : 'rgba(201,162,74,.07)'; g.beginPath(); g.moveTo(X(v), Z(-SZ)); g.lineTo(X(v), Z(SZ)); g.moveTo(X(-SZ), Z(v)); g.lineTo(X(SZ), Z(v)); g.stroke(); }
       g.strokeStyle = 'rgba(201,162,74,.3)'; g.beginPath(); g.moveTo(X(0), Z(-SZ)); g.lineTo(X(0), Z(SZ)); g.moveTo(X(-SZ), Z(0)); g.lineTo(X(SZ), Z(0)); g.stroke();
       g.strokeStyle = '#5a5140'; g.strokeRect(X(-SZ), Z(-SZ), 2 * SZ * s, 2 * SZ * s);
       g.fillStyle = '#7d7358'; g.font = '10px sans-serif'; for (let v = -SZ + 5; v < SZ; v += 10) { g.fillText(v + '', X(v) + 2, Z(-SZ) - 3); g.fillText(v + '', X(-SZ) - 18, Z(v) + 3); }
       rows.forEach((r, i) => {
-        g.globalAlpha = S.has(i) ? 1 : 0.8; g.fillStyle = COLORS[r.kind] || '#8a7a5a';
+        g.globalAlpha = S.has(i) ? 1 : vis(r) ? 0.8 : 0.12; g.fillStyle = COLORS[r.kind] || '#8a7a5a';
         g.fillRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * s, r.d * s);
         if (r.ramp) { // light at the high end, dark at the low end, an arrow up the slope
           const px = r.ramp === 'px' || r.ramp === 'nx', up = r.ramp === 'px' || r.ramp === 'pz' ? 1 : -1;
@@ -537,7 +660,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       const one = selOne();
       if (one >= 0) { const r = rows[one]; for (const [hx, hz] of HANDLES) if (Math.abs(px - X(r.cx + hx * r.w / 2)) < 8 && Math.abs(py - Z(r.cz + hz * r.d / 2)) < 8) return { i: one, handle: [hx, hz] }; }
       const x = wx(px), z = wz(py);
-      for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]; if (Math.abs(x - r.cx) <= r.w / 2 && Math.abs(z - r.cz) <= r.d / 2) return { i, handle: null }; }
+      for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]; if (vis(r) && Math.abs(x - r.cx) <= r.w / 2 && Math.abs(z - r.cz) <= r.d / 2) return { i, handle: null }; }
       return null;
     };
     const pos = (e) => { const b = cvL.getBoundingClientRect(); return [(e.clientX - b.left) * CV / b.width, (e.clientY - b.top) * CV / b.height]; };
@@ -654,7 +777,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const save = $el('button', 'dgold', 'Save map'), reset = $el('button', '', m.custom ? 'Delete map' : 'Reset map to original');
     let nameIn = null;
     if (m.custom) { nameIn = $el('input'); nameIn.type = 'text'; nameIn.maxLength = 28; nameIn.value = m.name; nameIn.title = 'Rename the map'; nameIn.style.width = '200px'; nameIn.oninput = () => { dirty = true; }; head.insertBefore(nameIn, head.firstChild.nextSibling); head.firstChild.style.display = 'none'; }
-    const spPayload = () => (FFA ? { ffaSpawns: spSt.ffa } : { spawns: spSt.team });
+    const spPayload = () => ({ ...(FFA ? { ffaSpawns: spSt.ffa } : { spawns: spSt.team }), ...(m.custom || lk.style || lk.colors ? lookNow() : {}) });
     const copyBtn = $el('button', '', 'Copy to my maps'); copyBtn.title = 'Start a custom map from this one (the built-in map stays as it is)';
     copyBtn.onclick = async () => { say('Copying…'); const r = await api('/api/admin/custommap', { from: curFrom, name: `${m.name} copy`.slice(0, 28), walls: toWalls(), ...spPayload() }); if (!r.ok) return say(r.error || 'Could not copy.'); registerCustomMap(r.map); mapSel = r.map.id; rows = toRows(MAPS[mapSel].walls); spSt = null; lookSt = null; say('Copied to My maps.'); paint(); };
     save.onclick = async () => {
@@ -678,6 +801,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     tryBtn.onclick = async () => {
       if (problems().some(blocking)) return say('Fix the problems first.');
       if (!tryMap) return say('Trying maps is not available here.');
+      if (m.custom && lk.hidden) return say('A draft cannot be tried: tick “Listed for players” first (you can untick it again later).');
       await save.onclick();
       if (/^Saved/.test(note.textContent)) { document.getElementById('devp')?.remove(); tryMap(mapSel); }
     };
@@ -693,7 +817,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         const pts = (a, yaw) => (Array.isArray(a) ? a.slice(0, yaw ? 8 : 24).filter((p) => Math.abs(+p.x) <= SZ && Math.abs(+p.z) <= SZ).map((p) => ({ x: +p.x, z: +p.z, ...(yaw ? { yaw: +p.yaw || 0 } : {}) })) : []);
         if (!FFA && pts(j.spawns, true).length) { spSt.team = pts(j.spawns, true); extra = ' and spawns'; }
         if (FFA && pts(j.ffaSpawns, false).length) { spSt.ffa = pts(j.ffaSpawns, false); extra = ' and spawns'; }
-        if (m.custom && typeof j.from === 'string' && MAPS[j.from] && !MAPS[j.from].custom && !MAPS[j.from].range && !!MAPS[j.from].ffa === FFA && MAPS[j.from].size === SZ && j.from !== curFrom) { lookSt = { id: mapSel, from: j.from }; commit(`Imported walls${extra} and the arena style. Press Save map to keep it.`); paint(); return; }
+        const jl = m.custom ? cleanLook(j) : {}, fromOk = m.custom && typeof j.from === 'string' && MAPS[j.from] && !MAPS[j.from].custom && !MAPS[j.from].range && !!MAPS[j.from].ffa === FFA && MAPS[j.from].size === SZ;
+        if (m.custom && (jl.style || jl.colors || (fromOk && j.from !== curFrom))) { lookSt = { id: mapSel, from: fromOk ? j.from : curFrom, style: jl.style || lk.style, colors: jl.colors || lk.colors, hidden: !!lk.hidden }; commit(`Imported walls${extra} and the arena style. Press Save map to keep it.`); paint(); return; }
         commit(`Imported ${ok.length} pieces${extra}. Press Save map to keep it.`);
       } catch { say('That file is not a map from this editor.'); }
     };
@@ -709,10 +834,14 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       if (e.code === 'Space') { spaceDown = true; cvL.style.cursor = 'grab'; if (e.target === cvL || e.target === document.body) e.preventDefault(); return; }
       if (mod && e.code === 'KeyZ') { e.preventDefault(); (e.shiftKey ? redo : undo).click(); }
       else if (mod && e.code === 'KeyY') { e.preventDefault(); redo.click(); }
+      else if (mod && e.code === 'KeyC') { e.preventDefault(); copySel(false); }
+      else if (mod && e.code === 'KeyX') { e.preventDefault(); copySel(true); }
+      else if (mod && e.code === 'KeyV') { e.preventDefault(); pasteClip(); }
       else if (mod && e.code === 'KeyA') { e.preventDefault(); if (mode === 'pieces') { S = new Set(rows.map((_, i) => i)); refresh(true); } }
       else if (mod) return;
       else if (e.code === 'Delete' || e.code === 'Backspace') { if (mode === 'spawns') { const l = spList(); if (ssel >= 0 && l.length > 1) { l.splice(ssel, 1); ssel = -1; commit('Deleted.'); } } else if (S.size) { e.preventDefault(); delSel(); } }
       else if (e.code === 'KeyD' && S.size) dupSel();
+      else if (e.code === 'KeyG') { gridBox.checked = !gridBox.checked; gridOn = gridBox.checked; draw(); }
       else if (e.code === 'KeyR') turnRamp();
       else if (e.code === 'KeyM') { mirBox.checked = !mirBox.checked; mirror = mirBox.checked; say(mirror ? 'Mirror on: the twin follows.' : 'Mirror off.'); refresh(true); }
       else if (e.code === 'Escape') { if (drag) { drag = null; restore(); } else { S = new Set(); ssel = -1; refresh(true); } }
@@ -744,7 +873,11 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const bar = $el('div', 'dsidebtns'), apply = $el('button', 'dgold', 'Apply to the game'), orig = $el('button', '', 'Back to original');
     apply.onclick = async () => { const r = await api('/api/admin/rules', { rules: cur }); if (!r.ok) return say(r.error || 'Could not save.'); applyRules(r.rules); say(`Applied (${Object.keys(r.rules).length} changed). New rounds use these numbers.`); };
     orig.onclick = async () => { if (!confirm('Put every game option back to the original?')) return; const r = await api('/api/admin/rules', { rules: {} }); if (!r.ok) return say(r.error || 'Could not reset.'); applyRules({}); say('Back to the original.'); optionsPage(); };
-    bar.append(apply, orig); detail.appendChild(bar);
+    const mySess = $el('button', '', 'Keep for my session'), myProp = $el('button', 'dgold', 'Propose to owner');
+    mySess.onclick = () => { applyRules(cur); sessionKept = true; say('Kept for this tab only.'); };
+    myProp.onclick = async () => { const diff = {}; for (const k of Object.keys(cur)) if (cur[k] !== j.rulesBase[k]) diff[k] = cur[k]; if (!Object.keys(diff).length) return say('There is nothing to propose yet.'); const t = prompt('Name this proposal', 'Game options'); if (t === null) return; const r = await api('/api/admin/proposals', { op: 'add', title: t, rules: diff }); say(r.ok ? 'Sent to the owner: it is on the Proposals tab.' : (r.error || 'Could not send.')); };
+    if (!canLive) apply.style.display = 'none'; if (!canLive) orig.style.display = 'none'; if (isOwner) myProp.style.display = 'none';
+    bar.append(apply, mySess, myProp, orig); detail.appendChild(bar);
   };
 
   const paint = () => {
@@ -762,7 +895,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   keep.onclick = async () => {
     const tune = {};
     for (const [id, d] of Object.entries(draft)) tune[id] = { cd: d.cd, cost: d.cost, name: d.name, desc: d.desc, icon: d.icon };
-    say('Saving…'); const r = await api('/api/admin/tuning', { tune });
+    say('Saving…'); const r = await api('/api/admin/tuning', { tune, nums: fields.length ? draftN : undefined });
     if (!r.ok) return say(r.error || 'Could not save.');
     if (assetDiff()) {
       const ra = await api('/api/admin/assets/active', { active: draftA.active, anim: draftA.anim });
@@ -772,19 +905,62 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     }
     for (const id of Object.keys(draft)) { const t = r.tune[id] || {}, b = baseOf(id); SPELLS[id].cd = t.cd || b.cd; SPELLS[id].cost = t.cost || b.cost; SPELLS[id].name = t.name || b.name; SPELLS[id].desc = t.desc || b.desc; if (ICON) ICON[id] = t.icon || (baseIcons && baseIcons[id]) || ICON[id]; }
     for (const id of Object.keys(draft)) liveVals[id] = { ...draft[id] };
-    say('Kept. New matches use these numbers.'); paint();
+    liveN = JSON.parse(JSON.stringify(draftN));
+    say('Saved for everyone. New matches use these numbers.'); paint();
   };
   back.onclick = async () => {
     if (!confirm('Put every skill back to its original numbers, names and icons?')) return;
-    const r = await api('/api/admin/tuning', { tune: {} });
+    const r = await api('/api/admin/tuning', { tune: {}, nums: {} });
     if (!r.ok) return say(r.error || 'Could not reset.');
+    numsBack(); liveN = JSON.parse(JSON.stringify(draftN));
     const ra = await api('/api/admin/assets/active', { active: { body: null, gun: null, sounds: {} }, anim: {} });
     if (ra.ok) { saved.active = clone(ra.active); saved.anim = clone(ra.anim); draftA.active = clone(ra.active); draftA.anim = clone(ra.anim); await loadAssets(); }
     for (const id of Object.keys(draft)) { const b = baseOf(id); Object.assign(draft[id], b); SPELLS[id].cd = b.cd; SPELLS[id].cost = b.cost; SPELLS[id].name = b.name; SPELLS[id].desc = b.desc; if (ICON && baseIcons) ICON[id] = baseIcons[id]; liveVals[id] = { ...draft[id] }; }
     say('Everything is back to the original.'); paint();
   };
-  resetPage.onclick = () => { for (const id of Object.keys(draft)) { const b = baseOf(id); if (page === 'icons') draft[id].icon = b.icon; else Object.assign(draft[id], b); } paint(); };
-  changes.onclick = () => { const list = []; for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) list.push(`${SPELLS[id].name}: ${k} ${liveVals[id][k]} → ${draft[id][k]}`); say(list.length ? list.slice(0, 6).join(' · ') + (list.length > 6 ? ` · +${list.length - 6} more` : '') : 'No changes yet.'); };
+  resetPage.onclick = () => { for (const id of Object.keys(draft)) { const b = baseOf(id); if (page === 'icons') draft[id].icon = b.icon; else Object.assign(draft[id], b); } if (page !== 'icons') numsBack(); paint(); };
+  // ---- the changes list: every typed change, old to new, with its own undo
+  const chgBox = $el('div', 'dchgbox'); chgBox.style.display = 'none'; card.appendChild(chgBox);
+  const SK = { cd: 'cooldown', cost: 'point cost', name: 'name', desc: 'description', icon: 'icon' };
+  const changeList = () => {
+    const out = [];
+    for (const id of Object.keys(draft)) for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) out.push({ what: `${SPELLS[id].name}: ${SK[k] || k}`, from: liveVals[id][k], to: draft[id][k], undo: () => { draft[id][k] = liveVals[id][k]; } });
+    for (const f of numsDiff()) out.push({ what: `${SPELLS[f.spell].name}: ${f.label}`, from: `${liveN[f.spell][f.key]}${f.unit || ''}`, to: `${draftN[f.spell][f.key]}${f.unit || ''}`, undo: () => { draftN[f.spell][f.key] = liveN[f.spell][f.key]; } });
+    if (assetDiff()) out.push({ what: 'Models, sounds and animation numbers', from: 'saved', to: `${assetDiff()} changed`, undo: () => { draftA.active = clone(saved.active); draftA.anim = clone(saved.anim); applyKnightAnim(saved.anim); } });
+    return out;
+  };
+  const showChanges = () => {
+    chgBox.innerHTML = '';
+    const head = $el('div', 'dacts'); head.style.alignItems = 'center'; head.appendChild($el('h4', '', 'Your changes')); head.firstChild.style.flex = '1';
+    const x = $el('button', 'dsmall', 'Close'); x.style.height = 'auto'; x.onclick = () => { chgBox.style.display = 'none'; }; head.appendChild(x); chgBox.appendChild(head);
+    const list = changeList();
+    chgBox.appendChild($el('div', 'dsummary', sessionKept ? 'Some numbers are kept for your session (this tab only). Reloading clears them.' : 'Nothing is live until you save, or the owner applies your proposal.'));
+    if (!list.length) chgBox.appendChild($el('div', 'dim', 'No changes yet.'));
+    for (const c of list) {
+      const row = $el('div', 'dchgrow'); const u = $el('button', 'dsmall', 'Undo');
+      u.onclick = () => { c.undo(); refreshCount(); paint(); showChanges(); };
+      row.append($el('span', 'dchgwhat', c.what), $el('span', 'dchgval', `${String(c.from).slice(0, 40)} → ${String(c.to).slice(0, 40)}`), u); chgBox.appendChild(row);
+    }
+    chgBox.style.display = '';
+  };
+  changes.onclick = () => { if (chgBox.style.display === 'none') showChanges(); else chgBox.style.display = 'none'; };
+  // keep for my session: this tab plays on the numbers; the server and everyone else do not
+  sess.onclick = () => {
+    for (const [id, d] of Object.entries(draft)) { SPELLS[id].cd = d.cd; SPELLS[id].cost = d.cost; SPELLS[id].name = d.name; SPELLS[id].desc = d.desc; if (ICON && d.icon) ICON[id] = d.icon; }
+    sessionKept = true; say('Kept for this tab only. Reloading goes back to what everyone has.'); refreshCount();
+  };
+  // propose to the owner: only what differs from the live numbers
+  const propose = async (extra) => {
+    const tune = {}, nums = {};
+    for (const id of Object.keys(draft)) { const o = {}; for (const k of Object.keys(draft[id])) if (String(draft[id][k]) !== String(liveVals[id][k])) o[k] = draft[id][k]; if (Object.keys(o).length) tune[id] = o; }
+    for (const f of numsDiff()) (nums[f.spell] = nums[f.spell] || {})[f.key] = draftN[f.spell][f.key];
+    const body = { op: 'add', tune, nums, ...(extra || {}) };
+    if (!Object.keys(tune).length && !Object.keys(nums).length && !(extra && extra.rules)) return say('There is nothing to propose yet.');
+    const title = prompt('Name this proposal', 'My changes'); if (title === null) return;
+    body.title = title; const r = await api('/api/admin/proposals', body);
+    say(r.ok ? 'Sent to the owner: it is on the Proposals tab.' : (r.error || 'Could not send.'));
+  };
+  prop.onclick = () => propose();
 
   // ---- Match tools
   toolsView.append($el('div', 'dsummary', 'Quick ways to try your changes. Maps and skills apply to the next match you start.'));
@@ -792,15 +968,24 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   for (const [label, target] of [['Open practice range', 'rangebtn'], ['Watch live matches', 'watchbtn']]) { const b = $el('button', 'dgold', label); b.onclick = () => { root.remove(); document.getElementById(target).click(); }; trow.appendChild(b); }
   toolsView.appendChild(trow);
   sEdit.onclick = () => { sEdit.classList.add('on'); sTools.classList.remove('on'); editView.style.display = ''; toolsView.style.display = 'none'; };
-  sTools.onclick = () => { sTools.classList.add('on'); sEdit.classList.remove('on'); editView.style.display = 'none'; toolsView.style.display = ''; };
+  const mtBox = $el('div', 'dmatchbox'); toolsView.appendChild(mtBox); let mtStop = null;
+  const mtSay = (t) => { note.textContent = t; };
+  sTools.onclick = () => {
+    sTools.classList.add('on'); sEdit.classList.remove('on'); editView.style.display = 'none'; toolsView.style.display = '';
+    if (mtStop) mtStop();
+    if (may('matchctl') || may('watchall')) mtStop = matchTools(mtBox, { quick: may('botmatch') ? () => api('/api/admin/botmatch', { mode: 2, map: TEAM_MAP_IDS[0], bots: 'normal' }) : null, api, say: mtSay, tbl, watch: (rid) => { root.remove(); watch(rid); }, may });
+    else mtBox.textContent = 'You may not control other people\'s matches (the owner can give you that power).';
+  };
+  sEdit.addEventListener('click', () => { if (mtStop) { mtStop(); mtStop = null; } });
+  const origRemove = root.remove.bind(root); root.remove = () => { if (mtStop) mtStop(); origRemove(); };
 
   // =================================================================== ADMIN
   const ahead = $el('div', 'dahead'); const asum = $el('span', 'dasum', 'Loading…'); const refresh = $el('button', 'dsmall', '↻');
   ahead.append(asum, $el('span', 'dgrow'), refresh); admView.appendChild(ahead);
   const atabs = $el('div', 'databs'); const abody = $el('div', 'dabody'); admView.append(atabs, abody);
   let permOpen = ''; const permDraft = {}; // which dev is open in Permissions, and unsaved power edits
-  const ATABS = [['dashboard', 'Dashboard'], ...(may('players') || may('ratings') ? [['accounts', 'Players']] : []), ['players', 'Online'], ...(may('matchctl') || may('watchall') ? [['matches', 'Matches']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []), ...(may('time') ? [['time', 'Time']] : []), ...(may('replays') ? [['replays', 'Replays']] : []),
-    ...(may('botmatch') || may('botadmin') || may('botnames') ? [['bots', 'Bots']] : []), ['requests', 'Requests'], ...(may('maintain') || may('hudall') || may('redeploy') ? [['server', 'Server']] : []), ...(powers === null ? [['permissions', 'Permissions']] : []), ['log', 'Log']];
+  const ATABS = [['dashboard', 'Dashboard'], ...(may('players') || may('ratings') ? [['accounts', 'Players']] : []), ['players', 'Online'], ...(may('time') ? [['time', 'Play time']] : []), ...(may('matchctl') || may('watchall') ? [['matches', 'Live matches']] : []), ...(may('replays') ? [['replays', 'Replays']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []),
+    ...(isOwner || may('tuning') ? [['proposals', 'Proposals']] : []), ...(may('botmatch') || may('botadmin') || may('botnames') ? [['bots', 'Bots']] : []), ['requests', 'Requests'], ...(may('maintain') || may('hudall') || may('redeploy') ? [['server', 'Server']] : []), ...(isOwner ? [['permissions', 'Permissions']] : []), ['log', 'Log']];
   let atab = 'dashboard', data = null;
   const esc = (v) => String(v ?? '');
   const tbl = (head, rowsData, empty) => {
@@ -817,7 +1002,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   };
   const paintAdmin = () => {
     atabs.innerHTML = '';
-    for (const [id, label] of ATABS) { const b = $el('button', 'dpage' + (id === atab ? ' on' : ''), label); b.onclick = () => { atab = id; paintAdmin(); }; atabs.appendChild(b); }
+    for (const [id, label] of ATABS) { const b = $el('button', 'dpage' + (id === atab ? ' on' : ''), label); b.dataset.tab = id; b.onclick = () => { atab = id; paintAdmin(); }; atabs.appendChild(b); }
     abody.innerHTML = '';
     if (!data) { abody.appendChild($el('div', 'dim', 'Loading…')); return; }
     if (atab === 'dashboard') {
@@ -829,8 +1014,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       abody.appendChild(tbl(['Name', 'Account', 'Room'], data.online.map((o) => [o.name, o.uid || 'guest', `${o.room} (${o.mode})`]), 'Nobody is online.'));
       abody.appendChild($el('h4', '', 'Recent actions'));
       abody.appendChild(tbl(['When', 'What'], data.log.slice().reverse().slice(0, 12).map((e) => [new Date(e.t).toLocaleString(), `${esc(e.who)}: ${esc(e.kind)} ${esc(e.detail)}`]), 'Nothing yet.'));
-    } else if (['accounts', 'bots', 'requests', 'server', 'matches', 'time', 'replays'].includes(atab)) {
-      staffTab(atab, abody, { token, api, say: (t) => { asum.textContent = t; }, may, owner: powers === null, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch: (rid) => { root.remove(); watch(rid); }, tbl, reload: loadAdmin });
+    } else if (['accounts', 'bots', 'requests', 'server', 'matches', 'time', 'replays', 'proposals', 'log'].includes(atab)) {
+      staffTab(atab, abody, { SPELLS, data, token, api, say: (t) => { asum.textContent = t; }, may, owner: powers === null, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch: (rid) => { root.remove(); watch(rid); }, tbl, reload: loadAdmin });
     } else if (atab === 'players') {
       abody.appendChild(tbl(['Name', 'Account', 'IP hash', 'Room', ''], data.online.map((o) => { const w = $el('span'); if (o.uid) { const b = $el('button', 'dsmall', 'Ban account'); b.onclick = () => doBan('user', o.uid); w.appendChild(b); } const b2 = $el('button', 'dsmall', 'Ban IP'); b2.onclick = () => doBan('ip', o.ip); w.appendChild(b2); return [o.name, o.uid || 'guest', o.ip, `${o.room} (${o.mode})`, w]; }), 'Nobody is online right now.'));
     } else if (atab === 'moderation') {
@@ -878,8 +1063,6 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       const f = $el('div', 'dacts'); const nm = $el('input'); nm.type = 'text'; nm.placeholder = 'account name'; const tt = $el('input'); tt.type = 'text'; tt.maxLength = 20; tt.placeholder = 'title (e.g. Founder)'; const ic = $el('input'); ic.type = 'text'; ic.maxLength = 8; ic.placeholder = 'icon'; ic.style.width = '80px'; const co = $el('input'); co.type = 'color'; co.value = '#ffd54a';
       const go = $el('button', 'dgold', 'Award'); go.onclick = async () => { const r = await api('/api/admin/grant', { username: nm.value.trim(), text: tt.value, icon: ic.value, color: co.value }); asum.textContent = r.ok ? 'Awarded.' : (r.error || 'Failed.'); };
       f.append(nm, tt, ic, co, go); abody.appendChild(f);
-    } else {
-      abody.appendChild(tbl(['When', 'Type', 'Who', 'Detail'], data.log.slice().reverse().map((e) => [new Date(e.t).toLocaleString(), esc(e.kind) + (e.flag ? ' / ' + esc(e.flag) : ''), esc(e.who), esc(e.detail)]), 'Nothing logged yet.'));
     }
   };
   const loadAdmin = async () => {
@@ -895,9 +1078,18 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     if (which === 'admin') loadAdmin();
   };
   tDev.onclick = () => showTop('dev'); tAdm.onclick = () => showTop('admin');
+  if (!document.getElementById('devtourcss')) { const st = document.createElement('style'); st.id = 'devtourcss'; st.textContent = TOUR_CSS + `#devp .dchgbox{position:absolute;right:16px;top:160px;z-index:30;width:min(560px,calc(100% - 32px));max-height:70%;overflow:auto;background:#1b1628;border:1px solid #6b5aa0;border-radius:10px;padding:10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.6)}#devp .dchgrow{display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px solid #2f2745;font-size:13px}#devp .dchgwhat{flex:1}#devp .dchgval{opacity:.75;font-size:12px}#devp .dfold{cursor:pointer;user-select:none}#devp .dacts{align-items:center}#devp .dabody .dsummary{margin:4px 0 10px}`; document.head.appendChild(st); }
+  const tourHooks = { showView: (v) => showTop(v), tools: () => sTools.click() };
+  tourBtn.onclick = () => {
+    const menu = $el('div', 'dtourmenu'); menu.style.cssText = 'position:absolute;right:50px;top:40px;z-index:60;background:#1b1628;border:1px solid #6b5aa0;border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px';
+    for (const [id, t] of Object.entries(TOURS)) { const b = $el('button', 'dsmall', `${t.name}: ${t.blurb}`); b.style.textAlign = 'left'; b.onclick = () => { menu.remove(); if (id !== 'tools') sEdit.click(); runTour(id, tourHooks, root); }; menu.appendChild(b); }
+    card.appendChild(menu); setTimeout(() => addEventListener('click', () => menu.remove(), { once: true }), 0);
+  };
   root.addEventListener('mousedown', (e) => { if (e.target === root) root.remove(); });
   { const obs = new MutationObserver(() => { if (!root.isConnected) { applyKnightAnim(saved.anim); obs.disconnect(); } }); obs.observe(document.body, { childList: true }); } // unsaved animation tests do not stay on after the panel closes
   addEventListener('keydown', function esc2(e) { if (e.code === 'Escape' && document.getElementById('devp')) { root.remove(); } if (!document.getElementById('devp')) removeEventListener('keydown', esc2); });
   document.body.appendChild(root);
   paint(); showTop(tab === 'admin' ? 'admin' : 'dev');
+  if (!tourSeen('dev') && tab !== 'admin') setTimeout(() => { if (root.isConnected) runTour('dev', tourHooks, root); }, 400);
+  else if (!tourSeen('admin') && tab === 'admin') setTimeout(() => { if (root.isConnected) runTour('admin', tourHooks, root); }, 900);
 }

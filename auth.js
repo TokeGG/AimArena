@@ -234,6 +234,12 @@ export function createAuth(store) {
     },
 
     /** Top players. by: 'kills' | 'wins' | 'rating'. Cached for 20 s (loads every indexed account). */
+    /** Every account (for the admin Players tab), newest names last in the index; `q` filters by name. */
+    async allUsers(q = '', limit = 30) {
+      await loadIndex(); const t = String(q).toLowerCase(), out = [];
+      for (const n of [...known].reverse()) { if (t && !n.includes(t)) continue; const u = await this.getUser(n).catch(() => null); if (u) out.push(u); if (out.length >= limit) break; }
+      return out;
+    },
     async leaderboard(by = 'wins', limit = 25) {
       const now = Date.now();
       if (now - lbCache.at > 20000) {

@@ -5,21 +5,39 @@ export const VERSION = '0.25.0'; // bump on every release; the page warns when m
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
-export const PLAYER_R = 0.45;
+export let PLAYER_R = 0.45;
 export const PLAYER_H = 1.8;
 export const EYE_H = 1.6;
-export const HEAD_Y = 1.45; // hits above this height (relative to feet) are headshots
+export let HEAD_Y = 1.45; // hits above this height (relative to feet) are headshots
 // Crouching: slower, lower eyes and a smaller hitbox (no jumping while crouched).
-export const CROUCH_H = 1.4;
-export const CROUCH_EYE = 1.25;
-export const CROUCH_HEAD_Y = 1.1;
+export let CROUCH_H = 1.4;
+export let CROUCH_EYE = 1.25;
+export let CROUCH_HEAD_Y = 1.1;
 export let CROUCH_SPEED = 0.75;
 export const eyeH = (p) => (p.crouch ? CROUCH_EYE : EYE_H);
-export const HIT_R = 0.5; // hitscan hit radius (slightly generous)
+export let HIT_R = 0.5; // hitscan hit radius (slightly generous)
 export let MOVE_SPEED = 7;
 export let JUMP_V = 7.5;
 export let GRAVITY = 22;
-export const MAX_HP = 150;
+export let MAX_HP = 150;
+// Round / match rules (live: game.js reads them every tick)
+export let WIN_ROUNDS = 3;        // rounds to win a team match
+export let ROUND_TIME = 90;       // seconds per round
+export let ROUND_START_FREEZE = 3; // countdown before every round (the first round of a match waits 2 s longer)
+export let ROUND_END_TIME = 3.5;  // pause after a round
+export let FFA_KILLS = 20;        // first to this many kills wins a free-for-all
+export let FFA_TIME = 300;        // or the best score after this many seconds
+export let RESPAWN_TIME = 3;      // free-for-all respawn delay
+export let SPAWN_PROTECT = 1.5;   // free-for-all spawn protection
+export let HAZARD_DPS = 14;       // damage per second standing in lava / fire
+// Bot behaviour numbers (BOT_LEVELS sets how good the aim is; these shape how it looks)
+export let BOT_REACT = 0.15;      // seconds a bot needs to see you before it shoots
+export let BOT_REACT_SLOW = 0.5;  // extra reaction seconds for the worst aim
+export let BOT_NOISE_YAW = 0.12;  // aim wobble (radians) of the worst aim, sideways
+export let BOT_NOISE_PITCH = 0.08; // and up / down
+export let BOT_TURN = 6;          // how fast a bot turns its view (base)
+export let BOT_NEAR = 7;          // bots back off when closer than this (m)
+export let BOT_FAR = 13;          // and walk closer when farther than this (m)
 
 export let FIRE_INTERVAL = 0.5; // one shot every half second
 export let AMMO_START = 15;     // rounds at the start of every round / life
@@ -52,7 +70,7 @@ export const SPELLS = {
 // `aim: true` skills are armed with their key, then fired by your next shot (no ammo used). The rest cast instantly,
 // except Bind / Barbed / Overcharge, which buff your next shot.
 // Skill points: you pick 3 skills but can only spend this many points on them.
-export const LOADOUT_BUDGET = 5;
+export let LOADOUT_BUDGET = 5;
 export const loadoutCost = (ids) => ids.reduce((a, id) => a + (SPELLS[id] ? SPELLS[id].cost : 9), 0);
 
 export const SLOT_KEYS = ['Q', 'E', 'R'];
@@ -200,6 +218,39 @@ export function resolveWalls(p) {
   }
 }
 
+/**
+ * Make sure a body is not stuck inside anything solid: the last step of every move, teleport, pull and spawn.
+ * 1. a head that went a little way into the underside of a walkway ducks back under it,
+ * 2. otherwise the body is moved to the nearest free spot (rings of growing radius around it, inside the arena).
+ * Returns true when the player had to be moved.
+ */
+export function unstick(p) {
+  if (!wallOverlap(p)) return false;
+  const lim = ARENA - PLAYER_R;
+  for (let iter = 0; iter < 3; iter++) {
+    const w = wallOverlap(p);
+    if (!w) return true;
+    if (w.y0 && !w.ramp && p.y < w.y0 && p.y + PLAYER_H > w.y0 && p.y + PLAYER_H - w.y0 < 0.6 && w.y0 - PLAYER_H >= floorAt(p.x, p.z, 0) - 0.01) {
+      p.y = Math.max(0, w.y0 - PLAYER_H); // head in the ceiling: duck
+      if (p.vy > 0) p.vy = 0;
+    } else {
+      const ox = p.x, oz = p.z;
+      let found = false;
+      for (let r = 0.1; r <= 8 && !found; r += 0.15) {
+        const n = Math.max(8, Math.ceil(r * 12));
+        for (let k = 0; k < n && !found; k++) {
+          const a = (k / n) * Math.PI * 2;
+          p.x = Math.min(Math.max(ox + Math.cos(a) * r, -lim), lim);
+          p.z = Math.min(Math.max(oz + Math.sin(a) * r, -lim), lim);
+          if (!wallOverlap(p)) found = true;
+        }
+      }
+      if (!found) { p.x = ox; p.z = oz; return true; }
+    }
+  }
+  return true;
+}
+
 /** The first wall the player's body (circle of PLAYER_R) overlaps at its current height, or null. */
 function wallOverlap(p) {
   for (const w of WALLS) {
@@ -268,6 +319,7 @@ export function stepPlayer(p, inp, dt) {
     const f2 = floorAt(p.x, p.z, p.y + STEP_UP);
     if (f2 !== p.y && Math.abs(f2 - p.y) <= STEP_UP + 0.02) p.y = f2;
   }
+  unstick(p); // never end a step inside a wall, whatever pushed us there
 }
 
 // ---------------------------------------------------------------- rays
@@ -561,15 +613,49 @@ export const RULES_INFO = [
   { key: 'BODY_DMG', label: 'Body damage', group: 'Weapon', min: 1, max: 150, step: 1, hint: 'Per body shot.' },
   { key: 'HEAD_DMG', label: 'Head damage', group: 'Weapon', min: 1, max: 300, step: 1, hint: 'Per headshot.' },
   { key: 'RANGE', label: 'Range', group: 'Weapon', min: 20, max: 300, step: 5, hint: 'How far a shot reaches, in metres.' },
+  { key: 'HIT_R', label: 'Hit radius', group: 'Weapon', min: 0.2, max: 1.2, step: 0.05, hint: 'How wide the target is for shots, in metres (bigger is easier to hit).' },
+  { key: 'HEAD_Y', label: 'Headshot height', group: 'Weapon', min: 1.0, max: 1.75, step: 0.05, hint: 'Hits above this height (standing) count as headshots.' },
+  { key: 'CROUCH_HEAD_Y', label: 'Headshot height (crouched)', group: 'Weapon', min: 0.6, max: 1.35, step: 0.05, hint: 'The same while crouched.' },
   { key: 'AMMO_START', label: 'Starting ammo', group: 'Ammo', min: 1, max: 60, step: 1, hint: 'Rounds at the start of every round or life.' },
   { key: 'AMMO_KILL', label: 'Ammo per kill', group: 'Ammo', min: 0, max: 30, step: 1, hint: 'Bonus rounds for a kill.' },
   { key: 'AMMO_MAX', label: 'Ammo cap', group: 'Ammo', min: 1, max: 99, step: 1, hint: 'Most rounds you can hold.' },
+  { key: 'MAX_HP', label: 'Max health', group: 'Body', min: 20, max: 500, step: 5, hint: 'Health of every character (applies from the next round or life).' },
+  { key: 'PLAYER_R', label: 'Body radius', group: 'Body', min: 0.3, max: 0.7, step: 0.05, hint: 'How wide a player is for walls and gaps, in metres.' },
+  { key: 'CROUCH_H', label: 'Crouched height', group: 'Body', min: 0.8, max: 1.7, step: 0.05, hint: 'How tall the hit box is while crouched, in metres.' },
+  { key: 'CROUCH_EYE', label: 'Crouched eye height', group: 'Body', min: 0.6, max: 1.5, step: 0.05, hint: 'Where the camera sits while crouched, in metres.' },
+  { key: 'HAZARD_DPS', label: 'Lava / fire damage', group: 'Body', min: 1, max: 100, step: 1, hint: 'Damage per second while burning from lava or a fire pool.' },
+  { key: 'LOADOUT_BUDGET', label: 'Skill points', group: 'Match', min: 1, max: 12, step: 1, hint: 'How many skill points a loadout may spend.' },
+  { key: 'WIN_ROUNDS', label: 'Rounds to win', group: 'Match', min: 1, max: 9, step: 1, hint: 'Team matches: first team to this many rounds wins (custom matches choose their own).' },
+  { key: 'ROUND_TIME', label: 'Round time', group: 'Match', min: 20, max: 600, step: 5, hint: 'Seconds per round before the clock decides it.' },
+  { key: 'ROUND_START_FREEZE', label: 'Round start freeze', group: 'Match', min: 0.5, max: 15, step: 0.5, hint: 'Seconds everyone waits before a round starts (the first round of a match waits 2 s more).' },
+  { key: 'ROUND_END_TIME', label: 'Round end pause', group: 'Match', min: 0.5, max: 15, step: 0.5, hint: 'Seconds between a round ending and the next one.' },
+  { key: 'FFA_KILLS', label: 'Free-for-all kill limit', group: 'Match', min: 3, max: 100, step: 1, hint: 'First to this many kills wins.' },
+  { key: 'FFA_TIME', label: 'Free-for-all time', group: 'Match', min: 60, max: 1800, step: 10, hint: 'Seconds before the best score wins.' },
+  { key: 'RESPAWN_TIME', label: 'Respawn time', group: 'Match', min: 0.5, max: 20, step: 0.5, hint: 'Free-for-all: seconds until you come back.' },
+  { key: 'SPAWN_PROTECT', label: 'Spawn protection', group: 'Match', min: 0, max: 6, step: 0.5, hint: 'Free-for-all: seconds you cannot be hurt after respawning.' },
+  { key: 'BOT_REACT', label: 'Bot reaction time', group: 'Bots', min: 0, max: 1, step: 0.05, hint: 'Seconds a bot needs to see you before it shoots (even the best aim).' },
+  { key: 'BOT_REACT_SLOW', label: 'Bot reaction (worst aim)', group: 'Bots', min: 0, max: 2, step: 0.05, hint: 'Extra reaction seconds for the weakest bots; scales down with aim skill.' },
+  { key: 'BOT_NOISE_YAW', label: 'Bot aim wobble (sideways)', group: 'Bots', min: 0, max: 0.5, step: 0.01, hint: 'Radians of miss for the weakest aim.' },
+  { key: 'BOT_NOISE_PITCH', label: 'Bot aim wobble (up/down)', group: 'Bots', min: 0, max: 0.5, step: 0.01, hint: 'Radians of miss for the weakest aim.' },
+  { key: 'BOT_TURN', label: 'Bot turn speed', group: 'Bots', min: 1, max: 30, step: 0.5, hint: 'How fast bots swing their view (the best aim adds 8 more).' },
+  { key: 'BOT_NEAR', label: 'Bot back-off distance', group: 'Bots', min: 1, max: 20, step: 0.5, hint: 'Bots step back when closer than this many metres.' },
+  { key: 'BOT_FAR', label: 'Bot approach distance', group: 'Bots', min: 4, max: 40, step: 0.5, hint: 'Bots walk closer when farther than this many metres.' },
 ];
-export const BASE_RULES = { MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, AMMO_START, AMMO_KILL, AMMO_MAX };
+export const BASE_RULES = {
+  MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, HIT_R, HEAD_Y, CROUCH_HEAD_Y, AMMO_START, AMMO_KILL, AMMO_MAX,
+  MAX_HP, PLAYER_R, CROUCH_H, CROUCH_EYE, HAZARD_DPS, LOADOUT_BUDGET, WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT,
+  BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
+};
 const RULE_SET = {
   MOVE_SPEED: (v) => { MOVE_SPEED = v; for (const m of Object.values(MODELS)) m.speed = v; }, CROUCH_SPEED: (v) => (CROUCH_SPEED = v), JUMP_V: (v) => (JUMP_V = v), GRAVITY: (v) => (GRAVITY = v), SLOW_FACTOR: (v) => (SLOW_FACTOR = v),
   FIRE_INTERVAL: (v) => (FIRE_INTERVAL = v), BODY_DMG: (v) => (BODY_DMG = v), HEAD_DMG: (v) => (HEAD_DMG = v), RANGE: (v) => (RANGE = v),
+  HIT_R: (v) => (HIT_R = v), HEAD_Y: (v) => (HEAD_Y = v), CROUCH_HEAD_Y: (v) => (CROUCH_HEAD_Y = v),
   AMMO_START: (v) => (AMMO_START = v), AMMO_KILL: (v) => (AMMO_KILL = v), AMMO_MAX: (v) => (AMMO_MAX = v),
+  MAX_HP: (v) => { MAX_HP = v; for (const m of Object.values(MODELS)) m.hp = v; }, PLAYER_R: (v) => (PLAYER_R = v), CROUCH_H: (v) => (CROUCH_H = v), CROUCH_EYE: (v) => (CROUCH_EYE = v), HAZARD_DPS: (v) => (HAZARD_DPS = v),
+  LOADOUT_BUDGET: (v) => (LOADOUT_BUDGET = v), WIN_ROUNDS: (v) => (WIN_ROUNDS = v), ROUND_TIME: (v) => (ROUND_TIME = v), ROUND_START_FREEZE: (v) => (ROUND_START_FREEZE = v), ROUND_END_TIME: (v) => (ROUND_END_TIME = v),
+  FFA_KILLS: (v) => (FFA_KILLS = v), FFA_TIME: (v) => (FFA_TIME = v), RESPAWN_TIME: (v) => (RESPAWN_TIME = v), SPAWN_PROTECT: (v) => (SPAWN_PROTECT = v),
+  BOT_REACT: (v) => (BOT_REACT = v), BOT_REACT_SLOW: (v) => (BOT_REACT_SLOW = v), BOT_NOISE_YAW: (v) => (BOT_NOISE_YAW = v), BOT_NOISE_PITCH: (v) => (BOT_NOISE_PITCH = v),
+  BOT_TURN: (v) => (BOT_TURN = v), BOT_NEAR: (v) => (BOT_NEAR = v), BOT_FAR: (v) => (BOT_FAR = v),
 };
 /** Put every rule back to the built-in value, then apply the valid entries of `raw`. Returns the changed ones. */
 export function applyRules(raw) {
@@ -581,3 +667,84 @@ export function applyRules(raw) {
   }
   return out;
 }
+
+// ---- Per-skill numbers (every number inside a skill's effect). Data, not code: the dev panel edits them, the owner saves them for everyone.
+// FROZEN JSON SHAPE (the dev panel builds its UI from this):
+//   GET /api/tuning -> { spellFields: [ { spell, key, label, group, unit, base, min, max, step, hint } ], nums: { dash: { dist: 9 } }, ... }
+//   spell : id in SPELLS ('dash', 'shield', ...)           key   : field id, unique inside the spell ('dist', 'time', ...)
+//   label : short name shown in the panel                  group : 'Movement' | 'Damage' | 'Timing' | 'Area' | 'Effects'
+//   unit  : 'm' | 's' | '%' | 'x' | 'hp' | '' (also 'm/s' for speeds)  base : built-in value   min/max/step : allowed range and slider step   hint : one-line help
+//   nums  : ONLY the changed values, { spellId: { key: number } }. POST /api/admin/tuning { tune, nums } sets the whole list (anything missing goes back to base).
+// Code reads a live value with num(spell, key); applySpellFields(nums) resets everything to base, then applies the valid entries and returns the changed ones.
+const F = (spell, key, label, group, unit, base, min, max, step, hint) => ({ spell, key, label, group, unit, base, min, max, step, hint });
+export const SPELL_FIELDS = [
+  F('dash', 'dist', 'Dash distance', 'Movement', 'm', 6, 1, 25, 0.5, 'How far the burst carries you (distance = speed x time).'),
+  F('dash', 'time', 'Dash duration', 'Timing', 's', 0.2, 0.05, 1, 0.05, 'How long the burst lasts. Longer with the same distance is slower.'),
+  F('shield', 'reduce', 'Damage reduction', 'Effects', '%', 40, 5, 100, 5, 'Share of incoming damage that is blocked.'),
+  F('shield', 'time', 'Shield duration', 'Timing', 's', 2.5, 0.5, 15, 0.5, 'How long the shield holds.'),
+  F('heal', 'amount', 'Heal amount', 'Effects', 'hp', 50, 5, 300, 5, 'Health restored instantly (capped at max health).'),
+  F('shockwave', 'range', 'Shockwave range', 'Area', 'm', 30, 5, 100, 1, 'How far the aimed shot reaches.'),
+  F('shockwave', 'radius', 'Shockwave hit width', 'Area', 'm', 0.9, 0.3, 3, 0.1, 'How wide the aimed shot is (bigger is easier to land).'),
+  F('shockwave', 'push', 'Shockwave push speed', 'Movement', 'm/s', 24, 4, 60, 1, 'Speed the target is thrown at.'),
+  F('shockwave', 'time', 'Shockwave push time', 'Timing', 's', 0.3, 0.1, 1.5, 0.05, 'How long the push lasts (distance = speed x time).'),
+  F('pushback', 'radius', 'Pushback radius', 'Area', 'm', 7, 2, 25, 0.5, 'Enemies inside this distance are shoved.'),
+  F('pushback', 'push', 'Pushback speed', 'Movement', 'm/s', 26, 4, 60, 1, 'Speed enemies are thrown at.'),
+  F('pushback', 'time', 'Pushback time', 'Timing', 's', 0.3, 0.1, 1.5, 0.05, 'How long the shove lasts (distance = speed x time).'),
+  F('bind', 'time', 'Root duration', 'Effects', 's', 1.8, 0.3, 8, 0.1, 'How long the target cannot move.'),
+  F('bind', 'window', 'Time to use it', 'Timing', 's', 6, 1, 30, 0.5, 'You must land the shot within this time.'),
+  F('firepool', 'range', 'Fire Pool range', 'Area', 'm', 30, 5, 100, 1, 'How far the aimed shot reaches.'),
+  F('firepool', 'radius', 'Fire Pool radius', 'Area', 'm', 3, 0.5, 12, 0.5, 'Size of the burning patch.'),
+  F('firepool', 'time', 'Fire Pool duration', 'Timing', 's', 5, 1, 30, 0.5, 'How long the ground burns.'),
+  F('firepool', 'dps', 'Fire damage per second', 'Damage', 'hp', 14, 1, 100, 1, 'Damage per second while burning.'),
+  F('firepool', 'linger', 'Burn after leaving', 'Timing', 's', 1.2, 0, 8, 0.1, 'How long the burn lasts after stepping out.'),
+  F('nova', 'radius', 'Nova radius', 'Area', 'm', 5, 1, 20, 0.5, 'Enemies inside this distance are hit.'),
+  F('nova', 'damage', 'Nova damage', 'Damage', 'hp', 12, 0, 150, 1, 'Instant damage to each enemy.'),
+  F('nova', 'slow', 'Nova slow time', 'Effects', 's', 3, 0.5, 12, 0.5, 'How long enemies are slowed.'),
+  F('barbed', 'window', 'Buff duration', 'Timing', 's', 6, 1, 30, 0.5, 'How long your pistol hits cause bleeding.'),
+  F('barbed', 'time', 'Bleed duration', 'Timing', 's', 4, 0.5, 15, 0.5, 'How long a hit target bleeds.'),
+  F('barbed', 'dps', 'Bleed damage per second', 'Damage', 'hp', 6, 0, 60, 1, 'Damage per second while bleeding (standing still).'),
+  F('barbed', 'moving', 'Bleed while moving', 'Damage', 'x', 1.8, 1, 5, 0.1, 'Bleed damage multiplier when the target is moving.'),
+  F('blink', 'dist', 'Blink distance', 'Movement', 'm', 9, 2, 30, 0.5, 'How far you teleport (stops at walls).'),
+  F('grapple', 'range', 'Grapple range', 'Area', 'm', 28, 5, 80, 1, 'Farthest wall you can hook.'),
+  F('grapple', 'speed', 'Grapple pull speed', 'Movement', 'm/s', 30, 8, 70, 1, 'How fast you are pulled.'),
+  F('smoke', 'range', 'Smoke range', 'Area', 'm', 24, 5, 80, 1, 'How far the aimed shot reaches.'),
+  F('smoke', 'radius', 'Smoke radius', 'Area', 'm', 3.6, 1, 12, 0.2, 'Size of the cloud.'),
+  F('smoke', 'time', 'Smoke duration', 'Timing', 's', 7, 1, 30, 0.5, 'How long the cloud blocks sight.'),
+  F('decoy', 'time', 'Decoy duration', 'Timing', 's', 6, 1, 30, 0.5, 'How long the fake copy lasts.'),
+  F('decoy', 'speed', 'Decoy walk speed', 'Movement', 'm/s', 5, 0, 14, 0.5, 'How fast the decoy walks.'),
+  F('decoy', 'range', 'Decoy range', 'Area', 'm', 40, 5, 100, 1, 'How far the aimed shot reaches.'),
+  F('slowtrap', 'range', 'Trap range', 'Area', 'm', 40, 5, 100, 1, 'How far the aimed shot reaches.'),
+  F('slowtrap', 'radius', 'Trap trigger radius', 'Area', 'm', 1.5, 0.5, 6, 0.1, 'How close an enemy must step.'),
+  F('slowtrap', 'time', 'Trap lifetime', 'Timing', 's', 45, 5, 180, 5, 'How long an untouched mine stays.'),
+  F('slowtrap', 'arm', 'Arming time', 'Timing', 's', 0.8, 0, 5, 0.1, 'Delay before a planted mine can trigger.'),
+  F('slowtrap', 'slow', 'Trap slow time', 'Effects', 's', 3, 0.5, 12, 0.5, 'How long the victim is slowed.'),
+  F('slowtrap', 'max', 'Max mines', 'Effects', '', 2, 1, 8, 1, 'Mines you can have out at once (the oldest goes first).'),
+  F('mark', 'range', 'Mark range', 'Area', 'm', 60, 5, 150, 5, 'How far the aimed shot reaches.'),
+  F('mark', 'radius', 'Mark hit width', 'Area', 'm', 1.3, 0.3, 4, 0.1, 'How wide the aimed shot is.'),
+  F('mark', 'time', 'Mark duration', 'Timing', 's', 5, 1, 30, 0.5, 'How long your team sees the target through walls.'),
+  F('gravity', 'range', 'Gravity Well range', 'Area', 'm', 26, 5, 80, 1, 'How far the aimed shot reaches.'),
+  F('gravity', 'radius', 'Gravity Well radius', 'Area', 'm', 4.5, 1, 15, 0.5, 'Everything inside is pulled in.'),
+  F('gravity', 'time', 'Gravity Well duration', 'Timing', 's', 2.5, 0.5, 15, 0.5, 'How long the field lasts.'),
+  F('gravity', 'pull', 'Gravity Well pull', 'Movement', 'm/s', 4.5, 0.5, 20, 0.5, 'Pull speed toward the centre (allies feel half).'),
+  F('polymorph', 'range', 'Polymorph range', 'Area', 'm', 40, 5, 100, 1, 'How far the aimed shot reaches.'),
+  F('polymorph', 'radius', 'Polymorph hit width', 'Area', 'm', 0.9, 0.3, 3, 0.1, 'How wide the aimed shot is.'),
+  F('polymorph', 'time', 'Sheep duration', 'Effects', 's', 2, 0.5, 10, 0.5, 'How long the target cannot shoot or use skills.'),
+  F('overcharge', 'mult', 'Damage multiplier', 'Damage', 'x', 2, 1, 5, 0.1, 'Your next shot deals this times its damage.'),
+  F('overcharge', 'window', 'Time to use it', 'Timing', 's', 6, 1, 30, 0.5, 'You must fire within this time.'),
+];
+const NUMS = {};
+for (const f of SPELL_FIELDS) (NUMS[f.spell] || (NUMS[f.spell] = {}))[f.key] = f.base;
+/** The live value of one skill number (what the dev panel last applied, or the built-in one). Every skill effect reads its numbers through this. */
+export const num = (spell, key) => NUMS[spell][key];
+/** Reset every skill number to its built-in value, then apply the valid entries of `raw` ({ spell: { key: number } }). Returns only the changed ones. */
+export function applySpellFields(raw) {
+  const out = {};
+  for (const f of SPELL_FIELDS) {
+    NUMS[f.spell][f.key] = f.base;
+    const o = raw && typeof raw === 'object' ? raw[f.spell] : null;
+    const v = o && typeof o === 'object' ? Number(o[f.key]) : NaN;
+    if (Number.isFinite(v) && v >= f.min && v <= f.max && v !== f.base) { NUMS[f.spell][f.key] = v; (out[f.spell] || (out[f.spell] = {}))[f.key] = v; }
+  }
+  return out;
+}
+export const applyNums = applySpellFields;

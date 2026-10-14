@@ -533,6 +533,10 @@ export function registerCustomMap(def) {
   if (!base || base.custom || base.range) return false;
   const copy = (o) => JSON.parse(JSON.stringify(o));
   const map = { ...copy({ ...base, theme: undefined, walls: undefined }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from: def.from, walls: copy(def.walls) };
+  const look = cleanLook(def); // optional own style and colours; old maps without them keep the look of `from`
+  if (look.style) map.style = look.style;
+  if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) map.theme[k] = parseInt(v.slice(1), 16); }
+  if (look.hidden) map.hidden = true;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
   delete map.range;
@@ -541,7 +545,25 @@ export function registerCustomMap(def) {
   if (!known) MAP_IDS.push(def.id);
   const list = map.ffa ? FFA_MAP_IDS : TEAM_MAP_IDS;
   if (!list.includes(def.id)) list.push(def.id);
+  if (look.hidden) hideCustomMap(def.id); // a draft: not in the pick lists until it is published
   return true;
+}
+/** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
+export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone'];
+// (stone and floor colours come from the style's textures, so only the light, trim and glow colours are free)
+export const CUSTOM_COLORS = ['haze', 'gold', 'accent', 'torch'];
+/** The optional look of a custom map from a saved or posted definition: { style?, colors?: {key: '#rrggbb'}, hidden? }. */
+export function cleanLook(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  if (CUSTOM_STYLES.includes(raw.style)) out.style = raw.style;
+  if (raw.colors && typeof raw.colors === 'object') {
+    const c = {};
+    for (const k of CUSTOM_COLORS) if (typeof raw.colors[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.colors[k])) c[k] = raw.colors[k].toLowerCase();
+    if (Object.keys(c).length) out.colors = c;
+  }
+  if (raw.hidden === true) out.hidden = true;
+  return out;
 }
 export function hideCustomMap(id) {
   for (const list of [TEAM_MAP_IDS, FFA_MAP_IDS]) { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); }

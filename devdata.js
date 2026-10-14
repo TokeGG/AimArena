@@ -2,7 +2,8 @@
 // sounds in use, and custom maps. Pure functions so the tests can run them without a server.
 export const LIMITS = { modelBytes: 600 * 1024, soundBytes: 300 * 1024, imageBytes: 200 * 1024, items: 60 };
 export const UPLOAD_URL = /^\/uploads\/i[0-9a-f]{10}\.(png|webp|jpg)$/;
-export const SOUND_EVENTS = ['shot', 'hit', 'headshot', 'kill', 'death', 'dash', 'heal', 'shield'];
+import { SOUND_IDS } from './soundcat.js';
+export const SOUND_EVENTS = SOUND_IDS;
 export const ANIM_KEYS = { stride: [0, 1.4], armSwing: [0, 1], bob: [0, 0.12], gunRaise: [0.4, 1.6], offHand: [0.4, 1.6], lean: [-0.2, 0.4], crouch: [0.5, 1], speed: [0.4, 2.5] };
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
@@ -36,7 +37,7 @@ export function checkImage(buf) {
 }
 export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
 
-import { cleanRig } from './rigfx.js';
+import { cleanRig, FX_INFO } from './rigfx.js';
 import { cleanWallPiece } from './maps.js';
 export function cleanAnim(raw) {
   const out = {};
@@ -60,7 +61,7 @@ export function cleanAnim(raw) {
   }; // bones, pose and style of the rigged warrior
   return out;
 }
-export const FX_BOUNDS = { walking: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, crouch: { depth: [0, 2.5], stride: [0, 2.5], speed: [0.3, 3] }, jump: { legTuck: [0, 2.5], armSwing: [0, 2.5], landingDip: [0, 2.5] }, running: { strideScale: [0, 2.5], armSwing: [0, 2.5], lean: [0, 2.5], bounce: [0, 2.5] }, idle: { breathing: [0, 2.5] } };
+export const FX_BOUNDS = Object.fromEntries(Object.entries(FX_INFO).filter(([g]) => g !== 'attack').map(([g, i]) => [g, Object.fromEntries(Object.entries(i.fields).map(([k, f]) => [k, [f.min, f.max]]))]));
 
 /** What is in use: { body, gun, sounds }. Models and sounds must exist in `ids` (Map id -> kind). */
 export function cleanActive(raw, ids) {
@@ -75,7 +76,11 @@ export function cleanActive(raw, ids) {
   if (raw.sounds && typeof raw.sounds === 'object') {
     for (const ev of SOUND_EVENTS) {
       const s = raw.sounds[ev];
-      if (s && typeof s === 'object' && ids.get(String(s.id)) === 'sound') out.sounds[ev] = { id: String(s.id), vol: num(s.vol, 0, 2, 1) };
+      if (!s || typeof s !== 'object') continue;
+      const e = {};
+      if (ids.get(String(s.id)) === 'sound') e.id = String(s.id);
+      e.vol = num(s.vol, 0, 2, 1); if (s.pitch !== undefined) e.pitch = num(s.pitch, 0.25, 4, 1); if (s.off === true) e.off = true;
+      if (e.id || e.off || e.vol !== 1 || (e.pitch !== undefined && e.pitch !== 1)) out.sounds[ev] = e;
     }
   }
   return out;

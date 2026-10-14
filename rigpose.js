@@ -239,7 +239,7 @@ export class RigAnimator {
         else
             this.sinceSwing += dt;
         const gripT = this.gripForce !== undefined ? this.gripForce : !hold?.rest || this.sinceSwing < (hold.rest.grace ?? 1.2) ? 1 : 0; // gripForce: the game says whether the second hand is on the weapon
-        this.grip += (gripT - this.grip) * (1 - Math.exp(-(gripT ? 26 : 5) * dt));
+        this.grip += (gripT - this.grip) * (1 - Math.exp(-(gripT ? 26 : 5) * fxNum('ready', 'speed') * dt));
         if (hold) {
             // both hands on the weapon: a small bob with the stride instead of the arms swinging against each other
             tLx = hold.l.x - Math.abs(stride) * 0.1 * hold.walk + Math.sin(time * 1.3) * 0.015 * idle;
@@ -259,6 +259,8 @@ export class RigAnimator {
                 tRz = lerp(rr.r.z, tRz, k);
             }
         }
+        // firing: the gun arm kicks up with each shot and settles back (p.recoil is 1 at the shot and falls to 0)
+        if (p.recoil > 0.001) { const kk = p.recoil * fxNum('shoot', 'kick'); tRx -= 0.32 * kk; eR -= 0.2 * kk; }
         // airborne: arms swing up with the take-off, out wide at the top, and drop to balance on the way down
         const armUp = (-0.9 * Math.max(0, rise) - 0.3 * (1 - Math.abs(rise)) + 0.1 * Math.max(0, -rise)) * fxNum('jump', 'armSwing');
         tLx = lerp(tLx, armUp, airborne);
@@ -502,7 +504,7 @@ export class RigAnimator {
         }
         this.lunge += (lunge - this.lunge) * (1 - Math.exp(-30 * dt));
         // ---- dead: limbs go limp (the whole body lies down through the root rotation)
-        this.deadK += ((p.dead ? 1 : 0) - this.deadK) * (1 - Math.exp(-6 * dt));
+        this.deadK += ((p.dead ? 1 : 0) - this.deadK) * (1 - Math.exp(-6 * fxNum('dead', 'speed') * dt));
         if (this.deadK > 0.001) {
             const k = this.deadK;
             const set = (bone, axis, v) => {

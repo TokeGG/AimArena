@@ -11,9 +11,11 @@ import { createSocial } from './social.js';
 import { createPlayTime } from './playtime.js';
 import { ReplayRecorder, createReplayStore, unpackReplay, REPLAY_HZ } from './replays.js';
 import zlib from 'node:zlib';
+import * as SIM from './sim.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
+import { cleanLook } from './maps.js';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
@@ -34,7 +36,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -146,6 +148,8 @@ let maint = { on: false, text: '' };
 let notes = []; // { id, by, text, at, done }
 let suggestions = []; // { id, by, text, at }
 let hudDefault = null;
+let proposals = []; // { id, by, at, title, tune, rules, nums, status:'open'|'applied'|'rejected', note }
+let numsTune = {}; // per-skill number fields changed in the dev panel (sim.js SPELL_FIELDS)
 const BASE_BOT_LEVELS = JSON.parse(JSON.stringify(BOT_LEVELS));
 const staffReady = (async () => {
   try { await tuneReady; } catch { /* defaults */ }
@@ -153,6 +157,8 @@ const staffReady = (async () => {
   await get('cfg:maint', (j) => { maint = { on: !!j.on, text: String(j.text || '').slice(0, 160) }; });
   await get('cfg:notes', (j) => { if (Array.isArray(j)) notes = j.slice(-200); });
   await get('cfg:suggestions', (j) => { if (Array.isArray(j)) suggestions = j.slice(-200); });
+  await get('cfg:proposals', (j) => { if (Array.isArray(j)) proposals = j.slice(-100); });
+  await get('cfg:nums', (j) => { if (j && typeof j === 'object') { numsTune = j; if (typeof SIM.applyNums === 'function') try { SIM.applyNums(j); } catch { /* sim without it */ } } });
   await get('cfg:hudlayout', (j) => { hudDefault = cleanHud(j); });
   await get('cfg:botlevels', (j) => applyBotLevels(j));
   await get('cfg:botnames', (j) => setBotNames(j));
@@ -175,7 +181,31 @@ function cleanHud(raw) {
   for (const [id, o] of Object.entries(raw).slice(0, 40)) {
     if (!/^[a-z]{2,16}$/.test(id) || !o || typeof o !== 'object') continue;
     const r = {};
-    if (o.dx || o.dy) { r.dx = Math.round(num(o.dx, -3000, 3000, 0)); r.dy = Math.round(num(o.dy, -3000, 3000, 0)); }
+    if (id === 'nameplates' || id === 'hudskin') { // the nameplate profiles (flat { 'bar.h': 14 } maps per kind) and the look preset, published together with the layout
+      if (id === 'hudskin') { if (typeof o.id === 'string' && /^[a-z]{3,12}$/.test(o.id)) out[id] = { id: o.id }; continue; }
+      const pl = {};
+      for (const k of ['me', 'ally', 'enemy']) {
+        const f = o[k]; if (!f || typeof f !== 'object' || Array.isArray(f)) continue;
+        const flat = {};
+        for (const [fk, fv] of Object.entries(f).slice(0, 60)) {
+          if (!/^[a-zA-Z.]{1,24}$/.test(fk)) continue;
+          if (typeof fv === 'boolean') flat[fk] = fv; else if (typeof fv === 'number' && Number.isFinite(fv)) flat[fk] = Math.round(Math.max(-1000, Math.min(1000, fv)) * 1000) / 1000; else if (typeof fv === 'string' && /^[#a-z0-9_]{1,16}$/i.test(fv)) flat[fk] = fv;
+        }
+        pl[k] = flat;
+      }
+      out[id] = pl; continue;
+    }
+    if (Number.isFinite(Number(o.fx)) && Number.isFinite(Number(o.fy)) && (Number(o.fx) || Number(o.fy))) { r.fx = Math.round(num(o.fx, -2, 2, 0) * 10000) / 10000; r.fy = Math.round(num(o.fy, -2, 2, 0) * 10000) / 10000; }
+    else if (o.dx || o.dy) { r.dx = Math.round(num(o.dx, -3000, 3000, 0)); r.dy = Math.round(num(o.dy, -3000, 3000, 0)); }
+    if (o.h) r.h = Math.round(num(o.h, 14, 1400, 0)) || undefined;
+    if (o.rad !== undefined && Number(o.rad) >= 0) r.rad = Math.round(num(o.rad, 0, 40, 0));
+    if (o.sh) r.sh = 1;
+    if (o.opt && typeof o.opt === 'object' && !Array.isArray(o.opt)) { const op = {}; for (const [k, v] of Object.entries(o.opt).slice(0, 8)) if (/^[a-z]{2,12}\.[a-z]{2,12}$/.test(k) && /^[a-z]{1,12}$/.test(String(v))) op[k] = String(v); if (Object.keys(op).length) r.opt = op; }
+    for (const [k, lo, hi, d] of [['vz', -40, 40, 0], ['vyaw', -90, 90, 0], ['vpitch', -90, 90, 0], ['vroll', -180, 180, 0], ['vfov', 40, 110, 70], ['vsway', 0, 3, 1], ['vrec', 0, 3, 1]]) if (o[k] !== undefined && Number(o[k]) !== d) r[k] = Math.round(num(o[k], lo, hi, d) * 100) / 100;
+    if (o.vleft === 'off' || o.vleft === 'always') r.vleft = o.vleft;
+    if (o.vnh) r.vnh = true;
+    if (col(o.vhand)) r.vhand = col(o.vhand);
+    if (col(o.vsleeve)) r.vsleeve = col(o.vsleeve);
     if (o.s !== undefined && Number(o.s) !== 1) r.s = num(o.s, 0.4, 3, 1);
     if (o.hide) r.hide = true;
     if (o.op !== undefined && Number(o.op) !== 1) r.op = num(o.op, 0.1, 1, 1);
@@ -228,6 +258,25 @@ function sendJson(res, code, obj) {
 
 const bearer = (req) => String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
 
+/** Per-skill number fields: keep only known fields inside their limits and hand them to the sim when it supports them. */
+async function saveNums(raw) {
+  const out = {};
+  for (const f of SIM.SPELL_FIELDS || []) {
+    const v = raw && raw[f.spell] ? Number(raw[f.spell][f.key]) : NaN;
+    if (!Number.isFinite(v) || v === f.base || v < f.min || v > f.max) continue;
+    (out[f.spell] || (out[f.spell] = {}))[f.key] = v;
+  }
+  numsTune = out;
+  if (typeof SIM.applyNums === 'function') try { SIM.applyNums(out); } catch { /* sim without it */ }
+  await store.set('cfg:nums', JSON.stringify(out));
+}
+const cleanProposal = (b, by) => {
+  const num = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? JSON.parse(JSON.stringify(o)) : {});
+  const tune = num(b.tune), rules = num(b.rules), nums = num(b.nums);
+  for (const o of Object.values(tune)) if (o && typeof o.icon === 'string' && !UPLOAD_URL.test(o.icon.trim()) && ([...o.icon.trim()].length > 4 || o.icon.includes('/'))) delete o.icon;
+  return { id: crypto.randomBytes(5).toString('hex'), by, at: Date.now(), title: String(b.title || '').replace(/[<>]/g, '').trim().slice(0, 80) || 'Changes from the dev panel', tune, rules, nums, status: 'open', note: '' };
+};
+
 /** Owner-only moderation API. Disabled unless the ADMIN_KEY env var (12+ characters) is set. */
 async function handleAdmin(req, res, route) {
   // the owner's signed-in account opens the panel without the key (the same account as in MMO Arena)
@@ -245,21 +294,53 @@ async function handleAdmin(req, res, route) {
   }
   }
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
-    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
+    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(tuning|rules)$/, 'savelive'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
       [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/playtime$/, 'time'], [/^\/api\/admin\/rename$/, 'rename'], [/^\/api\/admin\/replays?$/, 'replays'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
       [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
     if (/^\/api\/admin\/assets?(\/|$)/.test(route) && !can(sessionDev, 'models') && !(can(sessionDev, 'tuning') && route !== '/api/admin/assets/active')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // skill art needs Skills tuning, models and sounds need Models
     if (/^\/api\/admin\/match(es|\/)/.test(route) && !can(sessionDev, 'matchctl') && !can(sessionDev, 'watchall')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
-    const need = (POWER_FOR.find(([re]) => re.test(route)) || [])[1] || '';
-    if (need && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    for (const [re, need] of POWER_FOR) if (re.test(route) && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
   }
+  const actor = sessionName || 'admin';
   if (route === '/api/admin/tuning' && req.method === 'POST') { // dev panel: skill cooldowns and costs
     const tb = await readJson(req);
     if (tb.tune && typeof tb.tune === 'object') for (const o of Object.values(tb.tune)) if (o && typeof o.icon === 'string' && o.icon.startsWith('/uploads/') && !assetItems.some((a) => a.kind === 'image' && o.icon.trim() === `/uploads/${a.id}.${a.ext}`)) delete o.icon;
     applyTune(tb.tune);
     await store.set('cfg:spelltune', JSON.stringify(spellTune));
+    if (tb.nums && typeof tb.nums === 'object') await saveNums(tb.nums);
     mod.add({ kind: 'tuning', who: 'dev panel', detail: `skill tuning saved (${Object.keys(spellTune).length} changed)` });
-    return sendJson(res, 200, { ok: true, tune: spellTune });
+    return sendJson(res, 200, { ok: true, tune: spellTune, nums: numsTune });
+  }
+  if (route === '/api/admin/proposals' && req.method === 'GET') { // devs see their own, the owner sees all
+    return sendJson(res, 200, { ok: true, proposals: (sessionOwner || !sessionDev ? proposals : proposals.filter((p) => p.by === sessionDev)).slice().reverse(), canReview: sessionOwner || !sessionDev });
+  }
+  if (route === '/api/admin/proposals' && req.method === 'POST') {
+    const b = await readJson(req);
+    if (b.op === 'add') {
+      if (sessionDev && !can(sessionDev, 'tuning')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+      const p = cleanProposal(b, actor);
+      if (!Object.keys(p.tune).length && !Object.keys(p.rules).length && !Object.keys(p.nums).length) return sendJson(res, 400, { ok: false, error: 'There is nothing to propose.' });
+      proposals.push(p); proposals = proposals.slice(-100); await saveKey('cfg:proposals', proposals);
+      mod.add({ kind: 'tuning', who: actor, detail: `proposed "${p.title}"` });
+      return sendJson(res, 200, { ok: true, proposal: p });
+    }
+    if (sessionDev) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
+    const p = proposals.find((x) => x.id === b.id);
+    if (!p) return sendJson(res, 404, { ok: false, error: 'No such proposal.' });
+    if (b.op === 'apply') {
+      if (p.status !== 'open') return sendJson(res, 400, { ok: false, error: 'Already handled.' });
+      if (Object.keys(p.tune).length) { applyTune({ ...spellTune, ...Object.fromEntries(Object.entries(p.tune).map(([id, o]) => [id, { ...(spellTune[id] || {}), ...o }])) }); await store.set('cfg:spelltune', JSON.stringify(spellTune)); }
+      if (Object.keys(p.rules).length) { rulesTune = applyRules({ ...rulesTune, ...p.rules }); await store.set('cfg:rules', JSON.stringify(rulesTune)); }
+      if (Object.keys(p.nums).length) { const m = JSON.parse(JSON.stringify(numsTune)); for (const [sp, o] of Object.entries(p.nums)) m[sp] = { ...(m[sp] || {}), ...o }; await saveNums(m); }
+      p.status = 'applied'; p.note = String(b.note || '').slice(0, 200);
+      mod.add({ kind: 'tuning', who: actor, detail: `applied proposal "${p.title}" from ${p.by}` });
+    } else if (b.op === 'reject') {
+      p.status = 'rejected'; p.note = String(b.note || '').slice(0, 200);
+      mod.add({ kind: 'tuning', who: actor, detail: `rejected proposal "${p.title}" from ${p.by}` });
+    } else if (b.op === 'delete') proposals = proposals.filter((x) => x !== p);
+    else return sendJson(res, 400, { ok: false, error: 'Unknown action.' });
+    await saveKey('cfg:proposals', proposals);
+    return sendJson(res, 200, { ok: true, proposals: proposals.slice().reverse() });
   }
   if (route === '/api/admin/rules' && req.method === 'POST') { // dev panel: game options (speeds, damage, ammo ...), live for the next round
     const rb = await readJson(req);
@@ -281,7 +362,6 @@ async function handleAdmin(req, res, route) {
   }
 
   await staffReady;
-  const actor = sessionName || 'admin';
   if (route === '/api/admin/maintenance' && req.method === 'POST') {
     const b = await readJson(req);
     maint = { on: !!b.on, text: String(b.text || '').replace(/[<>]/g, '').trim().slice(0, 160) };
@@ -296,6 +376,7 @@ async function handleAdmin(req, res, route) {
     const rows = [];
     const add = (u) => { if (u && !rows.some((r) => r.username === u.username)) rows.push({ username: u.username, rating: u.rating, kills: u.kills || 0, deaths: u.deaths || 0, played: u.mplayed || u.matches || 0, wins: u.mwins || u.wins || 0, xp: u.xp || 0, banned: mod.isBanned('user', u.username), dev: isDev(u.username), owner: isOwner(u.username) }); };
     if (q) { try { add(await auth.getUser(q)); } catch { /* none */ } }
+    if (typeof auth.allUsers === 'function') for (const u of await auth.allUsers(q, 30)) add(u);
     for (const u of (await auth.leaderboard('rating', 500).catch(() => [])).concat(await auth.leaderboard('wins', 500).catch(() => []))) if (!q || u.username.toLowerCase().includes(q)) { try { add(await auth.getUser(u.username)); } catch { /* skip */ } if (rows.length >= 30) break; }
     return sendJson(res, 200, { ok: true, rows });
   }
@@ -370,7 +451,7 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 200, { ok: true, names: getBotNames(), defaults: DEFAULT_BOT_NAMES });
   }
   if (route === '/api/admin/hudlayout' && req.method === 'POST') {
-    const b = await readJson(req, 8192);
+    const b = await readJson(req, 16384);
     hudDefault = b.layout === null ? null : cleanHud(b.layout);
     await saveKey('cfg:hudlayout', hudDefault);
     mod.add({ kind: 'hud', who: actor, detail: hudDefault ? 'new HUD default for everyone' : 'HUD default cleared' });
@@ -478,7 +559,7 @@ async function handleAdmin(req, res, route) {
       if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
       id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`;
     }
-    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}) };
+    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...cleanLook(cb) };
     registerCustomMap(customMaps[id]); await saveCustomMaps();
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${c.name}" saved (${c.walls.length} pieces)` });
     return sendJson(res, 200, { ok: true, map: customMaps[id] });
@@ -491,8 +572,27 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 200, { ok: true });
   }
   if (route === '/api/admin/matches' && req.method === 'GET') { // live matches (staff see private ones too)
-    const list = rooms.filter((r) => r.humans().length > 0 && !r.range).map((r) => ({ id: r.rid, mode: r.mode, map: r.mapId, mapName: MAPS[r.mapId].name, ranked: !!r.ranked, priv: !!r.private, phase: r.phase, round: r.round, scores: r.scores, humans: r.humans().map((p) => p.name), bots: r.players.filter((p) => p.isBot).length, watching: r.specs.size, paused: !!r.paused }));
+    const list = rooms.filter((r) => (r.humans().length > 0 || r.botmatch) && !r.range).map((r) => ({ id: r.rid, mode: r.mode, map: r.mapId, mapName: MAPS[r.mapId].name, ranked: !!r.ranked, priv: !!r.private, phase: r.phase, round: r.round, scores: r.scores, humans: r.humans().map((p) => p.name), bots: r.players.filter((p) => p.isBot).length, watching: r.specs.size, paused: !!r.paused }));
     return sendJson(res, 200, { ok: true, matches: list, canStop: sessionOwner || !sessionDev || can(sessionDev, 'matchctl') });
+  }
+  if (route === '/api/admin/match/info' && req.method === 'GET') { // match tools: the damage meter and state of one live match
+    const room = rooms.find((r) => String(r.rid) === new URL(req.url, 'http://x').searchParams.get('id') && !r.range);
+    if (!room) return sendJson(res, 404, { ok: false, error: 'That match is over.' });
+    return sendJson(res, 200, { ok: true, id: room.rid, map: room.mapId, mapName: MAPS[room.mapId].name, mode: room.mode, paused: !!room.paused, phase: room.phase, scores: room.scores || null, players: room.players.filter((p) => !p.dummy).map((p) => ({ id: p.id, name: p.name, team: p.team, bot: !!p.isBot, alive: !!p.alive, hp: Math.round(p.hp), ammo: p.ammo, dmg: Math.round((p.ms && p.ms.dmg) || 0), shots: (p.ms && p.ms.shots) || 0, hits: (p.ms && p.ms.hits) || 0, heads: (p.ms && p.ms.heads) || 0, casts: (p.ms && p.ms.casts) || 0 })) });
+  }
+  if (route === '/api/admin/match/ctl' && req.method === 'POST') { // match tools: pause, resume, restart the round, refill ammo, reset cooldowns, heal
+    if (sessionDev && !can(sessionDev, 'matchctl')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    const b = await readJson(req); const room = rooms.find((r) => String(r.rid) === String(b.id) && !r.range);
+    if (!room) return sendJson(res, 404, { ok: false, error: 'That match is over.' });
+    const act = String(b.act || '');
+    if (act === 'pause' || act === 'resume') room.paused = act === 'pause';
+    else if (act === 'restart') { room.paused = false; room.resetRound(); }
+    else if (act === 'ammo') for (const p of room.players) p.ammo = 99;
+    else if (act === 'cooldowns') for (const p of room.players) p.cd = p.cd.map(() => 0);
+    else if (act === 'heal') for (const p of room.players) if (p.alive) p.hp = p.maxHp;
+    else return sendJson(res, 400, { ok: false, error: 'Unknown action.' });
+    mod.add({ kind: 'matchctl', who: sessionDev || sessionName || 'admin', detail: `${act} on ${MAPS[room.mapId].name} (match tools)` });
+    return sendJson(res, 200, { ok: true, paused: !!room.paused });
   }
   if (route === '/api/admin/match/stop' && req.method === 'POST') {
     if (sessionDev && !can(sessionDev, 'matchctl')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
@@ -507,7 +607,7 @@ async function handleAdmin(req, res, route) {
   }
   if (route === '/api/admin/log' && req.method === 'GET') {
     const online = [...sockets].filter((w) => w.player).map((w) => ({ name: w.player.name, uid: w.player.uid || '', ip: w.ipH || '', room: w.room ? w.room.rid : '-', mode: w.room ? w.room.mode : '-' }));
-    const liveRooms = rooms.filter((r) => r.humans().length > 0 && !r.range).length;
+    const liveRooms = rooms.filter((r) => (r.humans().length > 0 || r.botmatch) && !r.range).length;
     const fullLog = !sessionDev || can(sessionDev, 'changelog');
     return sendJson(res, 200, { ok: true, log: fullLog ? mod.list(200) : mod.list(200).filter((e) => !STAFF_KINDS.has(e.kind)), bans: mod.bans(), online, owners: [...ownerSet], devs: [...devSet], devGrants: Object.fromEntries(devGrants), rooms: liveRooms, uptime: Math.round(process.uptime()), version: VERSION, edits: { skills: Object.keys(spellTune).length, maps: Object.keys(mapEdits).length } });
   }
@@ -611,9 +711,9 @@ async function handleApi(req, res, route) {
       if (!u) return sendJson(res, 401, { ok: false, error: 'Not signed in' });
       if (req.method === 'POST') {
         if (!hudSaveLimit(clientIp(req))) return sendJson(res, 429, { ok: false, error: 'Slow down' });
-        const b = await readJson(req, 16384);
+        const b = await readJson(req, 32768);
         const layout = b.layout === null ? null : cleanHud(b.layout) || {};
-        const style = b.style && typeof b.style === 'object' && !Array.isArray(b.style) && JSON.stringify(b.style).length < 3000 ? b.style : null;
+        const style = b.style && typeof b.style === 'object' && !Array.isArray(b.style) && JSON.stringify(b.style).length < 12000 ? b.style : null;
         await store.set(`hud:${u.username.toLowerCase()}`, JSON.stringify({ layout, style }));
         return sendJson(res, 200, { ok: true });
       }
@@ -634,7 +734,7 @@ async function handleApi(req, res, route) {
       await saveKey('cfg:suggestions', suggestions);
       return sendJson(res, 200, { ok: true });
     }
-    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, rules: rulesTune, rulesInfo: RULES_INFO, rulesBase: BASE_RULES, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
+    if (route === '/api/tuning' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, tune: spellTune, rules: rulesTune, rulesInfo: RULES_INFO, rulesBase: BASE_RULES, spellFields: SIM.SPELL_FIELDS || [], nums: numsTune, base: BASE_SPELLS, maps: mapEdits, custom: customMaps }); }
     if (route === '/api/assets' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive, anim: animCfg }); }
     if (route.startsWith('/api/asset/') && req.method === 'GET') {
       await tuneReady;

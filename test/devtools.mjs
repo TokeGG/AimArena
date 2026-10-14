@@ -57,6 +57,8 @@ assert.ok((await auth.leaderboard('wins', 10)).some((u) => u.username === 'Dave'
 await auth.rename('dave', 'Davey'); assert.ok((await auth.leaderboard('wins', 10)).some((u) => u.username === 'Davey'));
 assert.ok(!(await auth.leaderboard('wins', 10)).some((u) => u.username === 'Dave'));
 
+assert.ok((await auth.allUsers('', 10)).length >= 2); assert.deepEqual((await auth.allUsers('davey', 10)).map((u) => u.username), ['Davey']);
+
 // ---- powers ----
 for (const id of ['time', 'rename', 'replays']) { assert.equal(hasPower([], id), false); assert.equal(hasPower([`power:${id}`], id), true); }
 
@@ -92,6 +94,43 @@ const up = createReplayStore({ kind: 'upstash', dir }); assert.equal(up.enabled,
 fs.writeFileSync(path.join(dir, 'blocker'), 'x');
 const mem = createReplayStore({ kind: 'file', dir: path.join(dir, 'blocker') }); assert.equal(mem.backend, 'memory');
 const mm = await mem.save({ at: 5 }, recr.frames, recr.roster); assert.ok(mm); assert.equal((await mem.list()).length, 1); assert.ok(await mem.get(mm.id));
+
+// ---- staff routes over HTTP: proposals, save-for-everyone power, match tools ----
+{
+  const { spawn } = await import('node:child_process');
+  const port = 3640 + Math.floor(Math.random() * 50), ddir = fs.mkdtempSync(path.join(os.tmpdir(), 'aimst-'));
+  const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port), DATA_DIR: ddir, OWNER_USERS: 'boss', ADMIN_KEY: '' }, stdio: 'ignore' });
+  try {
+    const B = `http://127.0.0.1:${port}`;
+    const j = async (p, b, tk) => { const r = await fetch(B + p, { method: b ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(tk ? { Authorization: 'Bearer ' + tk } : {}) }, body: b ? JSON.stringify(b) : undefined }); return { s: r.status, ...(await r.json().catch(() => ({}))) }; };
+    for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/tuning'); break; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    const tok = async (n) => (await j('/api/signup', { username: n, password: 'passw0rd!x' })).token;
+    const boss = await tok('boss'), dev = await tok('devy'), plain = await tok('plainy');
+    assert.equal((await j('/api/admin/dev', { username: 'devy', on: true }, boss)).ok, true);
+    // nobody but staff sees proposals
+    assert.equal((await j('/api/admin/proposals', null, plain)).s === 200, false);
+    assert.equal((await j('/api/admin/proposals', null)).s === 200, false);
+    // a dev proposes; saving live needs the savelive power
+    assert.equal((await j('/api/admin/tuning', { tune: { dash: { cd: 4 } } }, dev)).s, 403);
+    assert.equal((await j('/api/admin/proposals', { op: 'add', tune: {} }, dev)).ok, false); // empty
+    const pr = await j('/api/admin/proposals', { op: 'add', title: 'Faster dash', tune: { dash: { cd: 4 } } }, dev); assert.equal(pr.ok, true);
+    assert.equal((await j('/api/admin/proposals', { op: 'apply', id: pr.proposal.id }, dev)).s, 403); // only the owner applies
+    assert.equal((await j('/api/tuning')).tune.dash, undefined);
+    assert.equal((await j('/api/admin/proposals', null, dev)).proposals.length, 1);
+    const ap = await j('/api/admin/proposals', { op: 'apply', id: pr.proposal.id }, boss); assert.equal(ap.ok, true);
+    assert.equal((await j('/api/tuning')).tune.dash.cd, 4);
+    assert.equal((await j('/api/admin/proposals', { op: 'apply', id: pr.proposal.id }, boss)).ok, false); // already handled
+    // with the power a dev saves live
+    const cur = (await j('/api/admin/devs', null, boss)).grants;
+    assert.equal((await j('/api/admin/dev', { username: 'devy', powers: [...(cur.devy || []), 'power:savelive'] }, boss)).ok, true);
+    assert.equal((await j('/api/admin/tuning', { tune: {} }, dev)).ok, true);
+    // match tools need the matchctl power and a live match
+    assert.equal((await j('/api/admin/match/ctl', { id: 'x', act: 'pause' }, dev)).s, 403);
+    assert.equal((await j('/api/admin/match/ctl', { id: 'nope', act: 'pause' }, boss)).s, 404);
+    assert.equal((await j('/api/admin/match/info?id=nope', null, boss)).s, 404);
+    assert.equal((await j('/api/admin/match/info?id=nope', null, plain)).s === 404, false);
+  } finally { srv.kill(); await new Promise((r) => setTimeout(r, 400)); try { fs.rmSync(ddir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* temp folder */ } }
+}
 
 await store.flush(); fs.rmSync(dir, { recursive: true, force: true });
 console.log('devtools: ok');

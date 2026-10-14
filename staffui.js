@@ -13,6 +13,8 @@ export function staffTab(tab, body, k) {
   if (tab === 'server') return serverTab(body, { api, say, may });
   if (tab === 'time') return timeTab(body, { api, say, tbl });
   if (tab === 'replays') return replaysTab(body, { api, say, tbl, watch, token });
+  if (tab === 'proposals') return proposalsTab(body, { api, say, tbl, SPELLS: k.SPELLS });
+  if (tab === 'log') return logTab(body, { tbl, data: k.data });
   if (tab === 'accounts') return accountsTab(body, { api, say, may, tbl, reload, owner });
 }
 
@@ -224,4 +226,89 @@ async function replaysTab(body, { api, say, tbl, watch, token }) {
     }), r.enabled ? 'No replays yet. Finished matches with real players show up here.' : 'Replays are off.'));
   };
   await draw();
+}
+
+/** Proposals tab: changes devs sent from the dev panel (old to new). The owner applies, rejects or deletes; a dev sees only their own. */
+async function proposalsTab(body, { api, say, tbl, SPELLS }) {
+  const draw = async () => {
+    body.innerHTML = '';
+    const r = await api('/api/admin/proposals', null, 'GET');
+    if (!r.ok) { body.appendChild($el('div', 'dim', r.error || 'Could not load.')); return; }
+    body.appendChild($el('h4', '', `Proposals (${r.proposals.filter((p) => p.status === 'open').length} waiting)`));
+    body.appendChild($el('div', 'dsummary', r.canReview ? 'Changes devs sent from the dev panel. Apply puts them live for everyone from the next match; nothing changes until you do.' : 'Changes you sent. The owner applies or rejects them.'));
+    const nm = (id) => (SPELLS && SPELLS[id] ? SPELLS[id].name : id);
+    const lines = (p) => [
+      ...Object.entries(p.tune || {}).flatMap(([id, o]) => Object.entries(o).map(([k, v]) => `${nm(id)} ${k}: ${String(v).slice(0, 40)}`)),
+      ...Object.entries(p.nums || {}).flatMap(([id, o]) => Object.entries(o).map(([k, v]) => `${nm(id)} ${k}: ${v}`)),
+      ...Object.entries(p.rules || {}).map(([k, v]) => `rule ${k}: ${v}`),
+    ];
+    body.appendChild(tbl(['When', 'From', 'Title', 'Changes', 'State', ''], r.proposals.map((p) => {
+      const act = $el('span');
+      if (r.canReview && p.status === 'open') {
+        const ap = $el('button', 'dgold', 'Apply'); ap.onclick = async () => { const x = await api('/api/admin/proposals', { op: 'apply', id: p.id }); say(x.ok ? 'Applied: live from the next match.' : (x.error || 'Failed.')); draw(); };
+        const rj = $el('button', 'dsmall', 'Reject'); rj.onclick = async () => { const why = prompt('Why? (optional, the dev sees it)', ''); if (why === null) return; await api('/api/admin/proposals', { op: 'reject', id: p.id, note: why }); draw(); };
+        act.append(ap, rj);
+      }
+      if (r.canReview) { const x = $el('button', 'dsmall', 'Delete'); x.onclick = async () => { await api('/api/admin/proposals', { op: 'delete', id: p.id }); draw(); }; act.appendChild(x); }
+      const l = lines(p), c = $el('div'); c.style.cssText = 'max-width:380px;font-size:12px'; c.textContent = l.slice(0, 8).join(' · ') + (l.length > 8 ? ` · +${l.length - 8} more` : '');
+      return [new Date(p.at).toLocaleString(), p.by, p.title, c, p.status + (p.note ? ` (${p.note})` : ''), act];
+    }), 'No proposals yet. Devs send them from the dev panel with "Propose to owner".'));
+  };
+  await draw();
+}
+
+const LOG_GROUPS = [['all', 'Everything'], ['mod', 'Reports and flags', ['report', 'flag']], ['bans', 'Bans', ['ban', 'unban']], ['tuning', 'Tuning and rules', ['tuning', 'maps']], ['match', 'Match control', ['matchctl', 'kick', 'takeover', 'botmatch']], ['staff', 'Staff and server', ['dev', 'player', 'rename', 'announce', 'maint', 'redeploy', 'notes', 'hud', 'botlevels', 'botnames', 'replay']]];
+/** Log tab: the audit log with a type filter, a text search and a "who" filter. */
+function logTab(body, { tbl, data }) {
+  const row = $el('div', 'dacts'); const f = document.createElement('select');
+  for (const [id, label] of LOG_GROUPS) { const o = document.createElement('option'); o.value = id; o.textContent = label; f.appendChild(o); }
+  const q = input('text', 'Search who or what…'); q.style.flex = '1'; const out = $el('div'); const cnt = $el('span', 'dim');
+  row.append(f, q, cnt); body.append(row, out);
+  const draw = () => {
+    const kinds = (LOG_GROUPS.find((g) => g[0] === f.value) || [])[2], t = q.value.trim().toLowerCase();
+    const rows = data.log.slice().reverse().filter((e) => (!kinds || kinds.includes(e.kind)) && (!t || `${e.who} ${e.kind} ${e.detail || ''} ${e.reason || ''}`.toLowerCase().includes(t)));
+    cnt.textContent = `${rows.length} of ${data.log.length}`;
+    out.innerHTML = ''; out.appendChild(tbl(['When', 'Type', 'Who', 'Detail'], rows.map((e) => [new Date(e.t).toLocaleString(), String(e.kind) + (e.flag ? ' / ' + e.flag : ''), String(e.who ?? ''), String(e.detail ?? e.reason ?? '')]), 'Nothing logged yet.'));
+  };
+  f.onchange = draw; q.oninput = draw; draw();
+}
+
+/** Match tools: one live match at a time. Pause, resume, restart the round, refill ammo, reset cooldowns, heal everyone, end it, and a damage meter that refreshes itself. */
+export function matchTools(box, { api, say, tbl, watch, may, quick }) {
+  let sel = '', timer = 0;
+  const stop = () => { clearInterval(timer); timer = 0; };
+  const draw = async () => {
+    if (!box.isConnected) return stop();
+    const r = await api('/api/admin/matches', null, 'GET');
+    if (!r.ok) { box.innerHTML = ''; box.appendChild($el('div', 'dim', r.error || 'You may not control matches.')); return; }
+    if (!r.matches.find((m) => m.id === sel)) sel = (r.matches[0] || {}).id || '';
+    const info = sel ? await api('/api/admin/match/info?id=' + encodeURIComponent(sel), null, 'GET') : null;
+    box.innerHTML = '';
+    const pick = document.createElement('select'); for (const m of r.matches) { const o = document.createElement('option'); o.value = m.id; o.textContent = `${m.mapName} · ${m.mode === 'ffa' ? 'FFA' : m.mode + 'v' + m.mode} · ${m.humans.join(', ') || 'bots'}`; pick.appendChild(o); }
+    pick.value = sel; pick.onchange = () => { sel = pick.value; draw(); };
+    const head = $el('div', 'dacts'); head.style.alignItems = 'center'; head.append($el('b', '', 'Match'), ...(r.matches.length ? [pick] : []), ...(r.matches.length ? [] : [$el('span', 'dim', 'No live match.')]));
+    if (!r.matches.length && quick) { const q = $el('button', 'dgold', 'Start a bot battle (2v2)'); q.onclick = async () => { const x = await quick(); say(x.ok ? 'Started.' : (x.error || 'Failed.')); draw(); }; head.appendChild(q); }
+    box.appendChild(head);
+    if (!info || !info.ok) return;
+    const act = async (a, msg) => { const x = await api('/api/admin/match/ctl', { id: sel, act: a }); say(x.ok ? msg : (x.error || 'Failed.')); draw(); };
+    const bar = $el('div', 'dacts');
+    const mk = (t, f, cls = '') => { const b = $el('button', cls || 'dsmall', t); b.onclick = f; bar.appendChild(b); };
+    mk(info.paused ? '▶ Resume' : '⏸ Pause', () => act(info.paused ? 'resume' : 'pause', info.paused ? 'Resumed.' : 'Paused.'), 'dgold');
+    mk('↻ Restart round', () => act('restart', 'Round restarted.'));
+    mk('Refill ammo', () => act('ammo', 'Ammo refilled.'));
+    mk('Reset cooldowns', () => act('cooldowns', 'Cooldowns reset.'));
+    mk('Heal everyone', () => act('heal', 'Healed.'));
+    mk('Spectate', () => watch(sel));
+    mk('End match', async () => { if (!confirm('End this match for everyone in it?')) return; const x = await api('/api/admin/match/stop', { id: sel }); say(x.ok ? 'Ended.' : (x.error || 'Failed.')); draw(); });
+    box.appendChild(bar);
+    box.appendChild($el('div', 'dsummary', `${info.mapName}${info.paused ? ' (paused)' : ''}${info.scores ? ' · score ' + [].concat(info.scores).join(' - ') : ''}. Spectating gives you the free camera, the HUD hider and the recorder.`));
+    const total = Math.max(1, ...info.players.map((p) => p.dmg));
+    box.appendChild($el('h4', '', 'Damage meter'));
+    box.appendChild(tbl(['Player', 'Team', 'Damage', '', 'Hits / shots', 'Headshots', 'Skills', 'HP', 'Ammo'], info.players.slice().sort((a, b) => b.dmg - a.dmg).map((p) => {
+      const bar2 = $el('div'); bar2.style.cssText = `height:8px;border-radius:4px;background:${p.team === 0 ? '#3b82ff' : '#ff5436'};width:${Math.round((p.dmg / total) * 120)}px`;
+      return [p.name + (p.bot ? ' (bot)' : ''), p.team === 0 ? 'Blue' : 'Red', p.dmg, bar2, `${p.hits} / ${p.shots}`, p.heads, p.casts, p.alive ? p.hp : 'dead', p.ammo];
+    }), 'Nobody here.'));
+  };
+  draw(); timer = setInterval(draw, 2500);
+  return stop;
 }
