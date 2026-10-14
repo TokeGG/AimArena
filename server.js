@@ -4,6 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Room, BOT_LEVEL_IDS, BOT_LEVELS, setBotNames, getBotNames, DEFAULT_BOT_NAMES } from './game.js';
 import { Lobby } from './lobby.js';
+import { createBotLearner, commitBrain, githubConfig, LEVELS } from './botlearn.js';
+import { trainingSession } from './botsim.js';
+import { emptyBrain } from './botlearn.js';
 import { attachWebSocket } from './ws-lite.js';
 import { createStore } from './store.js';
 import { createSharedAuth, SHARED_OWNERS } from './shared-auth.js';
@@ -50,6 +53,10 @@ function resolveFile(urlPath) {
 
 // ------------------------------------------------------------------ accounts
 const store = createStore();
+const botLearner = createBotLearner({ store, shipped: (() => { try { return JSON.parse(fs.readFileSync(new URL('./data/botbrain.json', import.meta.url), 'utf8')); } catch { return null; } })() });
+const botLearnReady = botLearner.load().catch(() => {});
+setInterval(() => { if (botLearner.dirty) botLearner.save(); }, 60000).unref();
+let botTrain = null; // the running / last bot training session
 const baseAuth = createAuth(store);
 // SHARED_ACCOUNTS=1: sign in with the same accounts as MMO Arena (needs the shared Upstash database).
 const sharedFlag = /^(1|true|yes|on)$/i.test(String(process.env.SHARED_ACCOUNTS || '').trim());
@@ -223,7 +230,7 @@ function cleanHud(raw) {
   return Object.keys(out).length ? out : null;
 }
 const hudSaveLimit = makeLimiter(60, 60_000);
-const STAFF_KINDS = new Set(['rename', 'replay', 'tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover']);
+const STAFF_KINDS = new Set(['rename', 'replay', 'tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover', 'botbrain']);
 const suggestLimit = makeLimiter(3, 3_600_000);
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
@@ -286,7 +293,7 @@ async function handleAdmin(req, res, route) {
   const tk = bearer(req);
   if (tk) { try { const su = await auth.userFromToken(tk); sessionOwner = !!su && isOwner(su.username); if (su) sessionName = su.username; if (su && !sessionOwner && isDev(su.username)) sessionDev = su.username; } catch { /* fall back to the key */ } }
   // devs get the dev tools and moderation; owner-only: who is owner or dev, titles, announcements
-  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant|replay\/delete|replays\/prune)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
+  if (sessionDev && /^\/api\/admin\/(owner|dev|grant|ungrant|replay\/delete|replays\/prune|botbrain)/.test(route)) return sendJson(res, 403, { ok: false, error: 'Only the owner can do that.' });
   if (!sessionOwner && !sessionDev) {
   if (ADMIN_KEY.length < 12) return sendJson(res, 503, { ok: false, error: 'Admin is switched off on the server. On Render open Environment, add ADMIN_KEY (12 or more characters), save and let it redeploy, then type that same key here.' });
   if (!sameKey(String(req.headers['x-admin-key'] || '').trim(), ADMIN_KEY.trim())) {
@@ -453,6 +460,35 @@ async function handleAdmin(req, res, route) {
   if (route === '/api/admin/botlevels') {
     if (req.method === 'POST') { const b = await readJson(req); applyBotLevels(b.levels === null ? null : b.levels); await saveKey('cfg:botlevels', b.levels === null ? null : b.levels); mod.add({ kind: 'botlevels', who: actor, detail: b.levels === null ? 'bot levels back to normal' : 'bot skill levels changed' }); }
     return sendJson(res, 200, { ok: true, levels: BOT_LEVELS, base: BASE_BOT_LEVELS });
+  }
+  if (route === '/api/admin/botbrain') { // Bot training tab: what the bots learned from real matches (owner only; devs are refused above)
+    await botLearnReady;
+    if (req.method === 'POST') {
+      const b = await readJson(req, 16384), L = botLearner;
+      const done = (detail) => { mod.add({ kind: 'botbrain', who: actor, detail }); L.save(); };
+      if (b.op === 'param') { if (!L.setParam(String(b.id), Number(b.value), b.lock === undefined ? undefined : !!b.lock)) return sendJson(res, 400, { ok: false, error: 'Unknown number.' }); done(`bot number ${String(b.id).slice(0, 30)} set`); }
+      else if (b.op === 'lock') { if (!L.setLock(String(b.id), !!b.on)) return sendJson(res, 400, { ok: false, error: 'Unknown number.' }); done(`bot number ${String(b.id).slice(0, 30)} ${b.on ? 'locked' : 'unlocked'}`); }
+      else if (b.op === 'pause') { L.setPaused(!!b.on); done(b.on ? 'bot learning paused' : 'bot learning resumed'); }
+      else if (b.op === 'levelmix') { L.setLevelMix(b.mix); done('bot level mix changed'); }
+      else if (b.op === 'reset') { if (!L.reset(b.scope === 'map' ? 'map' : 'all', String(b.map || ''))) return sendJson(res, 400, { ok: false, error: 'Unknown map.' }); done(b.scope === 'map' ? `bot learning reset for ${String(b.map).slice(0, 30)}` : 'bot learning reset'); }
+      else if (b.op === 'commit') {
+        try { const r = await commitBrain({ text: L.exportText(), by: actor }); if (r.ok) mod.add({ kind: 'botbrain', who: actor, detail: 'learned bots committed' }); return sendJson(res, 200, r.configured ? r : { ok: false, configured: false, error: 'Set GITHUB_TOKEN (and GITHUB_REPO) on the server to commit from here. Download the file instead and commit it by hand.' }); }
+        catch (e) { return sendJson(res, 502, { ok: false, error: String(e && e.message || e).slice(0, 200) }); }
+      }
+      else if (b.op === 'train') {
+        if (botTrain && botTrain.running) return sendJson(res, 409, { ok: false, error: 'A training session is already running.' });
+        const job = botTrain = { running: true, cancel: false, rows: [], total: Math.max(1, Math.min(20, Number(b.matches) || 6)), summary: null, startedAt: Date.now() };
+        const mode = Number(b.mode) === 3 ? 3 : 2, lvl = BOT_LEVEL_IDS.includes(b.level) ? b.level : 'normal';
+        trainingSession({ a: JSON.parse(JSON.stringify(L.brain)), b: emptyBrain(), matches: job.total, mode, level: lvl, map: MAPS[b.map] ? b.map : null, yieldFn: () => new Promise((r) => setImmediate(r)), onRow: (row) => job.rows.push(row), cancelled: () => job.cancel })
+          .then((sum) => { job.summary = sum; }).catch((e) => { job.error = String(e && e.message || e); }).finally(() => { job.running = false; });
+        done(`bot training session started (${job.total} matches)`);
+      }
+      else if (b.op === 'export') return sendJson(res, 200, { ok: true, text: L.exportText() });
+      else if (b.op === 'cancel') { if (botTrain) botTrain.cancel = true; }
+      else return sendJson(res, 400, { ok: false, error: 'Unknown action.' });
+    }
+    const { token, repo } = githubConfig();
+    return sendJson(res, 200, { ok: true, ...botLearner.describe(), levels: LEVELS, github: !!token, repo, train: botTrain && { running: botTrain.running, total: botTrain.total, rows: botTrain.rows, summary: botTrain.summary, error: botTrain.error || null } });
   }
   if (route === '/api/admin/botnames') {
     if (req.method === 'POST') { const b = await readJson(req, 8192); const list = setBotNames(b.names); await saveKey('cfg:botnames', Array.isArray(b.names) ? list : null); mod.add({ kind: 'botnames', who: actor, detail: `${list.length} bot names` }); }
@@ -1267,6 +1303,7 @@ setInterval(() => {
     for (const room of rooms) {
       if (room.paused) { room.pauseN = (room.pauseN || 0) + 1; if (room.pauseN % SNAPSHOT_EVERY === 0) broadcast(room); continue; } // frozen, but everyone still hears about it
       room.step();
+      botLearner.observeRoom(room);
       if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room);
     }
     acc -= DT;
