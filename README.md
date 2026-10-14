@@ -141,6 +141,15 @@ Sign up in the menu (name + password, 6-72 characters). Passwords are never stor
 - Your IP address is never stored; moderation logs only keep a 12-character salted hash.
 - Your password and login token are only ever sent to this site. Never type your password anywhere else, and the owner will never ask you for it.
 
+## Bots that learn (owner)
+
+Bots play with a set of numbers (back-off and approach distance, strafing, crouching, jumping, aim speed, head aim, reaction time, burst length, how eagerly each skill is used, and a pull towards places where people fight). During real matches with people the server measures aggregate numbers only (no names, no accounts) and slowly moves those numbers towards how people play. Each bot level plays a share of what was learned (Easy 40%, Normal 75%, Hard and Insane 100%).
+
+- **Bots tab, Bot training section** (owner only, in the dev/admin panel): every number with its stock value, lock and edit; pause or reset learning (all or per map); the heat map of where people fight; the share each level uses; a headless **training session** (learned bots against the stock bots, sides swapped, no one watching); and **Commit learned bots**, which opens a pull request on `GITHUB_REPO` (default `TokeGG/aimarena`, needs `GITHUB_TOKEN`) that changes only `data/botbrain.json`. Without a token it downloads the file instead.
+- `data/botbrain.json` is the shipped brain; what was learned since is kept in the store and wins over the file.
+- `node scripts/study-replays.mjs --dir data/replays` (or `--server URL --key ADMIN_KEY`) learns from saved matches; add `--apply` to write the file.
+- `node scripts/train-bots.mjs` is bot-versus-bot self-play over the same numbers. It refuses to write with no human data in the brain unless `--allow-sim-only`. Prefer real matches.
+
 ## For the owner (hosting and moderation)
 
 Players do not need any of this. The game is hosted on Render from the GitHub repo `TokeGG/aimarena`; every push to `main` redeploys it (wait for **Deploy live**, then players reload with Ctrl+Shift+R). Running it locally is only for development: `node server.js` (Node 18+, no dependencies) then open http://localhost:3000, and `npm test` runs the test suite.

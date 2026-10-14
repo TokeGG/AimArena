@@ -361,6 +361,27 @@ export function createBotLearner({ store = null, shipped = null, now = Date.now 
       else if (sinceUpdate * humans.length >= UPDATE_EVERY_OBS / 3) { learner.update(); learner.save(); }
       st.phase = room.phase;
     },
+    /** Learn from a saved match (an unpacked replay: { meta, frames }). Velocity and crouch come from the positions and flags;
+     *  replays do not record loadouts, so skill-use rates are not learned from them (skill ranges are). Returns the samples used. */
+    studyReplay(rep) {
+      const frames = rep && Array.isArray(rep.frames) ? rep.frames : [];
+      const hz = (rep.meta && rep.meta.hz) || 10, mapId = rep.meta && rep.meta.map;
+      if (!MAPS[mapId] || frames.length < 2) return 0;
+      const st = { h: new Map() }, prev = new Map();
+      const before = obs.obs;
+      for (let fi = 0; fi < frames.length; fi++) {
+        const fr = frames[fi], live = fr.ph === 'live';
+        const players = (fr.p || []).map((q) => {
+          const o = prev.get(q.id);
+          const vx = o ? (q.x - o.x) * hz : 0, vz = o ? (q.z - o.z) * hz : 0;
+          prev.set(q.id, { x: q.x, z: q.z });
+          return { id: q.id, team: q.tm, x: q.x, y: q.y, z: q.z, vx, vz, crouch: !!((q.sf || 0) & 16), alive: !!q.a, human: !q.b, hp: q.hp, maxHp: q.mh, loadout: null };
+        });
+        if (!players.some((p) => p.human)) return 0;
+        obs.feed({ mapId, live, sample: live, dt: 1 / hz, t: fi / hz, events: fr.ev || [], players }, st);
+      }
+      return obs.obs - before;
+    },
     /** One slow learning step from what has been measured. Returns how many numbers moved. */
     update() {
       sinceUpdate = 0;

@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.26.0",
+  "date": "2026-10-14",
+  "at": "2026-10-14T18:00:00Z",
+  "title": "Hands, ramps and editor fixes",
+  "changes": [
+   "Your own view has new hands that wrap the pistol grip, with the second hand cupping it when a skill is ready.",
+   "Ramps are solid from both sides; you can no longer see through them from behind.",
+   "Picking a kill effect on the character screen now plays it while you choose, then hides it.",
+   "You can drag to turn your soldier in the main menu and scroll to zoom.",
+   "Esc in the main menu opens a menu card, and the HUD editor can be used from there, including the position of your gun and hands.",
+   "The patch notes window has a close button at the top."
+  ]
+ },
+ {
   "version": "0.25.0",
   "date": "2026-10-13",
   "at": "2026-10-13T12:00:00Z",

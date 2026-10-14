@@ -8,7 +8,7 @@ const sel = (opts) => { const s = document.createElement('select'); for (const [
 export function staffTab(tab, body, k) {
   const { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, tbl, reload, owner, token } = k;
   if (tab === 'matches') return matchesTab(body, { api, say, may, tbl, watch, owner });
-  if (tab === 'bots') return botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch });
+  if (tab === 'bots') return botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, owner });
   if (tab === 'requests') return requestsTab(body, { api, say, tbl });
   if (tab === 'server') return serverTab(body, { api, say, may });
   if (tab === 'time') return timeTab(body, { api, say, tbl });
@@ -18,7 +18,7 @@ export function staffTab(tab, body, k) {
   if (tab === 'accounts') return accountsTab(body, { api, say, may, tbl, reload, owner });
 }
 
-async function botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch }) {
+async function botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, watch, owner }) {
   if (may('botmatch')) {
     body.appendChild($el('h4', '', 'Bot battle'));
     body.appendChild($el('div', 'dsummary', 'Bots against bots on any map, watched live. Use the spectator bar to follow, fly, record, or take over a bot.'));
@@ -59,6 +59,7 @@ async function botsTab(body, { api, say, may, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, w
     rs.onclick = async () => { const x = await api('/api/admin/botnames', { names: [] }); if (x.ok) ta.value = x.names.join('\n'); say(x.ok ? 'Back to the defaults.' : (x.error || 'Failed.')); };
     bar.append(sv, rs); body.appendChild(bar);
   }
+  if (owner) { const box = $el('div'); body.appendChild(box); await trainingPanel(box, { api, say, MAPS, TEAM_MAP_IDS }); }
   if (!body.children.length) body.appendChild($el('div', 'dim', 'You have no bot powers.'));
 }
 
@@ -311,4 +312,80 @@ export function matchTools(box, { api, say, tbl, watch, may, quick }) {
   };
   draw(); timer = setInterval(draw, 2500);
   return stop;
+}
+
+// ---- Bot training (owner): what the bots learned from how people play, the numbers they play with, and the commit button
+async function trainingPanel(box, { api, say, MAPS, TEAM_MAP_IDS }) {
+  const OP = '/api/admin/botbrain';
+  const draw = async (r) => {
+    r = r || await api(OP, null, 'GET');
+    box.innerHTML = '';
+    if (!r.ok) { box.appendChild($el('div', 'dim', r.error || 'Could not load the bot training data.')); return; }
+    box.appendChild($el('h4', '', 'Bot training'));
+    box.appendChild($el('div', 'dsummary', `Bots learn slowly from real matches with people (no names, only aggregate numbers: distances, strafing, crouching, jumps, aim, reaction, skill use, and where fights happen). ${r.humanData ? `${r.updates} learning steps from ${r.obs} observations` + (r.updatedAt ? `, last ${new Date(r.updatedAt).toLocaleString()}` : '') + '.' : 'Nothing learned yet: the bots play on the shipped numbers.'}`));
+    const bar = $el('div', 'dacts');
+    const act = (label, body, msg, cls) => { const b = $el('button', cls || 'dsmall', label); b.onclick = async () => { const x = await api(OP, body); say(x.ok ? msg : (x.error || 'Failed.')); if (x.ok) draw(x); }; return b; };
+    bar.append(act(r.paused ? 'Resume learning' : 'Pause learning', { op: 'pause', on: !r.paused }, r.paused ? 'Learning resumed.' : 'Learning paused.'));
+    const cm = $el('button', 'dgold', 'Commit learned bots');
+    cm.title = r.github ? `Opens a pull request on ${r.repo} with data/botbrain.json` : 'GITHUB_TOKEN is not set on the server: this downloads the file instead.';
+    cm.onclick = async () => {
+      if (!r.github) { const x = await api(OP, { op: 'export' }); if (!x.ok) return say(x.error || 'Failed.'); const a = $el('a'); a.href = URL.createObjectURL(new Blob([x.text], { type: 'application/json' })); a.download = 'botbrain.json'; a.click(); return say('Downloaded botbrain.json: put it in data/ and commit it.'); }
+      say('Committing…'); const x = await api(OP, { op: 'commit' }); say(x.ok ? `Pull request opened: ${x.url}` : (x.error || 'Failed.'));
+    };
+    const rs = $el('button', 'dsmall', 'Forget everything learned'); rs.onclick = async () => { if (!confirm('Forget everything the bots learned? Locked numbers keep their value.')) return; const x = await api(OP, { op: 'reset', scope: 'all' }); say(x.ok ? 'Reset.' : (x.error || 'Failed.')); if (x.ok) draw(x); };
+    bar.append(cm, rs); box.appendChild(bar);
+    // levels: how much of what was learned each level plays
+    box.appendChild($el('h4', '', 'How much each level uses of what was learned'));
+    const lr = $el('div', 'dacts'); const mix = {};
+    for (const l of r.levels) { const i = input('number', '', '70px'); i.min = 0; i.max = 1.25; i.step = 0.05; i.value = r.levelMix[l]; i.onchange = () => { mix[l] = Number(i.value); }; lr.append($el('span', 'dim', l), i); }
+    const sm = $el('button', 'dsmall', 'Save'); sm.onclick = async () => { const x = await api(OP, { op: 'levelmix', mix }); say(x.ok ? 'Saved.' : (x.error || 'Failed.')); if (x.ok) draw(x); };
+    lr.appendChild(sm); box.appendChild(lr);
+    // the numbers
+    box.appendChild($el('h4', '', 'The numbers bots play with'));
+    const grp = {};
+    for (const p of r.params) (grp[p.group] || (grp[p.group] = [])).push(p);
+    for (const [g, list] of Object.entries(grp)) {
+      const det = $el('details'); det.appendChild($el('summary', '', g));
+      const t = $el('table'); t.style.cssText = 'font-size:12px;border-collapse:collapse';
+      for (const p of list) {
+        const tr = $el('tr'); const v = input('number', '', '80px'); v.min = p.min; v.max = p.max; v.step = (p.max - p.min) / 100; v.value = p.value;
+        const lock = $el('input'); lock.type = 'checkbox'; lock.checked = p.locked; lock.title = 'Locked: learning never moves it';
+        v.onchange = async () => { const x = await api(OP, { op: 'param', id: p.id, value: Number(v.value), lock: true }); say(x.ok ? `${p.label} set and locked.` : (x.error || 'Failed.')); if (x.ok) draw(x); };
+        lock.onchange = async () => { const x = await api(OP, { op: 'lock', id: p.id, on: lock.checked }); say(x.ok ? 'Saved.' : (x.error || 'Failed.')); };
+        const c = (n) => { const td = $el('td'); td.style.padding = '2px 8px'; td.append(n); return td; };
+        tr.append(c($el('span', '', p.label)), c(v), c(lock), c($el('span', 'dim', `stock ${Math.round(p.shipped * 1000) / 1000} (${p.min} to ${p.max}), ${p.samples} samples`)));
+        tr.title = p.hint; t.appendChild(tr);
+      }
+      det.appendChild(t); box.appendChild(det);
+    }
+    // heat maps
+    box.appendChild($el('h4', '', 'Where people fight'));
+    const hs = $el('div', 'dacts'); const pick = sel(TEAM_MAP_IDS.filter((id) => r.maps[id]).map((id) => [id, MAPS[id] ? MAPS[id].name : id]));
+    const cv = document.createElement('canvas'); cv.width = cv.height = 240; cv.style.cssText = 'border:1px solid #3a352c;margin-top:6px;display:block';
+    const paint = () => {
+      const m = r.maps[pick.value], g = m.g, c = cv.getContext('2d'); c.fillStyle = '#111'; c.fillRect(0, 0, 240, 240);
+      if (!m.fights) { c.fillStyle = '#888'; c.fillText('No fights seen here yet', 50, 120); return; }
+      const w = 240 / g; let mx = 1; const val = (i) => m.fights[i] + 6 * m.kills[i]; for (let i = 0; i < g * g; i++) mx = Math.max(mx, val(i));
+      for (let i = 0; i < g * g; i++) { const a = val(i) / mx; if (a > 0) { c.fillStyle = `rgba(255,${Math.round(200 - 160 * a)},40,${0.15 + 0.85 * a})`; c.fillRect((i % g) * w, Math.floor(i / g) * w, w, w); } }
+    };
+    pick.onchange = paint; const rm = $el('button', 'dsmall', 'Forget this map'); rm.onclick = async () => { const x = await api(OP, { op: 'reset', scope: 'map', map: pick.value }); say(x.ok ? 'Forgot this map.' : (x.error || 'Failed.')); if (x.ok) draw(x); };
+    hs.append(pick, rm); box.append(hs, cv); if (pick.value) paint();
+    // training session: learned bots against the stock bots, headless
+    box.appendChild($el('h4', '', 'Training session'));
+    box.appendChild($el('div', 'dsummary', 'Plays the learned bots against the stock bots without anybody watching (sides swap each match), to check the learned numbers are not worse.'));
+    const tr = $el('div', 'dacts'); const n = input('number', '', '60px'); n.value = 6; n.min = 1; n.max = 20;
+    const md = sel([['2', '2 v 2'], ['3', '3 v 3']]); const mp = sel([['all', 'All maps'], ...TEAM_MAP_IDS.map((id) => [id, MAPS[id] ? MAPS[id].name : id])]); const lv = sel(r.levels.map((l) => [l, l])); lv.value = 'normal';
+    const go = $el('button', 'dgold', r.train && r.train.running ? 'Running…' : 'Start'); go.disabled = !!(r.train && r.train.running);
+    go.onclick = async () => { const x = await api(OP, { op: 'train', matches: Number(n.value), mode: Number(md.value), map: mp.value, level: lv.value }); say(x.ok ? 'Training started.' : (x.error || 'Failed.')); if (x.ok) draw(x); };
+    tr.append(n, md, mp, lv, go);
+    if (r.train && r.train.running) { const cx = $el('button', 'dsmall', 'Stop'); cx.onclick = async () => { await api(OP, { op: 'cancel' }); }; tr.appendChild(cx); }
+    box.appendChild(tr);
+    if (r.train) {
+      const t = r.train, out = $el('div', 'dsummary');
+      out.textContent = `${t.rows.length} of ${t.total} matches played` + (t.error ? ` (stopped: ${t.error})` : '') + (t.summary ? `. Learned bots won ${t.summary.wins}, lost ${t.summary.losses}, drew ${t.summary.draws} (${Math.round(t.summary.winRate * 100)}%); kills ${t.summary.kills[0]} to ${t.summary.kills[1]}; accuracy ${Math.round(t.summary.accuracy[0] * 100)}% to ${Math.round(t.summary.accuracy[1] * 100)}%.` : '');
+      box.appendChild(out);
+      if (t.running) setTimeout(() => { if (box.isConnected) draw(); }, 3000);
+    }
+  };
+  await draw();
 }
