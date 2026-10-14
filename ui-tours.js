@@ -96,9 +96,11 @@ function openHelp() {
   root.addEventListener('mousedown', (e) => { if (e.target === root) closeHelp(); });
   const card = document.createElement('div'); card.className = 'tour-help-card';
   const seen = seenT();
-  card.innerHTML = `<h2>Help &amp; tours</h2><div class="hint">Short guided walkthroughs. The main menu tour starts by itself the first time you visit.</div><div class="tour-list">${TOURS.map((d) => `<div class="tour-row"><div class="tour-info"><b>${esc(d.name)}</b><small class="${seen[d.id] ? 'tour-seen' : 'tour-new'}">${seen[d.id] ? 'seen' : 'new'}</small><div class="tour-blurb">${esc(d.blurb)}</div></div><button type="button" data-tour="${d.id}">Replay</button></div>`).join('')}</div><div class="row"><button type="button" id="tourreset">Reset all tours</button><button type="button" id="helpclose">Close</button></div>`;
+  const staff = !!($('devbtn') && !$('devbtn').classList.contains('hidden')) || !!($('adminbtn') && !$('adminbtn').classList.contains('hidden'));
+  card.innerHTML = `<h2>Help &amp; tours</h2><div class="hint">Short guided walkthroughs. The main menu tour starts by itself the first time you visit.</div><div class="tour-list">${TOURS.map((d) => `<div class="tour-row"><div class="tour-info"><b>${esc(d.name)}</b><small class="${seen[d.id] ? 'tour-seen' : 'tour-new'}">${seen[d.id] ? 'seen' : 'new'}</small><div class="tour-blurb">${esc(d.blurb)}</div></div><button type="button" data-tour="${d.id}">Replay</button></div>`).join('')}${staff ? '<div class="tour-row"><div class="tour-info"><b>Dev tools and admin panel</b><div class="tour-blurb">Staff only. Opens the panel; its own "? Tours" menu replays each tour.</div></div><button type="button" id="tourdev">Open</button></div>' : ''}</div><div class="row"><button type="button" id="tourreset">Reset all tours</button><button type="button" id="helpclose">Close</button></div>`;
   root.append(card); document.body.append(root); helpEl = root;
   card.querySelectorAll('[data-tour]').forEach((b) => { b.onclick = () => startTour(b.dataset.tour); });
+  if ($('tourdev')) $('tourdev').onclick = () => { closeHelp(); ($('devbtn') && !$('devbtn').classList.contains('hidden') ? $('devbtn') : $('adminbtn')).click(); };
   $('tourreset').onclick = () => { store.set('toursSeen', {}); openHelp(); };
   $('helpclose').onclick = closeHelp;
 }

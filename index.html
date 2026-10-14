@@ -685,6 +685,18 @@
   .mm-bottom-close { display:none !important; }
   #pn .row:has(#pnclose) { display:none; }
   #pn .card { width:min(640px,94vw); }
+  #side.lookdock #lookview { margin:60px 0 0 auto; height:calc(100% - 78px); overflow-y:auto; }
+  #lookcam { position:fixed; z-index:22; left:calc((100vw - min(440px,96vw)) / 2); bottom:22px; transform:translateX(-50%); display:flex; gap:8px; align-items:center; }
+  #lookcam button { padding:8px 16px; border-radius:8px; font:700 13px Georgia,serif; background:#1d1b20; border:1px solid #2b2830; } #lookcam button.on { border-color:#c9a24a; color:#f1e6cc; background:#2a2518; }
+  #lookcam .sep { width:1px; height:22px; background:#2b2830; }
+  @media (max-width:700px) { #lookcam { left:50%; bottom:auto; top:64px; } }
+  .proftabs { display:flex; gap:6px; margin-bottom:12px; } .proftabs button { flex:1; padding:8px; border-radius:8px; font:700 13px Georgia,serif; background:#1d1b20; border:1px solid #2b2830; } .proftabs button.on { background:linear-gradient(#f0c260,#b0781c); border-color:#5c3d08; color:#2a1900; }
+  #prof .card { width:min(560px,94vw); }
+  .tiers { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:12px; } .tier { text-align:center; padding:8px 2px; border-radius:10px; border:1px solid #2b2830; background:#15141a; opacity:.7; } .tier.on { opacity:1; border:2px solid #c9a24a; background:linear-gradient(180deg,rgba(201,162,74,.16),#15141a); } .tier b { display:block; font-size:11px; } .tier small { color:var(--dim); font-size:10px; }
+  .tiernote { grid-column:1/-1; text-align:center; font-size:12px; color:var(--dim); }
+  .cosrow { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:12px; background:#15141a; border:1px solid #2b2830; } .cosrow > div { flex:1; min-width:0; } .cosrow small { display:block; color:var(--dim); font-size:11px; } .cosrow .dots { display:flex; gap:4px; } .cosrow .dots i { width:16px; height:16px; border-radius:50%; border:1px solid rgba(255,255,255,.5); }
+  .mrow { display:grid; grid-template-columns:70px 1fr 56px 44px 40px 78px; gap:8px; align-items:center; padding:8px 12px; margin-bottom:6px; border-radius:10px; background:#15141a; border:1px solid #2b2830; font-size:13px; } .mrow.win { border-left:3px solid #4ade80; } .mrow.loss { border-left:3px solid #ef4444; } .mrow .mres { font-weight:700; } .mrow em { display:block; font-style:normal; font-size:11px; color:var(--dim); } .mrow small { color:var(--dim); text-align:right; } .mrow .up { color:#4ade80; } .mrow .down { color:#ef4444; }
+  #proftab { max-height:50vh; overflow:auto; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #ffd24a; outline-offset:2px; }
 </style>
 <script type="importmap">
@@ -768,6 +780,7 @@
         <button id="ranked" class="playbtn alt">RANKED<small id="rankedsub">sign in to play</small></button>
       </div>
     </div>
+<div id="lookcam" class="hidden"><button type="button" id="lookspin">\u27f3 Spin</button><span class="sep"></span><button type="button" data-frame="body" class="on">Body</button><button type="button" data-frame="head">Head</button><button type="button" data-frame="weapon">Weapon</button></div>
 <div id="mmtip" aria-live="polite"></div>
 <div id="helprow"><button type="button" class="mm-link" id="helplink">Help &amp; tours</button></div>
 <div id="ver"></div>

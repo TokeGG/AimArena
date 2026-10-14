@@ -705,6 +705,11 @@ async function handleApi(req, res, route) {
       })).sort((a, b) => b.humans.length - a.humans.length);
       return sendJson(res, 200, { ok: true, games });
     }
+    if (route === '/api/history' && req.method === 'GET') { // the signed-in player's last matches (newest first)
+      const u = await auth.userFromToken(bearer(req));
+      if (!u) return sendJson(res, 401, { ok: false, error: 'Not signed in' });
+      return sendJson(res, 200, { ok: true, matches: Array.isArray(u.hist) ? u.hist.slice(0, 50) : [] });
+    }
     if (route === '/api/leaderboard' && req.method === 'GET') {
       const by = new URL(req.url, 'http://x').searchParams.get('by');
       const rows = await auth.leaderboard(by === 'kills' || by === 'rating' ? by : 'wins', 25);
@@ -906,6 +911,9 @@ function applyRating(player, delta, won) {
     u.rating = Math.max(0, u.rating + delta);
     u.matches++;
     if (won) u.wins++; else u.losses++;
+    // match history: the entry is written by flushStats; whichever of the two runs second joins the rating change to it
+    const h0 = Array.isArray(u.hist) ? u.hist[0] : null;
+    if (h0 && h0.r === undefined && Date.now() - h0.at < 60000) h0.r = delta; else u.pendR = { delta, at: Date.now() };
   }).then((u) => {
     if (u && player.ws && player.ws.readyState === 1) {
       player.ws.send(JSON.stringify({ t: 'rating', delta, rating: u.rating, rank: rankFor(u.rating), won: !!won }));
@@ -942,6 +950,13 @@ function flushStats(room, p, matchEnded, winner) {
   if (!kills && !deaths && !matchEnded && !daily.heads && !daily.damage && !daily.casts) return;
   const before = p.xp || 0;
   p.xp = before + xp;
+  if (matchEnded) { // keep a compact history entry per finished (non-practice) match, newest 50
+    const entry = { at: Date.now(), map: room.mapId, mode: room.ffa ? 'ffa' : room.mode, res: room.ffa ? (won ? 'win' : 'loss') : winner < 0 ? 'draw' : won ? 'win' : 'loss', sc: room.ffa ? [p.kills, p.deaths].slice(0, 1) : room.scores.slice(), k: p.kills, d: p.deaths, ranked: !!room.ranked };
+    auth.updateUser(p.uid, (u) => {
+      if (u.pendR && Date.now() - u.pendR.at < 60000 && room.ranked) { entry.r = u.pendR.delta; u.pendR = null; }
+      u.hist = [entry, ...(Array.isArray(u.hist) ? u.hist : [])].slice(0, 50);
+    }).catch((e) => console.error('history update failed', e && e.message));
+  }
   auth.addStats(p.uid, { kills, deaths, xp, played: matchEnded, won, daily, rivals }).then((u) => {
     if (!u) return;
     p.xp = u.xp;
