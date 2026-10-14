@@ -2852,6 +2852,15 @@ setInterval(syncHeader, 500);
   window.AimUI = { store, esc, openSub, closeSub, isPlaying: () => playing };
   import('/ui-tours.js').catch(() => {});
 
+
+  // ---- MMO-style modal header: the title on the left, a small Close button on the right (the bottom Close button is hidden)
+  for (const id of ['games', 'fr', 'lb', 'daily', 'prof']) {
+    const m = $(id); const card = m && m.querySelector('.card'); const h = card && card.querySelector('h2'); if (!h || h.parentElement.classList.contains('mm-modal-head')) continue;
+    const cb = [...card.querySelectorAll('button')].find((b) => /close$/.test(b.id) && !b.classList.contains('playbtn')); if (!cb) continue;
+    const head = document.createElement('div'); head.className = 'mm-modal-head'; h.replaceWith(head); head.append(h);
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'mm-small'; x.textContent = 'Close'; x.onclick = () => cb.click(); head.append(x);
+    cb.classList.add('mm-bottom-close');
+  }
   // ---- patch notes: unseen badge on the header icon (the number of newer entries) and NEW marks
   const cmpV = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let k = 0; k < 3; k++) { const d = (x[k] || 0) - (y[k] || 0); if (d) return d; } return 0; };
   const badge = document.createElement('span'); badge.className = 'hdr-badge new hidden';

@@ -147,6 +147,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   const fields = Array.isArray(live && live.spellFields) ? live.spellFields.filter((f) => SPELLS[f.spell]) : [];
   const draftN = {}; let liveN = {};
   for (const f of fields) { const cur = (((live && live.nums) || {})[f.spell] || {})[f.key]; (draftN[f.spell] = draftN[f.spell] || {})[f.key] = cur ?? f.base; (liveN[f.spell] = liveN[f.spell] || {})[f.key] = cur ?? f.base; }
+  // the description with its {key} placeholders filled from what is typed (same rules as sim.js resolveDesc: {key} or {key:u} with the unit)
+  const unitOf = {}; for (const f of fields) unitOf[f.spell + '.' + f.key] = f.unit || '';
+  const resolveLive = (id, text) => String(text ?? '').replace(/\{(\w+)(?::(\w+))?\}/g, (m, key, fm) => { const v = draftN[id] && draftN[id][key]; if (typeof v !== 'number') return m; return String(+v.toFixed(2)) + (fm === 'u' ? unitOf[id + '.' + key] || '' : ''); });
   const numsDiff = () => fields.filter((f) => draftN[f.spell][f.key] !== liveN[f.spell][f.key]);
   const numsBack = () => { for (const f of fields) draftN[f.spell][f.key] = f.base; };
   let sessionKept = false;
@@ -229,7 +232,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         seen.add(id);
         const b = $el('button', 'dnavitem' + (id === selected ? ' on' : ''));
         const ic = $el('span', 'dnavic'); ic.appendChild(artNode(draft[id].icon || (ICON && ICON[id]), id));
-        b.append(ic, $el('span', 'dnavname', draft[id].name), $el('small', '', SPELLS[id].aim ? 'aimed' : 'instant'));
+        b.append(ic, $el('span', 'dnavname', draft[id].name), $el('small', '', SPELLS[id].aim ? 'aimed' : 'instant')); b.title = resolveLive(id, draft[id].desc); { const dd = $el('div', 'dnavdesc', resolveLive(id, draft[id].desc)); dd.style.cssText = 'flex-basis:100%;font-size:11px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;margin-left:32px'; b.style.flexWrap = 'wrap'; b.appendChild(dd); }
         if (['cd', 'cost', 'name', 'desc', 'icon'].some((k) => String(draft[id][k]) !== String(liveVals[id][k])) || numsDiff().some((f) => f.spell === id)) b.classList.add('chg');
         b.onclick = () => { selected = id; paint(); };
         imageDrop(b, (f) => { selected = id; setArt(id, f); }, say);
@@ -265,13 +268,17 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     detail.appendChild(chips);
     const artRow = $el('div', 'dartrow'); const artBig = $el('div', 'dartbig'); artBig.appendChild(artNode(d.icon || (ICON && ICON[id]), id, 72));
     const artBox = dropBox('Skill art', (f) => setArt(id, f, artBox), say); artRow.append(artBig, artBox); detail.appendChild(artRow);
-    detail.appendChild($el('div', 'dsummary', `${d.name} · ${d.desc}`));
+    const sumEl = $el('div', 'dsummary', `${d.name} · ${resolveLive(id, d.desc)}`); detail.appendChild(sumEl);
     const sec = $el('div', 'dsec', 'Values'); detail.appendChild(sec);
     const nm = $el('input'); nm.type = 'text'; nm.maxLength = 24; nm.value = d.name; nm.oninput = () => { d.name = nm.value; refreshCount(); head.firstChild.textContent = nm.value; };
-    const ds = $el('input'); ds.type = 'text'; ds.maxLength = 220; ds.value = d.desc; ds.style.width = '100%'; ds.oninput = () => { d.desc = ds.value; refreshCount(); };
+    const ds = $el('input'); ds.type = 'text'; ds.maxLength = 220; ds.value = d.desc; ds.style.width = '100%'; const resolved = $el('div', 'dsummary dresolved'), chips2 = $el('div', 'dchips');
+    const upd = () => { resolved.textContent = 'Shown to players: ' + resolveLive(id, ds.value); sumEl.textContent = `${d.name} · ${resolveLive(id, ds.value)}`; };
+    ds.oninput = () => { d.desc = ds.value; refreshCount(); upd(); skillNav(); }; upd();
+    for (const f of fields.filter((q) => q.spell === id)) { const c = $el('button', 'dchip', `{${f.key}}`); c.type = 'button'; c.title = `${f.label} (${f.unit || 'number'}): inserts the live value. Use {${f.key}:u} to add the unit.`; c.onclick = () => { const a = ds.selectionStart ?? ds.value.length, e = ds.selectionEnd ?? a; ds.value = ds.value.slice(0, a) + c.textContent + ds.value.slice(e); ds.focus(); ds.setSelectionRange(a + c.textContent.length, a + c.textContent.length); ds.oninput(); }; chips2.appendChild(c); }
     detail.append(
       field('Name', nm, '', d.name !== b.name ? `was ${b.name}` : ''),
-      field('Description', ds, 'shown on the skill card', ''),
+      field('Description', ds, 'shown on the skill card. {key} placeholders are filled with the skill\'s numbers (below); {key:u} adds the unit', ''),
+      resolved, ...(chips2.children.length ? [chips2] : []),
       field('Cooldown', numInput(id, 'cd', 1, 120, 0.5), 'seconds', `default ${b.cd}`),
       field('Point cost', numInput(id, 'cost', 1, 5, 1), 'of your 5 points', `default ${b.cost}`),
     );
@@ -966,7 +973,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     if (J(ra.body) !== J(sa.body)) out.push({ what: 'Model: player body', from: 'saved', to: 'changed', undo: () => { ra.body = clone(sa.body); } });
     if (J(ra.gun) !== J(sa.gun)) out.push({ what: 'Model: gun', from: 'saved', to: 'changed', undo: () => { ra.gun = clone(sa.gun); } });
     for (const ev of new Set([...Object.keys(ra.sounds), ...Object.keys(sa.sounds)])) if (J(ra.sounds[ev]) !== J(sa.sounds[ev])) out.push({ what: `Sound: ${ev}`, from: 'saved', to: 'changed', undo: () => { if (sa.sounds[ev] === undefined) delete ra.sounds[ev]; else ra.sounds[ev] = clone(sa.sounds[ev]); } });
-    for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (J(draftA.anim[k]) !== J(saved.anim[k])) out.push({ what: `Animation: ${k}`, from: J(saved.anim[k]) ?? 'default', to: J(draftA.anim[k]) ?? 'default', undo: () => { if (saved.anim[k] === undefined) delete draftA.anim[k]; else draftA.anim[k] = clone(saved.anim[k]); applyKnightAnim(draftA.anim); } });
+    for (const k of new Set([...Object.keys(draftA.anim), ...Object.keys(saved.anim)])) if (J(draftA.anim[k]) !== J(saved.anim[k])) out.push({ what: `Animation: ${k === 'fx' ? 'rig numbers' : k}`, from: saved.anim[k] === undefined ? 'default' : 'saved', to: draftA.anim[k] === undefined ? 'default' : 'edited', undo: () => { if (saved.anim[k] === undefined) delete draftA.anim[k]; else draftA.anim[k] = clone(saved.anim[k]); applyKnightAnim(draftA.anim); } });
     for (const k of optDiff()) { const lab = ((optState.info.rulesInfo.find((i) => i.key === k)) || {}).label || k; out.push({ what: `Option: ${lab}`, from: optState.live[k], to: optState.cur[k], undo: () => { optState.cur[k] = optState.live[k]; } }); }
     return out;
   };
