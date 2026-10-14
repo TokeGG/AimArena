@@ -59,6 +59,8 @@ assert.ok(!(await auth.leaderboard('wins', 10)).some((u) => u.username === 'Dave
 
 assert.ok((await auth.allUsers('', 10)).length >= 2); assert.deepEqual((await auth.allUsers('davey', 10)).map((u) => u.username), ['Davey']);
 
+{ const sim = await import('../sim.js'); const f = sim.SPELL_FIELDS[0], b = sim.num(f.spell, f.key); sim.applyNums({ [f.spell]: { [f.key]: f.max } }); assert.equal(sim.num(f.spell, f.key), f.max); sim.applyNums({}); assert.equal(sim.num(f.spell, f.key), b); }
+
 // ---- powers ----
 for (const id of ['time', 'rename', 'replays']) { assert.equal(hasPower([], id), false); assert.equal(hasPower([`power:${id}`], id), true); }
 

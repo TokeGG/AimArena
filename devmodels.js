@@ -204,12 +204,15 @@ function customView(detail, ctx, slot, a, look) {
   };
   show();
   const change = () => { refreshCount(); show(); };
-  right.appendChild(el('div', 'dsec', 'Placement'));
-  right.appendChild(num('Size', a, 'scale', [0.1, 5, 0.02], change, '1 = fitted'));
-  for (const k of ['x', 'y', 'z']) right.appendChild(num(k.toUpperCase() + ' offset', a, k, [-2, 2, 0.01], change));
-  right.appendChild(num('Turn (yaw)', a, 'yaw', [-180, 180, 1], change, 'degrees'));
-  right.appendChild(num('Tilt (pitch)', a, 'pitch', [-180, 180, 1], change, 'degrees'));
-  right.appendChild(num('Roll', a, 'roll', [-180, 180, 1], change, 'degrees'));
+  if (slot === 'body' && rep && rep.rigged) right.appendChild(el('div', 'dim', 'This body has the standard skeleton, so the game fits it to the soldier’s height and moves it with the built-in motions: no placement is needed.'));
+  else {
+    right.appendChild(el('div', 'dsec', 'Placement'));
+    right.appendChild(num('Size', a, 'scale', [0.1, 5, 0.02], change, '1 = fitted'));
+    for (const k of ['x', 'y', 'z']) right.appendChild(num(k.toUpperCase() + ' offset', a, k, [-2, 2, 0.01], change));
+    right.appendChild(num('Turn (yaw)', a, 'yaw', [-180, 180, 1], change, 'degrees'));
+    right.appendChild(num('Tilt (pitch)', a, 'pitch', [-180, 180, 1], change, 'degrees'));
+    right.appendChild(num('Roll', a, 'roll', [-180, 180, 1], change, 'degrees'));
+  }
   right.appendChild(el('div', 'dim', 'Press “Keep for everyone” at the top to make it live. In a match this model shows as it is placed here; the built-in soldiers keep their motions.'));
   if (slot === 'body' && rep && rep.rigged) { // a rigged upload can also be watched playing the game's motions
     const box = el('div'); detail.appendChild(box); box.appendChild(el('div', 'dsec', 'Playing the game’s motions'));
