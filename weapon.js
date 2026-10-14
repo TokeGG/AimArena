@@ -125,10 +125,7 @@ export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
     inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0)));
     inner.scale.setScalar(GUN_SCALE);
   } else { inner.add(placeholder()); loadGun(); }
-  if (opts.view) { // the pistol in your own hands: the dev panel's first-person numbers (Models > Pistol), on top of the HUD editor's placement
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunNum('vrx') * Math.PI / 180, gunNum('vry') * Math.PI / 180, gunNum('vrz') * Math.PI / 180));
-    inner.quaternion.premultiply(q); inner.scale.multiplyScalar(gunNum('vsize')); inner.position.set(gunNum('vpx'), gunNum('vpy'), gunNum('vpz'));
-  }
+  if (opts.view) { root.userData.viewInner = inner; root.userData.viewBase = { q: inner.quaternion.clone(), s: inner.scale.x }; applyView(root, 0); }
   root.add(inner);
   // a small sight dot in the player's glow colour
   const accent = new THREE.MeshBasicMaterial({ color: glow });
@@ -138,11 +135,21 @@ export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
   root.userData.accent = accent;
   if (opts.flash) {
     const flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
-    flash.position.set(gunNum('fx'), 0.13 + gunNum('fy'), -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02 - gunNum('fz')); // the dev panel can move the flash point (Models > Pistol)
+    flash.position.set(gunNum('fx'), 0.13 + gunNum('fy'), -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02 - gunNum('fz')); root.userData.flashBase = [0, 0.13, -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02]; // the dev panel can move the flash point (Models > Pistol)
     flash.visible = false;
     root.add(flash);
     root.userData.flash = flash;
   }
   return root;
+}
+/** The first-person numbers at grip amount k (0 one hand, 1 both): the pistol's tilt, size and place in your hands, and the muzzle flash point. */
+function applyView(root, k) {
+  const inner = root.userData.viewInner, b = root.userData.viewBase; if (!inner || !b) return;
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunNum('vrx', k) * Math.PI / 180, gunNum('vry', k) * Math.PI / 180, gunNum('vrz', k) * Math.PI / 180));
+  inner.quaternion.copy(b.q).premultiply(q); inner.scale.setScalar(b.s * gunNum('vsize', k)); inner.position.set(gunNum('vpx', k), gunNum('vpy', k), gunNum('vpz', k));
+}
+export function updateViewGun(root, k) {
+  if (!root) return; applyView(root, k);
+  const f = root.userData.flash, fb = root.userData.flashBase; if (f && fb) f.position.set(gunNum('fx', k), fb[1] + gunNum('fy', k), fb[2] - gunNum('fz', k));
 }
 export { LEN as GUN_LENGTH };

@@ -4,7 +4,7 @@ import {
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
-import { buildRifle } from '/weapon.js';
+import { buildRifle, updateViewGun } from '/weapon.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { poseKnight, applyKnightAnim, loadKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
@@ -920,6 +920,7 @@ function updateViewmodel(dt, now, anyReady) {
   gun.rotation.set(GUN_RX0 + v.pitch + kick * 3.2 * v.rec + Math.sin(t * 1.1) * 0.004 * sw, GUN_RY0 + v.yaw + Math.sin(t * 0.8) * 0.005 * sw, GUN_RZ0 + v.roll); // the muzzle climbs with each shot
   gun.userData.flash.visible = flashT > 0;
   vmReadyK += ((v.left === 'always' ? 1 : v.left === 'off' ? 0 : anyReady ? 1 : 0) - vmReadyK) * Math.min(1, dt * 12);
+  updateViewGun(gunRifle, vmReadyK); // the dev's one-handed and two-handed pistol numbers, blended with the other hand coming up
   if (vmLeft) { vmLeft.position.set(-0.16 * (1 - vmReadyK), -0.22 * (1 - vmReadyK), 0.1 * (1 - vmReadyK)); vmLeft.visible = vmReadyK > 0.02; }
 }
 /** Where the gun and hands are on screen (for the HUD editor's frame around them). */

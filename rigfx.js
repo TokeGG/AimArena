@@ -37,11 +37,15 @@ export const FX_INFO = {
   } },
 };
 let values = {};
-let gunValues = {};
-/** The pistol's placement numbers (GUN_FIELDS) as saved; weapon.js reads the muzzle flash point, knight.js the hand placement. */
-export function setGun(v) { gunValues = v && typeof v === 'object' ? v : {}; }
+let gunValues = {}, gunReadyValues = {};
+/** The pistol's numbers (GUN_FIELDS) as saved for the one-handed hold (`v`) and for the skill-ready two-handed hold (`vr`); weapon.js reads the muzzle flash and first-person
+ *  numbers, knight.js the hand placement. Each state keeps its own, so an edit in one never changes the other. */
+export function setGun(v, vr) { gunValues = v && typeof v === 'object' ? v : {}; gunReadyValues = vr && typeof vr === 'object' ? vr : {}; }
 export const getGun = () => gunValues;
-export function gunNum(key) { const f = GUN_FIELDS[key]; const v = gunValues[key]; return typeof v === 'number' && Number.isFinite(v) ? v : f[4]; }
+export const getGunReady = () => gunReadyValues;
+const gn = (o, key) => { const v = o[key]; return typeof v === 'number' && Number.isFinite(v) ? v : GUN_FIELDS[key][4]; };
+/** A number of the pistol at grip amount `k` (0 = one hand, 1 = both hands): the two states blended, so nothing pops when the other hand comes up. */
+export function gunNum(key, k = 0) { const a = gn(gunValues, key); return k > 0 ? a + (gn(gunReadyValues, key) - a) * Math.min(1, k) : a; }
 /** Replace the saved numbers ({ running: { lean: 1.2 } }); anything missing or out of range falls back to 1. */
 export function setFx(v) { values = v && typeof v === 'object' ? v : {}; }
 export function getFx() { return values; }
@@ -133,10 +137,20 @@ export function cleanRig(raw) {
     for (const [k, f] of Object.entries(BONE_FIELDS)) { const v = Number(o[k]); if (Number.isFinite(v) && v !== f[4]) (bones[b] ??= {})[k] = clampTo(v, f[1], f[2]); }
   }
   if (Object.keys(bones).length) out.bones = bones;
-  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS], ['hold', HOLD_FIELDS], ['gun', GUN_FIELDS], ['grip', GRIP_FIELDS]]) {
+  for (const [name, fields] of [['pose', POSE_FIELDS], ['style', STYLE_FIELDS], ['hold', HOLD_FIELDS], ['gun', GUN_FIELDS], ['gunReady', GUN_FIELDS], ['grip', GRIP_FIELDS]]) {
     const o = raw[name]; if (!o || typeof o !== 'object') continue; const r = {};
     for (const [k, f] of Object.entries(fields)) { const v = Number(o[k]); if (Number.isFinite(v) && Math.abs(v - f[4]) > 1e-9) r[k] = clampTo(v, f[1], f[2]); }
     if (Object.keys(r).length) out[name] = r;
   }
+  // the skill-ready (two-handed) state's own body-part and grip numbers
+  if (raw.ready && typeof raw.ready === 'object' && !raw._inner) { const rr = cleanRig({ bones: raw.ready.bones, grip: raw.ready.grip, _inner: true }); const o = {}; if (rr.bones) o.bones = rr.bones; if (rr.grip) o.grip = rr.grip; if (Object.keys(o).length) out.ready = o; }
   return out;
+}
+/** Older saves had one set of body-part, grip and pistol numbers for every pose. Give the skill-ready state a copy of them once, so both states start the same and are independent from then on. */
+export function migrateAnim(raw) {
+  if (!raw || typeof raw !== 'object' || raw.v2) return raw;
+  const out = JSON.parse(JSON.stringify(raw)); const one = (o) => { if (!o || typeof o !== 'object' || o.ready) return; const r = {}; if (o.bones) r.bones = JSON.parse(JSON.stringify(o.bones)); if (o.grip) r.grip = JSON.parse(JSON.stringify(o.grip)); if (Object.keys(r).length) o.ready = r; };
+  one(out); for (const l of Object.values(out.looks || {})) one(l);
+  if (out.gun && !out.gunReady) out.gunReady = JSON.parse(JSON.stringify(out.gun));
+  out.v2 = 1; return out;
 }

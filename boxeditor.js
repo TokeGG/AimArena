@@ -43,15 +43,18 @@ function measure(key) {
 }
 
 const GUN_ITEMS = { pistol: 'Pistol in the hand', grip: 'Grip (this body)', flash: 'Muzzle flash point' };
-export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urban', ready = () => false }) {
+export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urban', ready = () => false, state = () => 'rest' }) {
   const raycaster = new THREE.Raycaster();
   const st = { on: true, speed: 1, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
   const panel = el('div', 'bxpanel'); const arrows = el('div', 'bxarrows'); const bar = el('div', 'dmapbar');
   // what a picked item's numbers are stored in: a body part (this body's `bones`), the pistol (shared by all bodies), the grip offset (this body) or the flash point (in the pistol's numbers)
-  const spec = (sel) => (sel === 'pistol' ? { tbl: GUN_FIELDS, map: { tw: 'rz' }, st: (mk) => (mk ? (root.gun ||= {}) : root.gun || {}) }
-    : sel === 'grip' ? { tbl: GRIP_FIELDS, map: { tw: 'rz' }, st: (mk) => (mk ? (anim.grip ||= {}) : anim.grip || {}) }
-      : sel === 'flash' ? { tbl: GUN_FIELDS, map: { px: 'fx', py: 'fy', pz: 'fz' }, st: (mk) => (mk ? (root.gun ||= {}) : root.gun || {}) }
-        : { tbl: BONE_FIELDS, map: {}, st: (mk) => (mk ? ((anim.bones ||= {})[sel] ||= {}) : anim.bones?.[sel] || {}) });
+  // each state (the one-handed hold, the skill-ready two-handed hold) keeps its own body-part, grip and pistol numbers: an edit goes to the state being edited and to no other
+  const bucket = (mk) => (state() === 'ready' ? (mk ? (anim.ready ||= {}) : anim.ready || {}) : anim);
+  const gunB = (mk) => { const n = state() === 'ready' ? 'gunReady' : 'gun'; return mk ? (root[n] ||= {}) : root[n] || {}; };
+  const spec = (sel) => (sel === 'pistol' ? { tbl: GUN_FIELDS, map: { tw: 'rz' }, st: gunB }
+    : sel === 'grip' ? { tbl: GRIP_FIELDS, map: { tw: 'rz' }, st: (mk) => (mk ? (bucket(true).grip ||= {}) : bucket(false).grip || {}) }
+      : sel === 'flash' ? { tbl: GUN_FIELDS, map: { px: 'fx', py: 'fy', pz: 'fz' }, st: gunB }
+        : { tbl: BONE_FIELDS, map: {}, st: (mk) => (mk ? ((bucket(true).bones ||= {})[sel] ||= {}) : bucket(false).bones?.[sel] || {}) });
   const isGun = (sel) => !!GUN_ITEMS[sel];
   const get = (bone, key) => { const sp = spec(bone), k = sp.map[key] || key, f = sp.tbl[k]; if (!f) return key === 'size' ? 1 : 0; const v = sp.st(false)[k]; return v !== undefined ? v : f[4]; };
   const put = (bone, key, v, final) => {
@@ -211,7 +214,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     const palm = kn.userData.rig.armR, pq = palm.parent.getWorldQuaternion(new THREE.Quaternion());
     const qNew = pq.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(axisW, ang)).multiply(pq).multiply(palm.quaternion);
     const e = new THREE.Euler().setFromQuaternion(qNew, 'XYZ'), D = 180 / Math.PI;
-    const other = sel === 'pistol' ? (anim.grip || {}) : (root.gun || {});
+    const other = sel === 'pistol' ? (bucket(false).grip || {}) : gunB(false);
     for (const [k, v] of [['rx', e.x], ['ry', e.y], ['rz', e.z]]) put(sel, k, v * D - (other[k] || 0));
   }
   const barrelWorld = () => { const p = st.kn && st.kn.userData.pistol; return p ? new THREE.Vector3(0, 0, -1).transformDirection(p.matrixWorld) : new THREE.Vector3(0, 0, 1); };
@@ -255,7 +258,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     const spd = el('select'); spd.title = 'How fast a held arrow goes'; for (const [v, l] of [[0.35, 'Slow'], [1, 'Normal'], [2.5, 'Fast']]) spd.appendChild(new Option(`Speed: ${l}`, String(v))); spd.value = String(st.speed); spd.onchange = () => { st.speed = Number(spd.value); }; bar.appendChild(spd);
     const lim = el('label', 'dchk'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = st.limits; cb.onchange = () => { st.limits = cb.checked; };
     lim.title = 'On: a part stops where a human joint does (the elbow bends one way, a knee does not fold forwards). Off: no stops.'; lim.append(cb, ' Human limits'); bar.appendChild(lim);
-    const reset = el('button', 'dsmall', '↺ Reset part'); reset.onclick = () => { if (st.sel === 'weapon') { if (anim.hold) for (const k of Object.keys(anim.hold)) if (ready() ? !k.startsWith('r1') : k.startsWith('r1')) delete anim.hold[k]; } else if (st.sel === 'pistol') { if (root.gun) for (const k of Object.keys(root.gun)) if (k[0] !== 'f' && k[0] !== 'v') delete root.gun[k]; } else if (st.sel === 'flash') { if (root.gun) for (const k of ['fx', 'fy', 'fz']) delete root.gun[k]; } else if (st.sel === 'grip') delete anim.grip; else if (st.sel && anim.bones) delete anim.bones[st.sel]; onEdit(true); }; bar.appendChild(reset);
+    const reset = el('button', 'dsmall', '↺ Reset part'); reset.title = 'Puts back this part’s numbers of the state being edited'; reset.onclick = () => { if (st.sel === 'weapon') { if (anim.hold) for (const k of Object.keys(anim.hold)) if (ready() ? !k.startsWith('r1') : k.startsWith('r1')) delete anim.hold[k]; } else if (st.sel === 'pistol') { const g = gunB(false); for (const k of Object.keys(g)) if (k[0] !== 'f' && k[0] !== 'v') delete g[k]; } else if (st.sel === 'flash') { const g = gunB(false); for (const k of ['fx', 'fy', 'fz']) delete g[k]; } else if (st.sel === 'grip') { delete bucket(false).grip; } else if (st.sel && bucket(false).bones) delete bucket(false).bones[st.sel]; onEdit(true); }; bar.appendChild(reset);
     if (!st.sel) { arrows.appendChild(el('small', 'dim', 'Click the box round a part on the model (or a white joint dot), or pick one above. Then hold an arrow to move it, or drag its box. Pull a corner to resize.')); return; }
     arrows.appendChild(el('b', 'bxlab', st.sel === 'weapon' ? (ready() ? 'Gun hold (two hands)' : 'Gun hold (one hand)') : GUN_ITEMS[st.sel] || BONE_LABEL[st.sel] || st.sel));
     if (st.sel === 'flash') st.mode = 'slide';
