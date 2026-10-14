@@ -172,6 +172,7 @@ export function driveClip(kn, pv, flashMesh) {
   if (flashMesh) flashMesh.visible = flash;
   if (!pv.paused) { poseKnight(kn, t, o); kn.userData.settledFor = -1; return; }
   if (kn.userData.settledFor === pv.stamp) return;
+  kn.userData.anim.grip = o.ready ? 1 : 0; // the hold being looked at is settled at once, not blended from the other one
   const s = kn.userData.st, dt = 1 / 60, mult = o.crouch ? 1.15 : 1, since = o.recoilAt === undefined ? undefined : t - o.recoilAt;
   for (let i = 0; i < 28; i++) {
     const T = 1000 + i * dt;

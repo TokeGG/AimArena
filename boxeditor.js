@@ -224,7 +224,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     for (const [k, v, c] of [['px', pos.x, palm.position.x], ['py', pos.y, palm.position.y], ['pz', pos.z, palm.position.z]]) put(sel, k, get(sel, k) + (v - c), final);
     void otherPos;
   }
-  const barrelWorld = () => { const p = st.kn && st.kn.userData.pistol; return p ? new THREE.Vector3(0, 0, -1).transformDirection(p.matrixWorld) : new THREE.Vector3(0, 0, 1); };
+  const barrelWorld = () => { const p = st.kn && st.kn.userData.pistol; if (p) st.kn.updateWorldMatrix(true, true); return p ? new THREE.Vector3(0, 0, -1).transformDirection(p.matrixWorld) : new THREE.Vector3(0, 0, 1); };
   /** The axis and angle a turn arrow stands for: right / left about the screen's vertical, up / down about its horizontal, roll about the part's own length (clockwise as you see it). */
   function turnAxis(dir, along) {
     const c = camAxes();
@@ -236,6 +236,24 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     if (dir === 'rollR' || dir === 'rollL') { const a = along && along.dot(c.z) < 0 ? along.clone().negate() : (along || c.z); return [a, dir === 'rollR' ? -1 : 1]; }
     return null;
   }
+  /** Turn a body part by `ang` radians about a world axis. The animator adds the dev's angles to its own per axis (as Euler angles), so the change is worked out on the part's whole current pose:
+   *  the pose turned by the world rotation, taken back to angles, and the difference added to the dev's numbers. That makes the part really turn about the screen axis even in a bent arm. */
+  function turnBone(sel, axisW, ang) {
+    const kn = st.kn, b = kn && kn.userData.bones[sel], i = b ? kn.userData.anim.bones.indexOf(b) : -1; if (i < 0) return;
+    const cur = kn.userData.anim.cur, e0 = new THREE.Euler(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2], 'XYZ');
+    const qn = new THREE.Quaternion().setFromAxisAngle(axisW, ang).multiply(new THREE.Quaternion().setFromEuler(e0));
+    const e1 = new THREE.Euler().setFromQuaternion(qn, 'XYZ'), wrap = (v) => { while (v > Math.PI) v -= 2 * Math.PI; while (v < -Math.PI) v += 2 * Math.PI; return v; };
+    const d1 = [wrap(e1.x - e0.x), wrap(e1.y - e0.y), wrap(e1.z - e0.z)], d2 = [wrap(e1.x + Math.PI - e0.x), wrap(Math.PI - e1.y - e0.y), wrap(e1.z + Math.PI - e0.z)]; // the other way to write the same turn
+    const d = d1.reduce((s, v) => s + Math.abs(v), 0) <= d2.reduce((s, v) => s + Math.abs(v), 0) ? d1 : d2, D = 180 / Math.PI;
+    put(sel, 'rx', get(sel, 'rx') + d[0] * D); put(sel, 'ry', get(sel, 'ry') + d[1] * D); put(sel, 'rz', get(sel, 'rz') + d[2] * D);
+  }
+  const ALONG = { shoulder_l: ['shoulder_l', 'upperarm_l'], upperarm_l: ['upperarm_l', 'forearm_l'], forearm_l: ['forearm_l', 'hand_l'], hand_l: ['forearm_l', 'hand_l'], shoulder_r: ['shoulder_r', 'upperarm_r'], upperarm_r: ['upperarm_r', 'forearm_r'], forearm_r: ['forearm_r', 'hand_r'], hand_r: ['forearm_r', 'hand_r'], thigh_l: ['thigh_l', 'shin_l'], shin_l: ['shin_l', 'foot_l'], foot_l: ['shin_l', 'foot_l'], thigh_r: ['thigh_r', 'shin_r'], shin_r: ['shin_r', 'foot_r'], foot_r: ['shin_r', 'foot_r'], hips: ['hips', 'spine'], spine: ['spine', 'chest'], chest: ['chest', 'neck'], neck: ['neck', 'head'], head: ['neck', 'head'] };
+  /** The way a part points right now (from its joint towards the next one), in the preview's world: the far end that the turn arrows steer. */
+  function tipDir(sel) {
+    const kn = st.kn, pr = ALONG[sel]; if (!kn || !pr) return null; kn.updateWorldMatrix(true, true);
+    const a = kn.userData.bones[pr[0]], c = kn.userData.bones[pr[1]]; if (!a || !c) return null;
+    const v = c.getWorldPosition(new THREE.Vector3()).sub(a.getWorldPosition(new THREE.Vector3())); return v.lengthSq() > 1e-10 ? v.normalize() : null;
+  }
   /** One step of an arrow on the picked item: `k` is the speed factor (1 = a gentle step). Used by the held arrows and by the checks. */
   function step(sel, dir, k, mode = st.mode) {
     const unit = isGun(sel) ? 0.0025 : 0.006, cur = (key) => get(sel, key);
@@ -246,11 +264,9 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     if (sel === 'pistol' || sel === 'grip') { const t = turnAxis(dir, barrelWorld()); if (t) rotateGun(sel, t[0], t[1] * rad); return; }
     if (sel === 'flash') return;
     let along = null; { const b = st.kn && st.kn.userData.bones[sel], i = b ? st.kn.userData.anim.bones.indexOf(b) : -1; if (i >= 0 && st.kn.userData.anim.axis[i]) along = st.kn.userData.anim.axis[i].clone(); }
-    const t = turnAxis(dir, along); if (!t) return;
+    const t = turnAxis(dir, dir === 'rollR' || dir === 'rollL' ? along : tipDir(sel) || along); if (!t) return;
     if (dir === 'rollR' || dir === 'rollL') { put(sel, 'tw', cur('tw') + (along && t[0].dot(along) < 0 ? -1 : 1) * t[1] * rad * 180 / Math.PI); return; }
-    // the limb turns about the screen axis: small turns add up as turns about the character's own axes (the animator adds angles per axis)
-    const a = t[0], D = t[1] * rad * 180 / Math.PI;
-    put(sel, 'rx', cur('rx') + a.x * D); put(sel, 'ry', cur('ry') + a.y * D); put(sel, 'rz', cur('rz') + a.z * D);
+    turnBone(sel, t[0], t[1] * rad);
   }
   function holdPart(dir) {
     const sel = st.sel; if (!sel) return;
@@ -307,7 +323,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
       moveWorld(part.bone, right.multiplyScalar(dx * k).addScaledVector(upv, -dy * k));
     }
     else if (part.bone === 'pistol' || part.bone === 'grip') { rotateGun(part.bone, camAxes().u, dx * 0.01); rotateGun(part.bone, camAxes().r, dy * 0.01); }
-    else { const c = camAxes(), a = c.u.clone().multiplyScalar(dx * 0.6).addScaledVector(c.r, dy * 0.6); put(part.bone, 'rx', get(part.bone, 'rx') + a.x); put(part.bone, 'ry', get(part.bone, 'ry') + a.y); put(part.bone, 'rz', get(part.bone, 'rz') + a.z); }
+    else { const c = camAxes(); turnBone(part.bone, c.u, dx * 0.01); turnBone(part.bone, c.r, dy * 0.01); }
   };
   let press = null; // where the pointer went down when it did not grab the picked part: it is the camera that moves unless it is a click (under 4 px)
   const up = (e) => {
