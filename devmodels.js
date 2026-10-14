@@ -12,7 +12,7 @@ import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_F
 import { buildKnight, loadKnight, poseKnight, applyKnightAnim, knightReady, loadCustomRig } from '/knight.js';
 import { previewModel, preloadModel, previewSound, soundSamples, bumpAssetVer, state as live } from '/assets.js';
 import { Stage, ModelView, CLIPS, newPv, givePistol, el } from '/modelwin.js';
-import { BODY_IDS, BODY_NAMES, SECTIONS, SECTION_NAMES, bodyStore, makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, resetAll, bodyEdited, inspectModel, clone, pruneEmpty } from '/modeledit.js';
+import { BODY_IDS, BODY_NAMES, SECTIONS, SECTION_NAMES, bodyStore, makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, resetAll, resetPistol, bodyEdited, inspectModel, clone, pruneEmpty, liveStore } from '/modeledit.js';
 import { SOUND_CATALOG, SOUND_GROUPS, playSteps, stepsLength } from '/soundcat.js';
 
 export { Stage };
@@ -229,7 +229,7 @@ function customView(detail, ctx, slot, a, look) {
 /** The editor: the two-pane view with the box editor, the tool rows, the change list and the exact numbers. */
 function editorView(detail, ctx, slot, look) {
   const { draft, say, refreshCount } = ctx; const hist = ctx.hist;
-  const rigAnim = bodyStore(draft.anim, look);
+  const rigAnim = liveStore(() => bodyStore(draft.anim, look));
   const pv = ctx.pv ||= newPv('idle');
   let boxes = null, timer = 0, sliders = null, preselect = slot === 'gun';
   const build = (side) => {
@@ -262,9 +262,10 @@ function editorView(detail, ctx, slot, look) {
   const rsBody = el('button', 'dsmall', '↺ Reset this body'), rsAll = el('button', 'dsmall', '↺ Reset everything');
   rsBody.title = 'Put this body’s numbers back to the original'; rsBody.onclick = () => { if (!confirm(`Reset every number of the ${BODY_NAMES[look]}?`)) return; resetBody(draft.anim, look); afterBulk(`Reset ${BODY_NAMES[look]}`); };
   rsAll.title = 'Put all four bodies and the pistol back to the original'; rsAll.onclick = () => { if (!confirm('Reset all four bodies and the pistol to the original numbers?')) return; resetAll(draft.anim); afterBulk('Reset everything'); };
+  const rsGun = el('button', 'dgold', '↺ Reset pistol placement'); rsGun.title = 'Put the pistol back in the palm: clears its size, position and turn and every body’s grip offset'; rsGun.onclick = () => { resetPistol(draft.anim); afterBulk('Reset pistol placement'); say('The pistol is back at its original place in the hand.'); };
   const session = el('button', 'dsmall', '▶ Use in this session'); session.title = 'Try these numbers in the game on this computer without saving them for everyone. They go back when the page is reloaded.';
   session.onclick = () => { applyKnightAnim(draft.anim); bumpAssetVer(); say('These numbers are used in this browser until you reload. Press “Keep for everyone” to save them for all players.'); };
-  bar1.append(undo, redo, el('span', 'dim', '|'), scope, copy, paste, all); bar2.append(mirL, mirR, mirOne, el('span', 'dim', '|'), rsBody, rsAll, el('span', 'dim', '|'), session);
+  bar1.append(undo, redo, el('span', 'dim', '|'), scope, copy, paste, all); bar2.append(rsGun, mirL, mirR, mirOne, el('span', 'dim', '|'), rsBody, rsAll, el('span', 'dim', '|'), session);
   detail.appendChild(rows);
   detail.appendChild(mv.root);
 
@@ -273,6 +274,7 @@ function editorView(detail, ctx, slot, look) {
   mv.boxHost.appendChild(boxes.panel);
   mv.onBuilt = (kn, compare) => { boxes.attach(compare ? null : kn); if (preselect && !compare) { preselect = false; boxes.select('pistol'); } };
   mv.afterStep = () => boxes.update();
+  window.__boxes = boxes; window.__rebuild = rebuild;
   rebuild();
 
   // ---- the change list
@@ -387,6 +389,7 @@ export function animPage({ nav, detail, ctx }) {
   const syncUndo = () => { undo.disabled = !hist.canUndo(); redo.disabled = !hist.canRedo(); undo.title = hist.canUndo() ? `Undo: ${hist.label()}` : 'Nothing to undo'; };
   undo.onclick = () => { if (hist.undo()) { refreshCount(); ctx.paint(); } }; redo.onclick = () => { if (hist.redo()) { refreshCount(); ctx.paint(); } };
   const bodySel = el('select'); bodySel.title = 'The body shown in the pictures'; for (const id of BODY_IDS) bodySel.appendChild(new Option(BODY_NAMES[id], id)); bodySel.value = key; bodySel.onchange = () => { ctx.animBody = bodySel.value; if (isFeel) ctx.fxSel = 'feel:' + bodySel.value; ctx.paint(); };
+  const rsGun = el('button', 'dgold', '↺ Reset pistol placement'); rsGun.title = 'Put the pistol back in the palm: clears its size, position and turn and every body’s grip offset'; rsGun.onclick = () => { resetPistol(draft.anim); afterBulk('Reset pistol placement'); say('The pistol is back at its original place in the hand.'); };
   const session = el('button', 'dsmall', '▶ Use in this session'); session.onclick = () => { applyKnightAnim(draft.anim); bumpAssetVer(); ctx.say('These numbers are used in this browser until you reload. Press “Keep for everyone” to save them for all players.'); };
   tools.append(undo, redo, bodySel, session); syncUndo(); hist.listeners.length = 0; hist.listeners.push(syncUndo);
   detail.appendChild(bar);

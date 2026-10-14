@@ -15,6 +15,8 @@ export function pruneEmpty(o) { if (!o || typeof o !== 'object') return; for (co
 export const clone = (o) => JSON.parse(JSON.stringify(o ?? {}));
 /** This body's own numbers inside the draft: the first body is the draft itself, the others sit under `looks`. */
 export const bodyStore = (anim, id) => (id === 'urban' ? anim : ((anim.looks ||= {})[id] ||= {}));
+/** An object that always reads and writes the current numbers of one body, even after undo, a revert or a reset replaced the objects inside the draft. */
+export const liveStore = (get) => new Proxy({}, { get: (_, k) => get()[k], set: (_, k, v) => { get()[k] = v; return true; }, deleteProperty: (_, k) => { delete get()[k]; return true; }, has: (_, k) => k in get(), ownKeys: () => Reflect.ownKeys(get()), getOwnPropertyDescriptor: (_, k) => (k in get() ? { value: get()[k], enumerable: true, configurable: true, writable: true } : undefined) });
 /** Replace what is inside `target` with a copy of `src`, keeping `target` itself (other code holds it). */
 export function replaceIn(target, src) { for (const k of Object.keys(target)) delete target[k]; Object.assign(target, clone(src)); return target; }
 
@@ -93,7 +95,18 @@ export function mirrorAll(anim, id, from = 'l') {
 }
 /** Put the chosen sections of one body onto all the others. */
 export function applyToAll(anim, fromId, sections = SECTIONS) { const clip = copyBody(anim, fromId, sections); for (const id of BODY_IDS) if (id !== fromId) pasteBody(anim, id, clip, sections); }
-export function resetBody(anim, id, sections = SECTIONS) { const s = bodyStore(anim, id); for (const k of sections) delete s[k]; if (id !== 'urban' && !Object.keys(s).length) delete anim.looks[id]; if (anim.looks && !Object.keys(anim.looks).length) delete anim.looks; }
+export function resetBody(anim, id, sections = SECTIONS) {
+  if (sections.includes('grip')) resetPistol(anim); // the pistol's own placement goes with the grip
+  const s = id === 'urban' ? anim : (anim.looks || {})[id];
+  if (s) for (const k of sections) delete s[k];
+  if (id !== 'urban' && anim.looks) { if (anim.looks[id] && !Object.keys(anim.looks[id]).length) delete anim.looks[id]; if (!Object.keys(anim.looks).length) delete anim.looks; }
+}
+/** Clear the pistol's placement in the hand: its own numbers and every body's grip offset (the first-person numbers and the flash point stay). */
+export function resetPistol(anim) {
+  if (anim.gun) { for (const k of Object.keys(anim.gun)) if (k[0] !== 'f' && k[0] !== 'v') delete anim.gun[k]; if (!Object.keys(anim.gun).length) delete anim.gun; }
+  for (const id of BODY_IDS) { const s = id === 'urban' ? anim : (anim.looks || {})[id]; if (s) delete s.grip; }
+  pruneEmpty(anim);
+}
 export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id); delete anim.gun; }
 export const bodyEdited = (anim, id) => { const s = id === 'urban' ? anim : (anim.looks || {})[id]; return !!s && SECTIONS.some((k) => s[k] && Object.keys(s[k]).length); };
 

@@ -59,7 +59,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     const sp = spec(bone), k = sp.map[key] || key, f = sp.tbl[k]; if (!f) return;
     const lim = st.limits && !isGun(bone) ? jointLimit(bone, key) : null; if (lim) v = Math.min(lim[1], Math.max(lim[0], v));
     v = Math.min(f[2], Math.max(f[1], v));
-    sp.st(true)[k] = Math.round(v * 1000) / 1000; onEdit(final);
+    sp.st(true)[k] = Math.round(v * 10000) / 10000; onEdit(final);
   };
   const hget = (k) => anim.hold?.[k] ?? HOLD_FIELDS[k][4];
   const hput = (k, v, final) => { setTimeout(readout, 0); const f = HOLD_FIELDS[k]; (anim.hold ||= {})[k] = Math.round(Math.min(f[2], Math.max(f[1], v)) * 100) / 100; onEdit(final); };
@@ -188,6 +188,33 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     tick(); timer = setInterval(tick, 40);
     addEventListener('pointerup', stopHold, { once: true }); addEventListener('pointercancel', stopHold, { once: true });
   }
+  // ------------------------------------------------ moves in the preview's world, whatever the camera does or how the bone / palm group is turned
+  // right = +X (to the right as seen from the front), up = +Y, forward = +Z (the way the body faces in the preview); the stored numbers live in the item's own local frame
+  const AXIS = { right: new THREE.Vector3(1, 0, 0), left: new THREE.Vector3(-1, 0, 0), up: new THREE.Vector3(0, 1, 0), down: new THREE.Vector3(0, -1, 0), out: new THREE.Vector3(0, 0, 1), in: new THREE.Vector3(0, 0, -1) };
+  const toLocal = (obj, v) => { obj.updateWorldMatrix(true, false); const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(); return v.clone().applyMatrix4(inv).sub(new THREE.Vector3().applyMatrix4(inv)); };
+  /** The change to the item's stored {px,py,pz} that moves it by `dw` (metres, world) on screen. */
+  function storedDelta(sel, dw) {
+    const kn = st.kn; if (!kn) return null; kn.updateMatrixWorld(true);
+    if (sel === 'pistol' || sel === 'grip') return toLocal(kn.userData.rig.armR.parent, dw);
+    if (sel === 'flash') { const fl = kn.userData.pistol && kn.userData.pistol.userData.flash; if (!fl) return null; const l = toLocal(fl.parent, dw); return new THREE.Vector3(l.x, l.y, -l.z); }
+    const b = kn.userData.bones[sel]; if (!b || !b.parent) return null;
+    const i = kn.userData.anim.bones.indexOf(b); if (i < 0) return null;
+    return toLocal(b.parent, dw).applyQuaternion(kn.userData.anim.parentQ[i]); // the animator's offsets are in the character's rest frame, measured on the parent
+  }
+  function moveWorld(sel, dw, final) {
+    const d = storedDelta(sel, dw); if (!d) return;
+    for (const [k, v] of [['px', d.x], ['py', d.y], ['pz', d.z]]) if (Math.abs(v) > 1e-9) put(sel, k, get(sel, k) + v, final);
+  }
+  /** Turn the pistol (or its grip) by `ang` radians about a world axis. */
+  function rotateGun(sel, axisW, ang) {
+    const kn = st.kn; if (!kn) return; kn.updateMatrixWorld(true);
+    const palm = kn.userData.rig.armR, pq = palm.parent.getWorldQuaternion(new THREE.Quaternion());
+    const qNew = pq.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(axisW, ang)).multiply(pq).multiply(palm.quaternion);
+    const e = new THREE.Euler().setFromQuaternion(qNew, 'XYZ'), D = 180 / Math.PI;
+    const other = sel === 'pistol' ? (anim.grip || {}) : (root.gun || {});
+    for (const [k, v] of [['rx', e.x], ['ry', e.y], ['rz', e.z]]) put(sel, k, v * D - (other[k] || 0));
+  }
+  const barrelWorld = () => { const p = st.kn && st.kn.userData.pistol; return p ? new THREE.Vector3(0, 0, -1).transformDirection(p.matrixWorld) : new THREE.Vector3(0, 0, 1); };
   function holdPart(dir) {
     const sel = st.sel; if (!sel) return;
     if (st.mode === 'twist' && (dir === 'left' || dir === 'up')) dir = 'rollL'; else if (st.mode === 'twist' && (dir === 'right' || dir === 'down')) dir = 'rollR';
@@ -195,21 +222,19 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
       runHold((k) => holdNudge(dir, 0.02 * k), () => onEdit(true));
       return;
     }
-    const s = sgn(), unit = isGun(sel) ? 0.0025 : 0.006;
+    const unit = isGun(sel) ? 0.0025 : 0.006;
     const cur = (k) => get(sel, k);
     runHold((k) => {
       if (dir === 'bigger') return put(sel, 'size', cur('size') * (1 + 0.012 * k));
       if (dir === 'smaller') return put(sel, 'size', cur('size') / (1 + 0.012 * k));
       if (st.mode === 'slide') {
-        const t = unit * k;
-        if (dir === 'right') put(sel, 'px', cur('px') + t * s); else if (dir === 'left') put(sel, 'px', cur('px') - t * s);
-        else if (dir === 'up') put(sel, 'py', cur('py') + t); else if (dir === 'down') put(sel, 'py', cur('py') - t);
-        else if (dir === 'out') put(sel, 'pz', cur('pz') + t); else if (dir === 'in') put(sel, 'pz', cur('pz') - t);
+        if (AXIS[dir]) moveWorld(sel, AXIS[dir].clone().multiplyScalar(unit * k));
         return;
       }
       const d = 1.1 * k;
+      if (sel === 'pistol' || sel === 'grip') { const r = d * Math.PI / 180; if (dir === 'rollR') rotateGun(sel, barrelWorld(), r); else if (dir === 'rollL') rotateGun(sel, barrelWorld(), -r); else if (dir === 'right') rotateGun(sel, AXIS.up, r); else if (dir === 'left') rotateGun(sel, AXIS.up, -r); else if (dir === 'up') rotateGun(sel, AXIS.right, -r); else if (dir === 'down') rotateGun(sel, AXIS.right, r); return; }
       if (dir === 'rollR') put(sel, 'tw', cur('tw') + d); else if (dir === 'rollL') put(sel, 'tw', cur('tw') - d);
-      else if (dir === 'right') put(sel, 'ry', cur('ry') + d * s); else if (dir === 'left') put(sel, 'ry', cur('ry') - d * s);
+      else if (dir === 'right') put(sel, 'ry', cur('ry') + d); else if (dir === 'left') put(sel, 'ry', cur('ry') - d);
       else if (dir === 'up') put(sel, 'rx', cur('rx') - d); else if (dir === 'down') put(sel, 'rx', cur('rx') + d);
     }, () => onEdit(true));
   }
@@ -238,7 +263,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     const verb = w ? [ready() ? 'Hands together' : 'Arm in', ready() ? 'Hands apart' : 'Arm out', 'Raise', 'Lower'] : slide ? ['Slide right', 'Slide left', 'Up', 'Down'] : twist ? ['Roll', 'Roll back'] : ['Turn right', 'Turn left', 'Tilt up', 'Tilt down'];
     arrows.append(holdBtn('◀', verb[1] + ' (hold)', 'left'), holdBtn('▶', verb[0] + ' (hold)', 'right'));
     if (!twist || w) arrows.append(holdBtn('▲', verb[2] + ' (hold)', 'up'), holdBtn('▼', verb[3] + ' (hold)', 'down'));
-    if (slide || w) arrows.append(holdBtn('⤒ In', w ? 'Bend the elbows more (hold)' : 'Push it in (hold)', 'in'), holdBtn('⤓ Out', w ? 'Straighten the elbows (hold)' : 'Pull it out (hold)', 'out'));
+    if (slide || w) arrows.append(holdBtn(w ? '⤒ In' : '⤒ Back', w ? 'Bend the elbows more (hold)' : 'Move it backwards, away from the way the body faces (hold)', 'in'), holdBtn(w ? '⤓ Out' : '⤓ Forward', w ? 'Straighten the elbows (hold)' : 'Move it forwards, the way the body faces (hold)', 'out'));
     if (!w && st.sel !== 'flash') arrows.append(holdBtn('＋', 'Bigger (hold)', 'bigger'), holdBtn('－', 'Smaller (hold)', 'smaller'));
   }
   function select(s) { st.sel = s; attach(st.kn); paint(); }
@@ -248,23 +273,34 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   const host = stage.canvas.parentElement || stage.canvas;
   const move = (e) => {
     if (!part) return; const dx = e.clientX - part.x, dy = e.clientY - part.y; part.x = e.clientX; part.y = e.clientY; travel += Math.abs(dx) + Math.abs(dy);
-    accum = { x: accum.x + dx, y: accum.y + dy }; const s = sgn();
+    accum = { x: accum.x + dx, y: accum.y + dy }; const s = 1;
     if (part.mode === 'size') {
       const ratio = part.c ? Math.max(0.2, Math.min(5, Math.hypot(e.clientX - part.c.x, e.clientY - part.c.y) / part.d0)) : 1; put(part.bone, 'size', part.start.size * ratio);
     } else if (part.mode === 'weapon') { /* unused */ }
     else if (e.shiftKey) put(part.bone, 'rz', part.start.rz + accum.x * 0.6 * s);
-    else if (st.mode === 'slide') { const k = (2 * Math.tan((18 * Math.PI) / 180) * stage.camera.position.length()) / Math.max(1, stage.canvas.clientHeight) * (isGun(part.bone) ? 0.25 : 0.6); put(part.bone, 'px', part.start.px + accum.x * k * s); put(part.bone, 'py', part.start.py - accum.y * k); }
+    else if (st.mode === 'slide') { // the drag moves the part in the plane of the screen, whatever way the camera looks
+      const k = (2 * Math.tan((20 * Math.PI) / 180) * stage.camera.position.distanceTo(stage.controls.target)) / Math.max(1, stage.canvas.clientHeight);
+      const right = new THREE.Vector3().setFromMatrixColumn(stage.camera.matrixWorld, 0), upv = new THREE.Vector3().setFromMatrixColumn(stage.camera.matrixWorld, 1);
+      moveWorld(part.bone, right.multiplyScalar(dx * k).addScaledVector(upv, -dy * k));
+    }
+    else if (part.bone === 'pistol' || part.bone === 'grip') { rotateGun(part.bone, AXIS.up, dx * 0.01); rotateGun(part.bone, AXIS.right, dy * 0.01); }
     else { put(part.bone, 'ry', part.start.ry + accum.x * 0.6 * s); put(part.bone, 'rx', part.start.rx - accum.y * 0.6); }
   };
-  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); stage.controls.enabled = true; if (part) { const was = part; part = null; onEdit(true); void was; } else if (dragging) { /* orbit */ } if (travel < 4 && dragging === 'bg' && st.sel) select(null); dragging = false; };
+  let press = null; // where the pointer went down when it did not grab the picked part: it is the camera that moves unless it is a click (under 4 px)
+  const up = (e) => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); stage.controls.enabled = true;
+    if (part) { part = null; onEdit(true); }
+    else if (press) { const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y); if (moved < 4) { if (press.bone) { if (press.bone !== st.sel) select(press.bone); } else if (st.sel) select(null); } } // a drag orbits the camera and never changes what is picked
+    press = null; dragging = false;
+  };
   host.addEventListener('pointerdown', (e) => {
     if (!st.on || e.button !== 0 || e.target !== stage.canvas) return;
     const gz = pickGizmo(e); if (gz) { e.stopPropagation(); holdPart(gz); return; }
     const hit = pickBox(e); travel = 0; accum = { x: 0, y: 0 };
-    if (!hit) { dragging = 'bg'; addEventListener('pointerup', up, { once: true }); return; }
+    const hb = hit ? hit.object.userData.bone : null;
+    if (!hit || hb !== st.sel) { dragging = 'bg'; press = { x: e.clientX, y: e.clientY, bone: hb }; addEventListener('pointerup', up, { once: true }); return; } // the camera's drag goes on; a click picks (or un-picks) when it is let go
     e.stopPropagation(); e.preventDefault(); stage.controls.enabled = false; stage.controls.autoRotate = false;
     const { bone, role } = hit.object.userData;
-    if (st.sel !== bone) select(bone);
     const start = {}; for (const k of Object.keys(BONE_FIELDS)) start[k] = get(bone, k);
     if (isGun(bone) && st.mode === 'turn') st.mode = bone === 'flash' ? 'slide' : st.mode;
     const c = centreOf(bone);
@@ -273,5 +309,5 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   }, true);
 
   paint();
-  return { panel, attach, update, select, refresh: paint, selected: () => st.sel, dispose() { stopHold(); clear(); } };
+  return { panel, attach, update, select, refresh: paint, moveWorld, rotateGun, AXIS, selected: () => st.sel, dispose() { stopHold(); clear(); } };
 }
