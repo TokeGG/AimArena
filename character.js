@@ -127,13 +127,15 @@ function paintFinish(ctx, S, mat, c1, rng) {
   } else if (mat === 5) { // Arctic white
     const [w, a, b] = hexes(['#e9edf0', '#c8d1da', '#a9b6c3']);
     fill(w); blobs([a, b, a], 24, 8, 24); speckle(300, 0.03);
-  } else if (mat === 6) { // Gold-trim: dark cloth with gold pinstripes
-    fill(mixRgb(c1, [0, 0, 0], 0.62));
-    const gold = [214, 172, 66];
-    ctx.strokeStyle = css(gold, 0.9); ctx.lineWidth = 2;
-    for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + S, S); ctx.stroke(); }
-    ctx.strokeStyle = css(mixRgb(gold, [255, 255, 255], 0.4), 0.8); ctx.lineWidth = 0.7;
-    for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i + 4, 0); ctx.lineTo(i + 4 + S, S); ctx.stroke(); }
+  } else if (mat === 6) { // Gold trim: gold cloth with darker gold bands and fine dark pinstripes
+    const gold = [212, 160, 40];
+    fill(gold);
+    ctx.fillStyle = css([158, 112, 22]);
+    for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 10, 0); ctx.lineTo(i + 10 + S, S); ctx.lineTo(i + S, S); ctx.closePath(); ctx.fill(); }
+    ctx.strokeStyle = css(mixRgb(gold, [255, 255, 235], 0.55), 0.9); ctx.lineWidth = 1.2;
+    for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i + 16, 0); ctx.lineTo(i + 16 + S, S); ctx.stroke(); }
+    ctx.strokeStyle = css(mixRgb(c1, [0, 0, 0], 0.7), 0.8); ctx.lineWidth = 1;
+    for (let i = -S; i <= S * 2; i += 32) { ctx.beginPath(); ctx.moveTo(i + 24, 0); ctx.lineTo(i + 24 + S, S); ctx.stroke(); }
     speckle(300, 0.05);
   } else if (mat === 7) { // Digital: pixel blocks
     const cols = hexes(['#2f3b4a', '#56677a', '#1d242d', '#8b98a8']);

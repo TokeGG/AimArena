@@ -14,7 +14,7 @@ function measure(kn, key) {
   const bones = kn.userData.bones;
   const v = new THREE.Vector3();
   const f = { head: { cx: 0, cy: 1.7, cz: 0, W: 0.25, H: 0.29, D: 0.27 }, backZ: 0.125, shoulderHalf: 0.235 };
-  let backZ = -Infinity;
+  const bz = [];
   const hx = [], hy = [], hz = [];
   kn.traverse((m) => {
     if (!m.isSkinnedMesh || /axe/i.test(m.name)) return;
@@ -27,7 +27,7 @@ function measure(kn, key) {
       if (nm !== 'chest' && nm !== 'spine' && nm !== 'head') continue;
       m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld);
       if (nm === 'head') { hx.push(Math.abs(v.x)); hy.push(v.y); hz.push(v.z); }
-      else backZ = Math.max(backZ, v.z);
+      else bz.push(v.z);
     }
   });
   if (hx.length > 20) { // the head's own extent (helmet or balaclava included); percentiles ignore an antenna or a strap sticking out
@@ -35,7 +35,7 @@ function measure(kn, key) {
     const y0 = q(hy, 0.02), y1 = q(hy, 0.99), z0 = q(hz, 0.02), z1 = q(hz, 0.98);
     f.head = { cx: 0, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2, W: 2 * q(hx, 0.9), H: y1 - y0, D: z1 - z0 };
   }
-  if (Number.isFinite(backZ)) f.backZ = backZ;
+  if (bz.length > 20) { bz.sort((a, b) => a - b); f.backZ = bz[Math.floor(bz.length * 0.85)]; } // the back plane of the torso; the top few percent are straps, antennas and pouches sticking out
   const wl = bones.upperarm_l.getWorldPosition(new THREE.Vector3()), wr = bones.upperarm_r.getWorldPosition(new THREE.Vector3());
   f.shoulderHalf = Math.abs(wl.x - wr.x) / 2;
   return (fits[key] = f);
@@ -44,7 +44,7 @@ function measure(kn, key) {
 
 // how each uniform finish treats the body's own material: pattern overlay amount (camo), plain darkening, or gold highlights
 const FINISH = {
-  0: { tint: 0.2 }, 1: { pat: 0.92 }, 2: { pat: 0.92 }, 3: { pat: 0.9 }, 4: { dark: 0.38 }, 5: { pat: 0.92, rough: 0.95 }, 6: { gold: 0.8, metal: 0.45 }, 7: { pat: 0.92 },
+  0: { tint: 0.2 }, 1: { pat: 0.92 }, 2: { pat: 0.92 }, 3: { pat: 0.9 }, 4: { dark: 0.38 }, 5: { pat: 0.92, rough: 0.95 }, 6: { gold: 0.92, metal: 0.6 }, 7: { pat: 0.92 },
 };
 /** Tint / overlay one of the body's materials with the look's uniform finish. The pattern is multiplied by the body's own lightness, so folds, webbing and seams stay readable; skin tones are left alone. */
 function finish(mat, look) {
@@ -67,8 +67,8 @@ function finish(mat, look) {
         vec3 b0 = diffuseColor.rgb;
         float lum = dot(b0, vec3(0.299, 0.587, 0.114));
         float skin = smoothstep(0.03, 0.12, b0.r - b0.b) * step(b0.g, b0.r) * step(0.2, lum);
-        if (uAmt > 0.0) { vec3 pc = texture2D(uPat, vMapUv * 3.0).rgb; b0 = mix(b0, pc * (0.5 + 1.5 * lum), uAmt * (1.0 - skin)); }
-        if (uGold > 0.0) b0 = mix(b0, b0 * vec3(2.6, 1.9, 0.6) + vec3(0.85, 0.62, 0.15) * (0.05 + 0.5 * smoothstep(0.03, 0.25, lum)), uGold * (1.0 - skin));
+        if (uAmt > 0.0) { vec3 pc = texture2D(uPat, vMapUv * 3.0).rgb; b0 = mix(b0, pc * (0.72 + 1.5 * lum), uAmt * (1.0 - skin)); }
+        if (uGold > 0.0) b0 = mix(b0, vec3(1.0, 0.72, 0.22) * (0.5 + 2.4 * lum), uGold * (1.0 - skin));
         diffuseColor.rgb = b0;
       }`);
   };
