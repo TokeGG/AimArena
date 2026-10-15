@@ -229,7 +229,7 @@ for (const id of MAP_IDS.filter((i) => !MAPS[i].range && !MAPS[i].custom)) {
   assert.ok(!c.error, `${id}: ${c.error}`);
   assert.equal(c.walls.length, m.walls.length, `${id}: the editor drops no piece`);
   m.walls.forEach((w, i) => { for (const k of ['minX', 'maxX', 'minZ', 'maxZ', 'h']) assert.ok(Math.abs(c.walls[i][k] - w[k]) < 0.0051, `${id} piece ${i} ${k}: ${c.walls[i][k]} vs ${w[k]}`); assert.equal(c.walls[i].kind, w.kind); assert.equal(c.walls[i].ramp, w.ramp); assert.equal(c.walls[i].roof, w.roof); assert.equal(c.walls[i].y0, w.y0); });
-  assert.ok(registerCustomMap({ id: 'c_rt' + id.slice(0, 4).padEnd(4, 'x'), name: c.name, from: c.from, walls: c.walls, spawns: c.spawns, ffaSpawns: c.ffaSpawns }), `${id} registers as a custom map`);
+  assert.ok(registerCustomMap({ id: 'c_rt' + id.slice(0, 4).padEnd(4, 'x'), name: c.name, from: c.from, rev: m.visual && m.visual.rev, walls: c.walls, spawns: c.spawns, ffaSpawns: c.ffaSpawns }), `${id} registers as a custom map`);
   const rid = 'c_rt' + id.slice(0, 4).padEnd(4, 'x');
   assert.deepEqual(MAPS[rid].visual, m.visual, `${id}: a copy keeps the map's real model (if it has one)`);
   assert.equal(MAPS[rid].style, m.style, `${id}: a copy keeps its textures`); assert.equal(MAPS[rid].size, m.size); assert.equal(MAPS[rid].walls.length, m.walls.length);

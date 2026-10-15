@@ -372,6 +372,18 @@ export class Room {
     if (this.onStats && !this.noStats) this.onStats(this, this.winner);
   }
 
+  /** Is the player somewhere the spawns cannot walk to (the flat ground outside the map, a sealed pocket)? */
+  outsideInterior(p) {
+    const list = MAPS[this.mapId].ffaSpawns || [];
+    if (!list.length) return false;
+    useNav(this.mapId);
+    if (!this._inner || this._inner.id !== this.mapId || this._inner.g !== navGrid) {
+      const s = list[0];
+      this._inner = { id: this.mapId, g: navGrid, f: navFieldFrom(navNodeAt(s.x, spawnHeight(s.x, s.z), s.z)) };
+    }
+    return !(this._inner.f[navNodeAt(p.x, p.y, p.z)] >= 0);
+  }
+
   /** FFA: bring a dead player back at the spawn point farthest from living enemies. */
   respawn(p) {
     const n = ffaSpawnCount();
@@ -455,6 +467,7 @@ export class Room {
       p.markT = Math.max(0, p.markT - dt);
       p.polyT = Math.max(0, p.polyT - dt);
 
+      if (this.ffa && !this.range && p.alive && (this.tick + p.id * 7) % 60 === 0 && this.outsideInterior(p)) this.respawn(p); // never left outside the map (a stale spawn, a push, a teleport)
       if (this.ffa && this.phase === 'live' && !p.alive) {
         p.respawnT -= dt;
         if (p.respawnT <= 0) this.respawn(p);

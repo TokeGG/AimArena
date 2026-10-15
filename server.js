@@ -130,11 +130,12 @@ function cleanWalls(id, raw) {
   for (const w of raw) { const c = cleanWallPiece(w, lim); if (c.error) return null; out.push(c.wall); }
   return out;
 }
-function applyMapEdits(raw) {
+function applyMapEdits(raw, fromStore = false) {
   const out = {};
   for (const id of Object.keys(MAPS)) {
     if (MAPS[id].custom) continue;
-    const edited = raw && typeof raw === 'object' ? cleanWalls(id, typeof raw[id] === 'string' ? unpackWalls(raw[id]) : raw[id]) : null;
+    const stale = fromStore && MAPS[id].visual && !(raw && raw._rev && raw._rev[id] === MAPS[id].visual.rev); // edits of an older layout of a map with a model are dropped
+    const edited = raw && typeof raw === 'object' && !stale ? cleanWalls(id, typeof raw[id] === 'string' ? unpackWalls(raw[id]) : raw[id]) : null;
     const list = edited || BASE_WALLS[id].map((w) => ({ ...w }));
     MAPS[id].walls.length = 0; MAPS[id].walls.push(...list);
     if (edited) out[id] = edited;
@@ -155,7 +156,7 @@ const tuneReady = (async () => { try {
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
   const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) { if (typeof d.walls === 'string') d.walls = unpackWalls(d.walls); registerCustomMap(d); } }
   const oj = await store.get('cfg:mapoff'); if (oj) mapOffCfg = applyMapOff(JSON.parse(oj));
-} catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
+} catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj), true); } catch { /* defaults */ } })();
 
 // ---- staff tools state (each kept in the store): maintenance mode, notes and requests, suggestions, HUD default, bot levels and names
 let maint = { on: false, text: '' };
@@ -378,7 +379,7 @@ async function handleAdmin(req, res, route) {
     if (mb.walls === null) delete next[mb.id];
     else { const w = cleanWalls(mb.id, mb.walls); if (!w) return sendJson(res, 400, { ok: false, error: 'Those walls are not valid (size, height, or too many).' }); next[mb.id] = w; }
     applyMapEdits(next);
-    await store.set('cfg:mapedits', JSON.stringify(Object.fromEntries(Object.entries(mapEdits).map(([id, w]) => [id, packWalls(w)]))));
+    await store.set('cfg:mapedits', JSON.stringify({ ...Object.fromEntries(Object.entries(mapEdits).map(([id, w]) => [id, packWalls(w)])), _rev: Object.fromEntries(Object.keys(mapEdits).filter((id) => MAPS[id].visual).map((id) => [id, MAPS[id].visual.rev])) }));
     mod.add({ kind: 'maps', who: 'dev panel', detail: `${MAPS[mb.id].name}: ${mb.walls === null ? 'reset to the original' : `${mapEdits[mb.id].length} walls saved`}` });
     return sendJson(res, 200, { ok: true, walls: MAPS[mb.id].walls, edited: !!mapEdits[mb.id] });
   }
@@ -662,7 +663,7 @@ async function handleAdmin(req, res, route) {
       if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
       id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`;
     }
-    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...(typeof cb.description === 'string' && cb.description.trim() ? { description: cb.description.trim().slice(0, 80) } : {}), ...cleanLook(cb) };
+    customMaps[id] = { id, name: c.name, from: c.from, ...(MAPS[c.from].visual ? { rev: MAPS[c.from].visual.rev } : {}), walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...(typeof cb.description === 'string' && cb.description.trim() ? { description: cb.description.trim().slice(0, 80) } : {}), ...cleanLook(cb) };
     registerCustomMap(customMaps[id]); await saveCustomMaps();
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${c.name}" saved (${c.walls.length} pieces)` });
     return sendJson(res, 200, { ok: true, map: customMaps[id] });

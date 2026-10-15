@@ -91,6 +91,7 @@ function addPlainPieces(parent, walls, wallTop, color = 0xc9a577) {
   const pos = [];
   const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
   for (const w of walls) {
+    if (w.roof) continue;
     const lo = w.ramp ? 0 : w.y0 || 0, C = [[w.minX, w.minZ], [w.maxX, w.minZ], [w.maxX, w.maxZ], [w.minX, w.maxZ]];
     const T = C.map(([x, z]) => [x, w.ramp ? wallTop(w, x, z) : w.h, z]), B = C.map(([x, z]) => [x, lo, z]);
     quad(T[0], T[3], T[2], T[1]); quad(B[0], B[1], B[2], B[3]);

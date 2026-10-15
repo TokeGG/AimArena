@@ -22,7 +22,7 @@ const m = MAPS.dust2;
 useMap('dust2'); nav.useNav('dust2');
 assert.equal(m.size, 76);
 assert.equal(ARENA, 76);
-assert.ok(m.ffa && m.visual && m.visual.model === '/models/arenas/dust2.glb', 'Dust 2 draws its real model');
+assert.ok(m.ffa && m.visual && m.visual.model.startsWith('/models/arenas/dust2.glb'), 'Dust 2 draws its real model');
 assert.ok(m.walls.length > 1000 && m.walls.length <= MAX_PIECES, `pieces: ${m.walls.length}`);
 for (const w of m.walls) {
   assert.ok(w.h <= MAX_PIECE_H, 'piece height');
@@ -225,5 +225,17 @@ const playSpace = (x, y, z) => {
     assert.match(await js.text(), /addArenaModel/);
     assert.equal((await fetch(B + '/models/arenas/dust2.glb')).status, 404, 'the unscrambled model is not served');
   } finally { srv.kill(); fs.rmSync(ddir, { recursive: true, force: true }); }
+}
+// ---- nobody is ever left outside the map: respawns land inside, and a player put outside is brought back
+{
+  const { Room } = await import('../game.js');
+  const r = new Room('ffa', 'dust2'); r.phase = 'live'; r.phaseT = 0;
+  const f = nav.navFieldFrom(nav.navNodeAt(spawns[0].x, spawnHeight(spawns[0].x, spawns[0].z), spawns[0].z));
+  const inside = (p) => f[nav.navNodeAt(p.x, p.y, p.z)] >= 0;
+  for (let i = 0; i < 80; i++) { const v = r.players[i % r.players.length]; r.respawn(v); assert.ok(inside(v), `respawn ${i} landed outside at ${v.x},${v.y},${v.z}`); }
+  const v = r.players[0]; v.x = -70; v.z = 70; v.y = 0; // the flat ground beyond the map
+  assert.ok(r.outsideInterior(v), 'the outside is recognised');
+  for (let i = 0; i < 130; i++) r.step();
+  assert.ok(inside(v) && Math.hypot(v.x + 70, v.z - 70) > 5, 'a player found outside is put back at a spawn');
 }
 console.log('dust2: ok');
