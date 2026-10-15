@@ -89,7 +89,7 @@ const hubplaza = {
   hazards: [],
   style: 'dust',
   theme: THEME({
-    haze: 0x2a1a14,
+    haze: 0x3a2418, fog: [80, 250], sunDir: [-0.7, 0.34, -0.6],
     sky: [[0, '#1a1230'], [0.3, '#4a2a50'], [0.46, '#c4623a'], [0.5, '#f2a65a'], [0.56, '#7a3a28'], [1, '#2a1a14']],
     marble: 0xb09a72, marbleDark: 0x6b5a3a, sand: 0xb8884a, sandDark: 0x8a6232, gold: 0xe0b060,
     floor: '#8a6a40', hemi: [0xf0b070, 0x3a2410, 1.05], moon: [0xffc890, 1.3], moonDisc: 0xffe0b0, moonHalo: 0xff8a40,
@@ -140,7 +140,7 @@ const cellblock = {
   hazards: [],
   style: 'duststeel',
   theme: THEME({
-    haze: 0x0c1618,
+    haze: 0x16282a, fog: [45, 150], sunDir: [-0.3, 0.6, -0.5],
     sky: [[0, '#04090c'], [0.3, '#0a1a20'], [0.46, '#16404a'], [0.5, '#3a7a80'], [0.56, '#12353c'], [1, '#0c1618']],
     marble: 0x7a9098, marbleDark: 0x445a60, sand: 0x6a7a70, sandDark: 0x3c4a44, gold: 0xe0a040,
     floor: '#3a4a48', floorTint: 'rgba(120,220,210,.06)', hemi: [0x78c0c0, 0x1a2a2c, 0.95], moon: [0xb8f0f0, 1.1], moonDisc: 0xe0fcfc, moonHalo: 0x50c8c0,
@@ -194,7 +194,7 @@ const highline = {
   hazards: [],
   style: 'dustcobble',
   theme: THEME({
-    haze: 0x10182a,
+    haze: 0x1c2a48, fog: [100, 280], sunDir: [-0.4, 0.55, -0.8],
     sky: [[0, '#02040c'], [0.3, '#081030'], [0.46, '#1a3a70'], [0.5, '#5a8ac0'], [0.56, '#17305a'], [1, '#10182a']],
     stars: true,
     marble: 0x8aa0c0, marbleDark: 0x4a5c7a, sand: 0x6a7a96, sandDark: 0x3e4a62, gold: 0x9fd0ff,
@@ -227,7 +227,7 @@ const dust2 = {
   // the arena you see is the real Dust2 model (arenamodel.js); `walls` are only what the game collides with (the map editor can hide the model to show them)
   visual: { model: '/models/arenas/dust2.glb?v=2', rev: 2 }, // rev: saved edits and custom copies of the older, blocky Dust 2 (rev missing) do not get the model
   theme: THEME({
-    haze: 0x9a8260,
+    haze: 0xb89c70, fog: [90, 260], sunDir: [-0.45, 0.62, -0.6],
     sky: [[0, '#3a6aa8'], [0.3, '#6aa0d8'], [0.46, '#b8d4ee'], [0.5, '#f4e6c0'], [0.56, '#c8a672'], [1, '#9a8260']],
     marble: 0xc8a878, marbleDark: 0x8a6a48, sand: 0xc09050, sandDark: 0x8a6232, gold: 0xe8c070,
     floor: '#a08050', floorTint: 'rgba(255,225,170,.05)', hemi: [0xfff0d0, 0x6a5030, 0.95], moon: [0xfff0d8, 1.5], moonDisc: 0xfffbe8, moonHalo: 0xffe0a0,

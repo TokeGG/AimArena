@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.29.7",
+  "date": "2026-10-15",
+  "at": "2026-10-15T18:00:00Z",
+  "title": "Map polish",
+  "changes": [
+   "Cellblock, Hub Plaza, Highline and the Practice Range have a new mood each: their own sun direction, haze and depth.",
+   "Crates now line the edges of the team maps and the range, and a soft fill light keeps soldiers readable against walls and floors.",
+   "Dust 2 got a warmer, hazier sky."
+  ]
+ },
+ {
   "version": "0.29.6",
   "date": "2026-10-15",
   "at": "2026-10-15T15:00:00Z",
