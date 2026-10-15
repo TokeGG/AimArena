@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
+import { phaseRate } from './rigloco.js';
 import { setFx, setGun, setHands, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
@@ -237,7 +238,8 @@ export function poseKnight(model, time, o = {}) {
   s.air = Math.max(0, (o.y ?? 0) - s.baseY);
   s.mv = damp(s.mv || 0, spd > 0.6 && s.air < 0.08 ? Math.min(1, spd / (o.crouch ? 5.25 : 7)) : 0, 12, dt); // legs stop cycling in the air, like MMO
   const move = s.mv;
-  s.phase += spd * dt * 1.5 * (o.crouch ? 1.15 : 1); // MMO's walk cycle: 1.5 radians per metre (a crouch walk takes quicker small steps)
+  s.sp = spd;
+  s.phase += phaseRate(spd, s.cr || 0) * dt; // the foot cycle runs exactly as fast as the body goes (one step per step length), so a planted foot does not slide
   // crouching: the knees bend and the body sinks (RigStyle.crouch is the standing-crouch bend in radians), eased in and out
   s.cr = damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt);
   u.anim.crK = s.cr;
@@ -246,7 +248,9 @@ export function poseKnight(model, time, o = {}) {
   u.anim.gripForce = o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol
   const hurt = o.hurtAt !== undefined && o.hurtAt > -1e8 && time >= o.hurtAt ? time - o.hurtAt : -1; // seconds since the last hit on this body
   const recoil = o.recoilAt !== undefined && o.recoilAt > -1e8 ? Math.exp(-Math.max(0, time - o.recoilAt) * 14 * fxNum('shoot', 'settle')) * (time >= o.recoilAt ? 1 : 0) : 0; // 1 at the shot, then settles
-  u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead, recoil, hurt, hurtFrom: o.hurtFrom ?? 1, hurtSide: o.hurtSide ?? 0 });
+  // the slope under the feet (rise over run along the way you go): only on the ground, only while moving; the editor can set one with o.slope
+  const slopeT = o.slope !== undefined ? o.slope : s.air < 0.02 && spd > 1 ? Math.max(-0.8, Math.min(0.8, (s.vy || 0) / spd)) : 0;
+  u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, speed: spd, yaw, slope: slopeT, swing: -1, hand: 0, air: s.air, dead: !!o.dead, recoil, hurt, hurtFrom: o.hurtFrom ?? 1, hurtSide: o.hurtSide ?? 0 });
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
   if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 
