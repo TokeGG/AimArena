@@ -735,6 +735,10 @@
   #search #searchcancel { background:#1d1b20; border:1px solid #2b2830; border-radius:8px; font:700 13px Georgia,serif; }
   #pickover { background:radial-gradient(ellipse at center, rgba(8,6,4,.62), rgba(3,3,6,.9)); }
   button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid #ffd24a; outline-offset:2px; }
+  .update-notice { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:9100; display:flex; flex-direction:column; align-items:center; gap:14px; width:min(460px, calc(100vw - 32px)); padding:22px 26px 24px; text-align:center; background:linear-gradient(#3a0f12f7,#1c0709f7); border:3px solid #ff5a4f; border-radius:16px; box-shadow:0 0 0 9999px #0007, 0 14px 60px #000c, 0 0 38px #ff3b2f88; color:#fff; font-size:16px; }
+  .update-notice b { display:block; font-size:24px; letter-spacing:.04em; text-transform:uppercase; color:#ff8d84; margin-bottom:2px; }
+  .update-notice .big { font:700 18px Georgia,serif; padding:10px 22px; border-radius:10px; border:2px solid #ffd27a; background:linear-gradient(#ffcf6a,#d9902f); color:#2b1700; cursor:pointer; }
+  .update-notice .update-x { background:none; border:0; color:#ffb3ad; text-decoration:underline; cursor:pointer; font-size:14px; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }

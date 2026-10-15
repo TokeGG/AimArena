@@ -1,7 +1,7 @@
 // Staff panel (owner only), laid out like MMO Arena's: Dev | Admin tabs, a step row of pages, a searchable list on the left and the
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
 import { STEP_UP, applyRules, registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS, cleanWallPiece } from '/sim.js';
-import { CUSTOM_STYLES, CUSTOM_COLORS, cleanLook, MAP_OFF, applyMapOff, MAX_PIECES } from '/maps.js';
+import { CUSTOM_STYLES, CUSTOM_COLORS, TEXTURE_SLOTS, cleanLook, MAP_OFF, applyMapOff, MAX_PIECES } from '/maps.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
@@ -45,7 +45,7 @@ const artNode = (icon, id, size = 24) => {
   return $el('span', '', icon);
 };
 /** Client-side check before an upload (the server checks again). Returns an error text or ''. */
-const checkImageFile = (f) => !f ? 'No file.' : !/\.(png|webp|jpe?g)$/i.test(f.name) && !/^image\/(png|webp|jpeg)$/.test(f.type) ? 'Use a .png, .webp or .jpg picture.' : f.size > IMG_MAX ? `Pictures can be ${IMG_MAX / 1024} KB at most (this one is ${Math.round(f.size / 1024)} KB).` : f.size < 24 ? 'That file is too small.' : '';
+const checkImageFile = (f, max = IMG_MAX) => !f ? 'No file.' : !/\.(png|webp|jpe?g)$/i.test(f.name) && !/^image\/(png|webp|jpeg)$/.test(f.type) ? 'Use a .png, .webp or .jpg picture.' : f.size > max ? `Pictures can be ${Math.round(max / 1024)} KB at most (this one is ${Math.round(f.size / 1024)} KB).` : f.size < 24 ? 'That file is too small.' : '';
 const toBase64 = (f) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(f); });
 /** Make `elm` accept dropped (or pasted) pictures; `onFile(file)` gets each valid one, `onBad(text)` the rejected ones. Shows a dashed outline while dragging. */
 function imageDrop(elm, onFile, onBad) {
@@ -199,6 +199,22 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     if (!r.ok) { say(r.error || 'Upload failed.'); return null; }
     itemsList = r.items; assetState.items = r.items; say(`Uploaded ${r.item.name}.`); return r.item;
   };
+  // A file dropped anywhere on the dev window that no page took: a .glb is kept as a model, a sound as a sound, a picture as a picture (same checks as the pages).
+  { const files = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+    root.addEventListener('dragover', (e) => { if (files(e)) e.preventDefault(); });
+    root.addEventListener('drop', async (e) => {
+      if (!files(e) || e.defaultPrevented) return; e.preventDefault(); // a page that took the drop already called preventDefault
+      for (const f of [...e.dataTransfer.files].slice(0, 5)) {
+        const kind = /\.glb$/i.test(f.name) ? 'model' : /\.(wav|mp3|ogg)$/i.test(f.name) || f.type.startsWith('audio/') ? 'sound' : /\.(png|webp|jpe?g)$/i.test(f.name) ? 'image' : '';
+        if (!kind) { say(`${f.name}: drop a .glb model, a .wav/.mp3/.ogg sound or a .png/.webp/.jpg picture.`); continue; }
+        if (kind === 'image') { const bad = checkImageFile(f); if (bad) { say(`${f.name}: ${bad}`); continue; } }
+        say(`Uploading ${f.name}…`);
+        const r = await api('/api/admin/asset', { kind, name: f.name.replace(/\.[^.]+$/, ''), data: await toBase64(f) });
+        if (!r.ok) { say(`${f.name}: ${r.error || 'Upload failed.'}`); continue; }
+        assetState.items = r.items; itemsList = r.items; say(`Uploaded ${r.item.name} (${kind}). Pick it on the Models, Sounds or skill page.`);
+      }
+    });
+  }
   const setArt = async (id, f, box) => {
     if (box && box.preview) box.preview(f);
     const it = await uploadImage(f); if (!it) return;
@@ -454,9 +470,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const fitBtn = $el('button', '', 'Fit'); fitBtn.title = 'Show the whole arena (0)';
     bar.append(undo, redo, modeSel, toolSel, snapSel, mirLab, fitBtn, view3, exp, imp, fileIn); detail.appendChild(bar);
     // look: the base map gives sky, floor and spawns; the style picks the textures; a few colours (sky haze, trim, glow, torches) are free
-    const lk = lookSt || { from: curFrom, style: m.style, colors: m.colors, hidden: m.hidden };
-    const lookNow = () => ({ style: lk.style, colors: lk.colors, hidden: !!lk.hidden });
-    const setLook = (patch) => { lookSt = { id: mapSel, from: curFrom, style: lk.style, colors: lk.colors ? { ...lk.colors } : undefined, hidden: !!lk.hidden, ...patch }; dirty = true; paint(); };
+    const lk = lookSt || { from: curFrom, style: m.style, colors: m.colors, hidden: m.hidden, textures: m.textures };
+    const lookNow = () => ({ style: lk.style, colors: lk.colors, hidden: !!lk.hidden, textures: lk.textures });
+    const setLook = (patch) => { lookSt = { id: mapSel, from: curFrom, style: lk.style, colors: lk.colors ? { ...lk.colors } : undefined, hidden: !!lk.hidden, textures: lk.textures ? { ...lk.textures } : undefined, ...patch }; dirty = true; paint(); };
     if (m.custom) {
       const lookBar = $el('div', 'dmapbar'), lookSel = document.createElement('select'), styleSel = document.createElement('select');
       for (const id of Object.keys(MAPS)) if (!MAPS[id].custom && !MAPS[id].range && !!MAPS[id].ffa === FFA) { const o = document.createElement('option'); o.value = id; o.textContent = `${MAPS[id].name} (${MAPS[id].size * 2} m)`; lookSel.appendChild(o); }
@@ -478,6 +494,26 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       pub.onchange = () => setLook({ hidden: !pub.checked });
       lookBar.appendChild(pubLab);
       detail.appendChild(lookBar);
+      // own textures: drop a tileable picture (64 to 1024 px, a power of two, up to 1 MB) on a slot to use it on this map instead of the style's
+      const texBar = $el('div', 'dmapbar'); texBar.appendChild($el('span', 'dim', 'Textures:'));
+      for (const slot of TEXTURE_SLOTS) {
+        const box = $el('div', 'dbox'), cur = lk.textures && lk.textures[slot];
+        box.append($el('div', 'dboxt', slot === 'wall' ? 'Walls' : slot === 'sand' ? 'Sand pieces' : 'Floor'), $el('small', '', cur ? 'Own picture in use. Drop another to replace it.' : 'Style texture. Drop a .png .webp .jpg here (1 MB, 64 to 1024 px, power of two).'));
+        const up = async (f) => {
+          const bad = checkImageFile(f, 1_000_000); if (bad) return say(bad);
+          say(`Uploading ${f.name}…`);
+          const r = await api('/api/admin/asset', { kind: 'texture', name: f.name.replace(/\.[^.]+$/, ''), data: await toBase64(f) });
+          if (!r.ok) return say(r.error || 'Upload failed.');
+          assetState.items = r.items; say(`${r.item.name} is now the ${slot} texture. Press Save map to keep it.`);
+          setLook({ textures: { ...(lk.textures || {}), [slot]: r.item.url } });
+        };
+        const pick = $el('button', 'dsmall', 'Choose…'), inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.png,.webp,.jpg,.jpeg'; inp.style.display = 'none';
+        pick.onclick = () => inp.click(); inp.onchange = () => { const f = inp.files[0]; inp.value = ''; if (f) up(f); };
+        box.append(pick, inp);
+        if (cur) { const clr = $el('button', 'dsmall', 'Use style'); clr.onclick = () => { const t = { ...lk.textures }; delete t[slot]; setLook({ textures: Object.keys(t).length ? t : undefined }); }; box.appendChild(clr); }
+        imageDrop(box, up, say); texBar.appendChild(box);
+      }
+      detail.appendChild(texBar);
     }
     if (!m.range) { // availability: which modes and queues offer this map (saved for everyone, applied by the server)
       const avBar = $el('div', 'dmapbar'), cur = { ...(MAP_OFF[mapSel] || {}) }, boxes = {};
@@ -818,7 +854,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const save = $el('button', 'dgold', 'Save map'), reset = $el('button', '', m.custom ? 'Delete map' : 'Reset map to original');
     let nameIn = null;
     if (m.custom) { nameIn = $el('input'); nameIn.type = 'text'; nameIn.maxLength = 28; nameIn.value = m.name; nameIn.title = 'Rename the map'; nameIn.style.width = '200px'; nameIn.oninput = () => { dirty = true; }; head.insertBefore(nameIn, head.firstChild.nextSibling); head.firstChild.style.display = 'none'; }
-    const spPayload = () => ({ ...(FFA ? { ffaSpawns: spSt.ffa } : { spawns: spSt.team }), ...(m.custom || lk.style || lk.colors ? lookNow() : {}) });
+    const spPayload = () => ({ ...(FFA ? { ffaSpawns: spSt.ffa } : { spawns: spSt.team }), ...(m.custom || lk.style || lk.colors || lk.textures ? lookNow() : {}) });
     const copyBtn = $el('button', '', 'Copy to my maps'); copyBtn.title = 'Start a custom map from this one (the built-in map stays as it is)';
     copyBtn.onclick = async () => { say('Copying…'); const r = await api('/api/admin/custommap', { from: curFrom, name: `${m.name} copy`.slice(0, 28), walls: toWalls(), ...spPayload() }); if (!r.ok) return say(r.error || 'Could not copy.'); registerCustomMap(r.map); mapSel = r.map.id; rows = toRows(MAPS[mapSel].walls); spSt = null; lookSt = null; say('Copied to My maps.'); paint(); };
     save.onclick = async () => {

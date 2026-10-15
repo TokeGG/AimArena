@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildRifle } from '/weapon.js';
 import { customGun } from '/assets.js';
 import { poseKnight } from '/knight.js';
+import { phaseRate } from '/rigloco.js';
 import { getFx, setFx } from '/rigfx.js';
 
 export const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -144,6 +145,8 @@ export const CLIPS = [
   ['idle', 'Idle', 4], ['walk', 'Walk', 2], ['run', 'Run', 1.2], ['crouch', 'Crouch', 3], ['crouchwalk', 'Crouch walk', 2], ['jump', 'Jump', 1.8],
   ['land', 'Landing', 1.6], ['shoot', 'Shoot', 0.7], ['burst', 'Burst fire', 1.6], ['ready', 'Skill ready', 3.2], ['death', 'Death', 4.4],
   ['backpedal', 'Walk backwards', 2], ['strafe', 'Strafe left', 2], ['strafer', 'Strafe right', 2], ['crouchstrafe', 'Crouch strafe', 2], ['hurt', 'Getting hit', 1.6], ['hurtback', 'Hit from behind', 1.6],
+  ['rundl', 'Run forward-left', 2], ['rundr', 'Run forward-right', 2], ['backdl', 'Back up left', 2], ['backdr', 'Back up right', 2], ['crouchback', 'Crouch back up', 2],
+  ['turn', 'Turn on the spot', 3.2], ['rampup', 'Run up a ramp', 2], ['rampdown', 'Run down a ramp', 2], ['crouchstill', 'Crouch (still)', 3],
 ];
 export const newPv = (clip = 'idle') => ({ clip, ready: false, paused: false, frame: 0, rate: 1, clock: 0, last: 0, dirty: true, jumpAt: -9, shootAt: -9 });
 const clipInfo = (id) => CLIPS.find((c) => c[0] === id) || CLIPS[0];
@@ -156,6 +159,15 @@ export function clipAt(pv, t) {
     case 'crouch': o.crouch = true; break;
     case 'crouchwalk': o.crouch = true; o.speed = pv.speed ?? 2.6; break;
     case 'backpedal': o.speed = -(Math.abs(pv.speed ?? 3.5)); break;
+    case 'rundl': { const v = pv.speed ?? 6; o.speed = v * Math.SQRT1_2; o.side = -v * Math.SQRT1_2; break; }
+    case 'rundr': { const v = pv.speed ?? 6; o.speed = v * Math.SQRT1_2; o.side = v * Math.SQRT1_2; break; }
+    case 'backdl': { const v = pv.speed ?? 4; o.speed = -v * Math.SQRT1_2; o.side = -v * Math.SQRT1_2; break; }
+    case 'backdr': { const v = pv.speed ?? 4; o.speed = -v * Math.SQRT1_2; o.side = v * Math.SQRT1_2; break; }
+    case 'crouchback': o.crouch = true; o.speed = -(pv.speed ?? 2.6); break;
+    case 'crouchstill': o.crouch = true; break;
+    case 'rampup': o.speed = pv.speed ?? 6; o.slope = 0.35; break;
+    case 'rampdown': o.speed = pv.speed ?? 6; o.slope = -0.35; break;
+    case 'turn': { const k = t % 3.2, e = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a))), sm = (x) => x * x * (3 - 2 * x); o.yaw = 2.1 * sm(e(0.3, 0.9, k)) - 2.1 * sm(e(1.7, 2.3, k)) + 1.4 * sm(e(2.3, 2.7, k)) - 1.4 * sm(e(2.8, 3.1, k)); o.replay = 3.2; break; }
     case 'strafe': o.speed = 0; o.side = pv.speed ?? 5; break;
     case 'strafer': o.speed = 0; o.side = -(pv.speed ?? 5); break;
     case 'crouchstrafe': o.crouch = true; o.speed = 0; o.side = pv.speed ?? 2.6; break;
@@ -180,11 +192,16 @@ export function driveClip(kn, pv, flashMesh) {
   if (flashMesh) flashMesh.visible = flash;
   if (!pv.paused) { poseKnight(kn, t, o); kn.userData.settledFor = -1; return; }
   if (kn.userData.settledFor === pv.stamp) return;
+  if (o.replay) { // a motion that depends on what came before (feet turning after the aim): play the lead-up so the frame is the one the motion really has
+    const u = kn.userData, sn = u.st; u.anim.face.lyaw = 0; u.anim.face.lastYaw = undefined; u.anim.face.turning = false; sn.t = -1; sn.px = undefined;
+    for (let T = 0; T <= t + 1e-6; T += 1 / 45) poseKnight(kn, 2000 + T, clipAt(pv, T).o);
+    poseKnight(kn, 2000 + t, o); u.settledFor = pv.stamp; return;
+  }
   kn.userData.anim.grip = o.ready ? 1 : 0; // the hold being looked at is settled at once, not blended from the other one
   const s = kn.userData.st, dt = 1 / 60, mult = o.crouch ? 1.15 : 1, since = o.recoilAt === undefined ? undefined : t - o.recoilAt, hsince = o.hurtAt === undefined ? undefined : t - o.hurtAt;
   for (let i = 0; i < 28; i++) {
     const T = 1000 + i * dt;
-    if (o.speed) s.phase = t * o.speed * 1.5 * mult - o.speed * dt * 1.5 * mult; // the walk cycle's phase at this moment (poseKnight adds one step of it)
+    if (o.speed || o.side) { const sp = Math.hypot(o.speed || 0, o.side || 0); s.phase = phaseRate(sp, o.crouch ? 1 : 0) * (t - dt); } // the foot cycle's phase at this moment (poseKnight adds one step of it)
     poseKnight(kn, T, { ...o, recoilAt: since === undefined ? undefined : T - since, hurtAt: hsince === undefined ? undefined : T - hsince });
   }
   kn.userData.settledFor = pv.stamp;
@@ -217,7 +234,7 @@ export class ModelView {
     for (const [v, l] of [[0.25, '¼×'], [0.5, '½×'], [1, '1×'], [2, '2×']]) rate.appendChild(new Option(`Speed ${l}`, String(v)));
     rate.value = String(pv.rate); rate.onchange = () => { pv.rate = Number(rate.value); }; tools.appendChild(rate);
     const tm = el('label', 'dchk'); const tmIn = el('input'); tmIn.type = 'range'; tmIn.min = 0.5; tmIn.max = 9; tmIn.step = 0.1; tmIn.style.width = '90px'; const tmTxt = el('small', 'dim', '');
-    const tmPreset = () => ({ walk: 3, run: 7, crouchwalk: 2.6 })[pv.clip];
+    const tmPreset = () => ({ walk: 3, run: 7, crouchwalk: 2.6, backpedal: 3.5, strafe: 5, strafer: 5, rundl: 6, rundr: 6, backdl: 4, backdr: 4, crouchback: 2.6, crouchstrafe: 2.6, rampup: 6, rampdown: 6 })[pv.clip];
     tmIn.oninput = () => { pv.speed = Number(tmIn.value); tmTxt.textContent = `${pv.speed.toFixed(1)} m/s`; pv.stamp = (pv.stamp || 0) + 1; };
     tm.title = 'How fast the treadmill runs under the feet (metres per second)'; tm.append('Treadmill ', tmIn, tmTxt); this.tmBox = tm; this.tmSync = () => { const p = tmPreset(); tm.style.display = p ? '' : 'none'; if (p) { tmIn.value = pv.speed ?? p; tmTxt.textContent = `${Number(tmIn.value).toFixed(1)} m/s`; } };
     tools.appendChild(tm);

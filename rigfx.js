@@ -7,6 +7,37 @@ export const FX_INFO = {
     armSwing: m('Arms swing', 'How far the arms swing up with the take-off and out for balance.'),
     landingDip: m('Landing squat', 'How deep the knees give when the feet touch the ground (0 lands stiff).'),
     launch: m('Take-off push', 'How far the legs push out straight and the body stretches when leaving the ground.'),
+    hang: m('Body stretch and fold', 'How far the body stretches while going up and folds forward while coming down.'),
+    fall: m('Legs reach down', 'How far the legs reach for the ground on the way down.'),
+  } },
+  locomotion: { title: 'Legs and waist (direction)', fields: {
+    legFollow: m('Legs follow the way you go', 'How far the legs turn towards the direction you move in while the upper body keeps facing where you aim (0 keeps the legs pointing the same way as the aim).', 0, 1.5),
+    legLimit: m('Leg turn limit', 'The most the legs may turn away from the aim (1 is about 55°). Beyond it the legs side-step instead.', 0, 1.6),
+    legTurn: m('Leg turn speed', 'How quickly the legs swing round when you change direction (2 is twice as fast; a slow one trails behind a quick turn).', 0.2, 3),
+    waist: m('Waist twist', 'How much of the twist between legs and aim the lower back and chest take (less, and the head and neck take more of it).', 0.2, 1.6),
+  } },
+  gait: { title: 'Feet on the ground', fields: {
+    planting: m('Foot planting', 'How firmly a stepping foot stays where it lands instead of sliding (0 is the old swinging legs, 1 plants the feet).', 0, 1),
+    stepLength: m('Step length', 'How long each step is at a given speed (longer steps go slower on the legs, shorter ones are quicker).', 0.5, 1.8),
+    lift: m('Foot lift', 'How high the foot is raised between steps.'),
+    toeRoll: m('Heel and toe roll', 'How far the foot rolls from heel to toe in each step.'),
+    kneeSoft: m('Knee give', 'How much the knees stay soft and the hips sink at each step.'),
+    hipBob: m('Hip bounce', 'How much the hips rise in the flight between running steps.'),
+  } },
+  slope: { title: 'Ramps and steps', fields: {
+    footTilt: m('Feet follow the slope', 'How far the feet tilt to lie flat on a ramp.'),
+    adjust: m('Legs reach to the ramp', 'How far each leg reaches up or down to meet a ramp or a step.'),
+    lean: m('Lean into the slope', 'How far the body leans into a climb and back on a descent.'),
+  } },
+  turnstep: { title: 'Turning on the spot', fields: {
+    angle: m('Turn when aim is this far round', 'How far you must look round before the feet turn to follow (1 is about 50°).', 0.3, 2.5),
+    speed: m('Feet turn speed', 'How quickly the feet turn round to face the aim (2 is twice as fast).', 0.3, 3),
+    step: m('Little steps', 'How big the little steps are while the feet turn (0 slides them round).'),
+  } },
+  weapon: { title: 'Weapon hold (on top of the body)', fields: {
+    moveBob: m('Gun bobs with the steps', 'How much the gun arm moves up and down with each step while running.'),
+    turnLag: m('Gun lags a quick turn', 'How far the gun arm and chest trail behind a quick turn of the aim.'),
+    runLower: m('Gun dips at a run', 'How much the gun is lowered a little while running.'),
   } },
   strafe: { title: 'Strafing (sideways)', fields: {
     legReach: m('Side-step reach', 'How far the legs reach out to the side while strafing (0 shuffles on the spot).'),
@@ -31,6 +62,7 @@ export const FX_INFO = {
     recover: m('Recovery', 'How long the flinch lasts (2 = twice as long, 0.4 = a quick twitch).', 0.3, 3),
     arms: m('Arms fling', 'How far the arms are thrown out by a hit.'),
     stagger: m('Stagger back', 'How far the hips are pushed away from the shot.'),
+    knees: m('Knees give', 'How far the knees buckle for a moment when a shot lands.'),
   } },
   walking: { title: 'Walking', fields: {
     strideScale: m('Stride length', 'How far the legs swing with each step at a walk.'),
@@ -42,6 +74,9 @@ export const FX_INFO = {
     depth: m('Depth', 'How deep the knees bend and the body sinks (1 is the normal crouch).'),
     stride: m('Step length', 'How long the steps are while crouch-walking.'),
     speed: m('Crouch speed', 'How fast the body drops into the crouch and gets back up (2 is twice as fast).', 0.3, 3),
+    stance: m('Feet apart', 'How wide the feet stand when crouched.'),
+    hunch: m('Hunch over', 'How far the back bends forward in the crouch.'),
+    lift: m('Foot lift', 'How high the feet come up between steps when crouch-walking.'),
   } },
   running: { title: 'Running', fields: {
     strideScale: m('Stride length', 'How far the legs swing with each step.'),

@@ -19,7 +19,7 @@ import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './aut
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
 import { cleanLook, applyMapOff, mapAllowed, MAP_OFF, mapIdOf, MAX_PIECES } from './maps.js';
-import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, UPLOAD_URL } from './devdata.js';
+import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, checkTexture, uploadBodyMax, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -39,7 +39,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'exelink.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -555,21 +555,23 @@ async function handleAdmin(req, res, route) {
   }
   if (route === '/api/admin/devs' && req.method === 'GET') return sendJson(res, 200, { ok: true, devs: [...devSet], grants: Object.fromEntries(devGrants) });
   if (route === '/api/admin/asset' && req.method === 'POST') { // upload a .glb model or a sound (base64 in JSON)
-    const ub = await readJson(req, 1_300_000);
-    const kind = ub.kind === 'sound' ? 'sound' : ub.kind === 'image' ? 'image' : 'model';
-    if (sessionDev && kind !== 'image' && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    const ub = await readJson(req, uploadBodyMax('texture') > uploadBodyMax('model') ? uploadBodyMax('texture') : uploadBodyMax('model'));
+    const kind = ub.kind === 'sound' ? 'sound' : ub.kind === 'image' ? 'image' : ub.kind === 'texture' ? 'texture' : 'model';
+    if (sessionDev && kind !== 'image' && kind !== 'texture' && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
     if (sessionDev && kind === 'image' && !can(sessionDev, 'tuning') && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
-    if (typeof ub.data !== 'string' || ub.data.length > 1_000_000 || !/^[A-Za-z0-9+/=\s]*$/.test(ub.data)) return sendJson(res, 400, { ok: false, error: 'That upload is not valid or too big.' });
+    if (sessionDev && kind === 'texture' && !can(sessionDev, 'maps') && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    if (typeof ub.data !== 'string' || ub.data.length > uploadBodyMax(kind) || !/^[A-Za-z0-9+/=\s]*$/.test(ub.data)) return sendJson(res, 400, { ok: false, error: 'That upload is not valid or too big.' });
     if (assetItems.length >= LIMITS.items) return sendJson(res, 400, { ok: false, error: `Up to ${LIMITS.items} files; delete one first.` });
+    if (assetItems.filter((a) => a.kind === kind).length >= LIMITS.perKind[kind]) return sendJson(res, 400, { ok: false, error: `There are already ${LIMITS.perKind[kind]} uploaded ${kind === 'image' ? 'pictures' : kind === 'texture' ? 'map textures' : kind + 's'}. Delete some first.` });
     let buf; try { buf = Buffer.from(String(ub.data || ''), 'base64'); } catch { buf = null; }
     let type = 'model/gltf-binary';
     let ext = '';
     if (kind === 'model') { const e = checkModel(buf); if (e) return sendJson(res, 400, { ok: false, error: e }); }
-    else if (kind === 'image') { const c = checkImage(buf); if (c.error) return sendJson(res, 400, { ok: false, error: c.error }); type = c.type; ext = c.ext; }
+    else if (kind === 'image' || kind === 'texture') { const c = (kind === 'texture' ? checkTexture : checkImage)(buf); if (c.error) return sendJson(res, 400, { ok: false, error: c.error }); type = c.type; ext = c.ext; }
     else { const c = checkSound(buf); if (c.error) return sendJson(res, 400, { ok: false, error: c.error }); type = c.type; }
-    const id = (kind === 'model' ? 'm' : kind === 'image' ? 'i' : 's') + crypto.randomBytes(5).toString('hex');
-    await store.set(`asset:${id}`, buf.toString('base64'));
-    const item = { id, kind, name: cleanAssetName(ub.name, kind === 'model' ? 'Model' : kind === 'image' ? 'Picture' : 'Sound'), type, bytes: buf.length, by: sessionDev || 'owner', t: Date.now(), ...(ext ? { ext, url: `/uploads/${id}.${ext}` } : {}) };
+    const id = (kind === 'model' ? 'm' : kind === 'image' ? 'i' : kind === 'texture' ? 't' : 's') + crypto.randomBytes(5).toString('hex');
+    try { await store.set(`asset:${id}`, buf.toString('base64')); } catch { return sendJson(res, 500, { ok: false, error: 'The server could not store that file (too big for its storage?).' }); }
+    const item = { id, kind, name: cleanAssetName(ub.name, kind === 'model' ? 'Model' : kind === 'image' ? 'Picture' : kind === 'texture' ? 'Texture' : 'Sound'), type, bytes: buf.length, by: sessionDev || 'owner', t: Date.now(), ...(ext ? { ext, url: `/uploads/${id}.${ext}` } : {}) };
     assetItems.push(item); await saveAssets();
     mod.add({ kind: 'asset', who: item.by, detail: `uploaded ${kind} "${item.name}" (${Math.round(buf.length / 1024)} KB)` });
     return sendJson(res, 200, { ok: true, item, items: assetItems });
@@ -578,7 +580,7 @@ async function handleAdmin(req, res, route) {
     const db = await readJson(req);
     const i = assetItems.findIndex((a) => a.id === db.id);
     if (i < 0) return sendJson(res, 404, { ok: false, error: 'No such file.' });
-    if (sessionDev && assetItems[i].kind !== 'image' && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    if (sessionDev && assetItems[i].kind !== 'image' && assetItems[i].kind !== 'texture' && !can(sessionDev, 'models')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
     const [gone] = assetItems.splice(i, 1);
     await store.del(`asset:${gone.id}`).catch(() => {});
     assetActive = cleanActive(assetActive, idKinds()); await saveAssets();
@@ -906,11 +908,11 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (route.startsWith('/api/')) { handleApi(req, res, route); return; }
-  const up = /^\/uploads\/(i[0-9a-f]{10})\.(png|webp|jpg)(\?.*)?$/.exec(req.url || '');
+  const up = /^\/uploads\/([it][0-9a-f]{10})\.(png|webp|jpg)(\?.*)?$/.exec(req.url || '');
   if (up) { // skill art a dev dropped in: only ids in the asset list, only images, served with their own type
     (async () => {
       await tuneReady;
-      const it = assetItems.find((a) => a.id === up[1] && a.kind === 'image' && a.ext === up[2]);
+      const it = assetItems.find((a) => a.id === up[1] && (a.kind === 'image' || a.kind === 'texture') && a.ext === up[2]);
       const b64 = it ? await store.get(`asset:${it.id}`) : null;
       if (!it || !b64) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
       const data = Buffer.from(b64, 'base64');

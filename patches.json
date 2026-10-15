@@ -1,6 +1,6 @@
 [
  {
-  "version": "0.28.2",
+  "version": "0.29.1",
   "date": "2026-10-15",
   "at": "2026-10-15T23:00:00Z",
   "title": "Menu and map editor fixes",
@@ -8,6 +8,38 @@
    "The Esc menu and the pause card now have sliders for mouse sensitivity, brightness, master volume and effects, like MMO Arena.",
    "Maps switched off for 3v3, 2v2 or free-for-all no longer show in that mode's map list.",
    "Map editor: Esc now only clears the selection and no longer closes the window with unsaved work, the Practice Range draws correctly in 3D, the side panel sits next to the map, and grid numbers are easier to read."
+  ]
+ },
+ {
+  "version": "0.29.0",
+  "date": "2026-10-15",
+  "at": "2026-10-15T23:00:00Z",
+  "title": "Bodies that move like in Counter-Strike",
+  "changes": [
+   "Soldiers' legs now turn towards the way they run while the upper body and head keep facing where they aim, with a twist at the waist. Strafes and diagonal runs look right in all eight directions.",
+   "Feet stay planted on the ground while stepping instead of sliding, and the stride speed matches how fast the soldier moves. Feet tilt on ramps.",
+   "Crouching has its own stance and crouch-walk, jumps have a clearer take-off, air and landing, and a soldier whose aim turns far round now turns their feet on the spot.",
+   "The gun arm bobs with the steps and trails a quick turn. New sliders for all of this are on the Animations page."
+  ]
+ },
+ {
+  "version": "0.28.3",
+  "date": "2026-10-15",
+  "at": "2026-10-15T22:00:00Z",
+  "title": "Windows app links and map textures",
+  "changes": [
+   "In the Windows app, signing out of Aim Arena now signs you out of the launcher too, and switching account there signs this side out first.",
+   "Links from the Windows app can open a live game to watch, and your Discord status now says whether you are in the menu, queue, a match or watching.",
+   "Custom maps can now wear their own wall, sand and floor pictures."
+  ]
+ },
+ {
+  "version": "0.28.2",
+  "date": "2026-10-15",
+  "at": "2026-10-15T12:00:00Z",
+  "title": "Update notice",
+  "changes": [
+   "When a new version of Aim Arena goes live, a notice now tells you to refresh, with a Refresh now button. It also appears after the connection drops while the server restarts."
   ]
  },
  {
