@@ -34,6 +34,13 @@ const BODIES = {
 export const RIGGED_LOOKS = Object.keys(BODIES);
 export const knightReady = (key = 'urban') => !!assets[key];
 export const knightFailed = (key = 'urban') => !!failedKeys[key];
+/** The rigged body that stands for this look right now (the owner's rigged upload, else the look's own soldier once its file has loaded), or null while it loads / when the look has none. */
+export function rigKeyFor(look) {
+  const a = assetState.active.body;
+  if (a) return assets['c:' + a.id] && !failedKeys['c:' + a.id] ? 'c:' + a.id : null;
+  const m = look && look.model;
+  return BODIES[m] && assets[m] ? m : null;
+}
 
 /** Fetch and parse the model once; bumps the asset version so characters and the showroom rebuild with it. */
 export function loadKnight(key = 'urban') {

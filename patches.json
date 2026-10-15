@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.28.1",
+  "date": "2026-10-15",
+  "at": "2026-10-15T21:00:00Z",
+  "title": "Your own hands",
+  "changes": [
+   "In first person you now see the real arms and hands of the soldier you play as (Urban, Tactical, Raider or Shadow), in your uniform, holding the Glock the way other players see you hold it.",
+   "When a skill is ready your other hand comes up and supports the grip, using the same arm as your soldier's body.",
+   "The Gun and hands settings, the gun finishes, sway, recoil and the muzzle flash all work with the new hands. The hands show for a moment as the old ones while your soldier's model loads."
+  ]
+ },
+ {
   "version": "0.28.0",
   "date": "2026-10-15",
   "at": "2026-10-15T18:00:00Z",

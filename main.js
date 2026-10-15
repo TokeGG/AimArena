@@ -6,7 +6,7 @@ import { AMMO_MAX,
 } from '/sim.js';
 import { LEGACY_NAMES } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
-import { buildViewHand as vmBuildHand, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
+import { makeHands, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { poseKnight, applyKnightAnim, loadKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
@@ -17,7 +17,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.28.0';
+const CLIENT_VERSION = '0.28.1';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -871,10 +871,9 @@ gun.rotation.set(0.05, 0.16, -0.04);
 gunScene.add(gun);
 let animCfg = { ...DEFAULT_ANIM }; // the dev panel's animation editor can replace these (see assets.js)
 let seenAssetVer = 0;
-let gunKey = '', gunRifle = null, vmHands = null, vmRight = null, vmLeft = null, vmReadyK = 0;
+let gunKey = '', gunRifle = null, vmHands = null, vmRight = null, vmLeft = null, vmRig = null, vmReadyK = 0;
 let vmMats = [], vmSleeve0 = 0x4d4b3f, vmSet = hudViewmodel(); // the glove / sleeve materials (the editor recolours them) and the editor's settings in force
 /** The gloved hands and sleeves of the viewmodel, in the pistol's own frame (origin: middle of the grip, muzzle -Z, slide up +Y). side 1 = right hand (grips from behind), -1 = left (cups the grip from below and the left). */
-const buildViewHand = (side, sleeve) => vmBuildHand(side, sleeve, vmMats); // the hands live in viewmodel.js (the model editor's First person view draws the same ones)
 /** (Re)build the first-person pistol in the finish you wear, with the hands of your side's uniform. */
 /** The HUD editor's 'Gun and hands' settings (hudlayout.js): the screen offset in pixels becomes an offset at the gun's depth; depth, scale, rotation, field of view and hand colours follow. */
 let vmHudKey = '';
@@ -887,7 +886,7 @@ function applyViewmodelHud() {
   GUN_X = (GUN_X0 + v.dx * perPx) * depth; GUN_Y = (GUN_Y0 - v.dy * perPx) * depth; GUN_SCALE = GUN_SCALE0 * v.s;
   if (gunRifle) gunRifle.scale.setScalar(GUN_SCALE);
   if (vmHands) { vmHands.scale.setScalar(GUN_SCALE); vmHands.visible = v.hands; }
-  for (const x of vmMats) x.m.color.set(x.glove ? v.hand || 0x17181a : v.sleeve || vmSleeve0);
+  for (const x of vmMats) { const c = x.glove ? v.hand : v.sleeve; if (x.base) x.m.color.copy(x.base); if (x.base) { if (c) x.m.color.set(c); } else x.m.color.set(c || (x.glove ? 0x17181a : vmSleeve0)); } // the real arms keep their own colours unless the editor sets one
   gun.userData.hudHide = v.hide;
 }
 /** The gun's per-frame motion: idle sway, recoil (kick), the muzzle flash and the support hand (comes up when a skill is ready, or always / never as set in the HUD editor). */
@@ -901,6 +900,7 @@ function updateViewmodel(dt, now, anyReady) {
   gun.userData.flash.visible = flashT > 0;
   vmReadyK += ((v.left === 'always' ? 1 : v.left === 'off' ? 0 : anyReady ? 1 : 0) - vmReadyK) * Math.min(1, dt * 12);
   updateViewGun(gunRifle, vmReadyK); // the dev's one-handed and two-handed pistol numbers, blended with the other hand coming up
+  if (vmRig && vmHands.visible) vmRig.update(vmReadyK, t); // the real arms take the hold (same animator as the third-person body)
   if (vmRight) applyViewHand(vmRight, vmReadyK); // the dev's hand numbers (Models > First person), one-handed and ready blended
   if (vmLeft) { applyViewHand(vmLeft, vmReadyK, LEFT_AWAY.map((c) => c * (1 - vmReadyK))); vmLeft.visible = vmReadyK > 0.02; }
 }
@@ -936,9 +936,9 @@ function setViewGun(look) {
   vmSleeve0 = sleeve; vmMats = [];
   vmHands = new THREE.Group();
   vmHands.scale.setScalar(GUN_SCALE);
-  vmRight = buildViewHand(1, sleeve); vmHands.add(vmRight);
-  vmLeft = buildViewHand(-1, sleeve);
-  vmHands.add(vmLeft);
+  const H = makeHands(look, sleeve, colorOf((() => { try { return myTeam; } catch { return 0; } })())); // the real arms of the body you play as; the procedural ones until its model has loaded
+  vmMats = H.mats; vmRig = H.rig; vmRight = H.right; vmLeft = H.left;
+  vmHands.add(vmRight, vmLeft);
   gun.add(vmHands);
   vmHudKey = ''; // the editor's colours and visibility go onto the new hands
 }
