@@ -12,7 +12,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // ---- rivalry hook: only real, signed-in players on opposite teams
 {
   const seen = [];
-  const room = new Room(2, 'olympus', { onRivalKill: (r, k, v) => seen.push([k.uid, v.uid]) });
+  const room = new Room(2, 'hubplaza', { onRivalKill: (r, k, v) => seen.push([k.uid, v.uid]) });
   const a = room.players.find((p) => p.team === 0), b = room.players.find((p) => p.team === 1), mate = room.players.find((p) => p.team === 0 && p !== a);
   a.isBot = false; a.uid = 'amy'; b.isBot = false; b.uid = 'ben'; mate.isBot = false; mate.uid = 'cat';
   room.kill(b, a, false);
@@ -29,7 +29,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // ---- room hooks
 {
   const calls = [];
-  const room = new Room(2, 'olympus', { onStats: (r, w) => calls.push(w) });
+  const room = new Room(2, 'hubplaza', { onStats: (r, w) => calls.push(w) });
   const a = room.players.find((p) => p.team === 0), b = room.players.find((p) => p.team === 1), mate = room.players.find((p) => p.team === 0 && p !== a);
   room.kill(b, a, false); // b is a bot: worth nothing
   assert.equal(a.sKills, 0, 'bot kills give no stats');
@@ -41,10 +41,10 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   room.scores = [2, 0];
   room.endRound(0);
   assert.deepEqual(calls, [0], 'onStats must fire once at match end with the winner');
-  const range = new Room(2, 'olympus', { onStats: () => calls.push('x'), noStats: true });
+  const range = new Room(2, 'hubplaza', { onStats: () => calls.push('x'), noStats: true });
   range.scores = [2, 0]; range.endRound(0);
   assert.deepEqual(calls, [0], 'noStats rooms never report');
-  const ffa = new Room('ffa', 'necropolis', { onStats: (r, w) => calls.push(`ffa${w}`) });
+  const ffa = new Room('ffa', 'dust2', { onStats: (r, w) => calls.push(`ffa${w}`) });
   ffa.players[3].kills = 30; ffa.endFfa();
   assert.deepEqual(calls, [0, `ffa${ffa.players[3].team}`]);
 }

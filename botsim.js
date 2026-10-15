@@ -2,14 +2,14 @@
 // Used by the Bot training tab's "training session" and by scripts/train-bots.mjs.
 import { Room } from './game.js';
 import { DT } from './sim.js';
-import { MAPS, TEAM_MAP_IDS } from './maps.js';
+import { MAPS, TEAM_MAP_IDS, DEFAULT_MAP } from './maps.js';
 
 /**
  * Plays one 2v2 / 3v3 match. `brains` = [brainForTeam0, brainForTeam1] ({params, maps, levelMix}), or null for the live brain.
  * Calls `tick()` (may be async) every `slice` sim ticks so a server can stay responsive; resolves with the result.
  */
-export async function playMatch({ mode = 2, map = 'olympus', level = 'normal', brains = null, rounds = 2, time = 60, maxSeconds = 600, slice = 0, yieldFn = null } = {}) {
-  const room = new Room(mode, MAPS[map] ? map : 'olympus', { private: true, bots: level, custom: { rounds, time, kills: 10, skills: true } });
+export async function playMatch({ mode = 2, map = DEFAULT_MAP, level = 'normal', brains = null, rounds = 2, time = 60, maxSeconds = 600, slice = 0, yieldFn = null } = {}) {
+  const room = new Room(mode, MAPS[map] ? map : DEFAULT_MAP, { private: true, bots: level, custom: { rounds, time, kills: 10, skills: true } });
   if (brains) room.brainTeams = brains;
   const maxTicks = Math.round(maxSeconds / DT);
   let n = 0;

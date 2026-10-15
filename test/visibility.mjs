@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { Room } from '../game.js';
 import { rayWalls, useMap } from '../sim.js';
 
-const room = new Room(2, 'olympus');
-useMap('olympus');
+const room = new Room(2, 'hubplaza');
+useMap('hubplaza');
 const A = room.players.find((p) => p.team === 0);
 const B = room.players.find((p) => p.team === 1);
 const mate = room.players.find((p) => p.team === 0 && p !== A);
@@ -25,7 +25,7 @@ for (let x = -28; x <= 28 && !hide; x += 2) {
     if (e.hid) hide = { x, z };
   }
 }
-assert.ok(hide, 'olympus has places an enemy can stand without being seen');
+assert.ok(hide, 'hubplaza has places an enemy can stand without being seen');
 
 room.time += 5;
 B.x = hide.x; B.z = hide.z;
@@ -93,7 +93,7 @@ room.phase = 'live';
 }
 // FFA: only your own eyes count
 {
-  const f = new Room('ffa', 'necropolis');
+  const f = new Room('ffa', 'dust2');
   for (const p of f.players) { p.isBot = false; p.alive = true; }
   f.phase = 'live'; f.phaseT = 0;
   const v = f.players[0];

@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.26.2'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.27.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -112,13 +112,46 @@ export let ARENA = MAPS[DEFAULT_MAP].size; // half-extent of the current map's s
 let curMap = DEFAULT_MAP;
 let curDef = MAPS[DEFAULT_MAP];
 export function useMap(id) {
-  if (id === curMap) return;
-  const m = MAPS[id] || MAPS[DEFAULT_MAP];
-  curMap = MAPS[id] ? id : DEFAULT_MAP;
-  WALLS = m.walls;
-  HAZARDS = m.hazards;
-  ARENA = m.size;
-  curDef = m;
+  if (id !== curMap) {
+    const m = MAPS[id] || MAPS[DEFAULT_MAP];
+    curMap = MAPS[id] ? id : DEFAULT_MAP;
+    WALLS = m.walls;
+    HAZARDS = m.hazards;
+    ARENA = m.size;
+    curDef = m;
+  }
+  syncGrid(); // an edited map (same id, new pieces) gets a fresh index
+}
+
+// A big map (Dust2 has over a thousand pieces) is indexed in a coarse grid so a move, a floor lookup or a shot only looks at the pieces
+// near it. Small maps are scanned as before. The index is rebuilt when the pieces change.
+const GRID_CELL = 4, GRID_PAD = 1.2, GRID_MIN = 30;
+const GRIDS = new WeakMap();
+let GRID = null;
+const wallSig = (W) => { let s = W.length; for (const w of W) s += w.minX * 3 + w.maxX * 5 + w.minZ * 7 + w.maxZ * 11 + w.h * 13 + (w.y0 || 0) * 17 + (w.ramp ? 19 : 0); return s; };
+function syncGrid() {
+  if (WALLS.length < GRID_MIN) { GRID = null; return; }
+  const sig = wallSig(WALLS) + ARENA * 1000;
+  let g = GRIDS.get(WALLS);
+  if (!g || g.sig !== sig) {
+    const o = -ARENA - 4, n = Math.ceil((2 * ARENA + 8) / GRID_CELL), lists = Array.from({ length: n * n }, () => []);
+    const idx = Array.from({ length: n * n }, () => []);
+    WALLS.forEach((w, k) => {
+      const x0 = Math.max(0, Math.floor((w.minX - GRID_PAD - o) / GRID_CELL)), x1 = Math.min(n - 1, Math.floor((w.maxX + GRID_PAD - o) / GRID_CELL));
+      const z0 = Math.max(0, Math.floor((w.minZ - GRID_PAD - o) / GRID_CELL)), z1 = Math.min(n - 1, Math.floor((w.maxZ + GRID_PAD - o) / GRID_CELL));
+      for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) { lists[iz * n + ix].push(w); idx[iz * n + ix].push(k); }
+    });
+    g = { sig, o, n, lists, idx, stamp: new Uint32Array(WALLS.length), tick: 0, walls: WALLS };
+    GRIDS.set(WALLS, g);
+  }
+  GRID = g;
+}
+/** The pieces that can touch a point (all of them on a small map). */
+function wallsNear(x, z) {
+  if (!GRID) return WALLS;
+  const ix = Math.floor((x - GRID.o) / GRID_CELL), iz = Math.floor((z - GRID.o) / GRID_CELL);
+  if (ix < 0 || iz < 0 || ix >= GRID.n || iz >= GRID.n) return WALLS;
+  return GRID.lists[iz * GRID.n + ix];
 }
 
 /** Team spawn for the current map (team 1 is team 0 rotated 180 degrees). */
@@ -139,7 +172,9 @@ export const ffaSpawnCount = () => (curDef.ffaSpawns || []).length || 1;
 // ---------------------------------------------------------------- movement
 // A wall is a box from `y0` (default 0, the ground) to `h`. A walkway is a box with y0 > 0 (players walk under it and stand on it);
 // a ramp (`ramp`: 'px' | 'nx' | 'pz' | 'nz', the way it rises) slopes from y0 at its low end to h at its high end and is solid below.
-export const STEP_UP = 0.45; // how much higher than the feet a ramp or kerb can be and still be walked onto
+export const STEP_UP = 0.45; // how much higher than the feet a ramp can be and still be walked onto
+export const STEP_DECK = 0.45; // a deck (walkway) edge that is a little higher than the feet is stepped onto like a ramp (where ramp rows meet a deck)
+const stepOf = (w) => (w.ramp ? STEP_UP : w.y0 ? STEP_DECK : 0.05);
 /** Height of a wall's top surface at (x, z) (the point is clamped into the footprint). */
 export function wallTop(w, x, z) {
   if (!w.ramp) return w.h;
@@ -160,21 +195,32 @@ const wallBottom = (w) => (w.ramp ? 0 : w.y0 || 0);
 /** Height of the floor under a point for something at height y (the ground, a kerb, a ramp or a walkway it can step onto). */
 export function floorAt(x, z, y) {
   let f = 0;
-  for (const w of WALLS) {
+  for (const w of wallsNear(x, z)) {
     if (x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
     const top = wallTop(w, x, z);
-    if (top > f && y >= top - (w.ramp ? STEP_UP : 0.02)) f = top;
+    if (top > f && y >= top - (w.ramp ? STEP_UP : w.y0 ? STEP_DECK : 0.02)) f = top;
+  }
+  return f;
+}
+
+/** The height a spawn at (x, z) stands on: the top of a ramp or walkway there (a map may spread spawns over raised floors), else the ground. */
+export function spawnHeight(x, z) {
+  let f = 0;
+  for (const w of wallsNear(x, z)) {
+    if (!(w.ramp || w.y0) || x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
+    const top = wallTop(w, x, z);
+    if (top > f) f = top;
   }
   return f;
 }
 
 export function resolveWalls(p) {
   for (let iter = 0; iter < 2; iter++) {
-    for (const w of WALLS) {
+    for (const w of wallsNear(p.x, p.z)) {
       const cx = Math.min(Math.max(p.x, w.minX), w.maxX);
       const cz = Math.min(Math.max(p.z, w.minZ), w.maxZ);
       const top = w.ramp ? wallTop(w, cx, cz) : w.h;
-      if (p.y >= top - (w.ramp ? STEP_UP : 0.05)) continue; // feet above the top (or able to step onto it): no horizontal collision
+      if (p.y >= top - stepOf(w)) continue; // feet above the top (or able to step onto it): no horizontal collision
       if (w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05) continue; // walking under a walkway
       const dx = p.x - cx, dz = p.z - cz;
       const d2 = dx * dx + dz * dz;
@@ -246,6 +292,16 @@ export function unstick(p) {
           if (!wallOverlap(p)) found = true;
         }
       }
+      // deep inside a big block (Dust 2 has large solid masses): look farther out, in coarser steps
+      for (let r = 8; r <= ARENA * 1.5 && !found; r += 0.5) {
+        const n = Math.ceil(r * 8);
+        for (let k = 0; k < n && !found; k++) {
+          const a = (k / n) * Math.PI * 2;
+          p.x = Math.min(Math.max(ox + Math.cos(a) * r, -lim), lim);
+          p.z = Math.min(Math.max(oz + Math.sin(a) * r, -lim), lim);
+          if (!wallOverlap(p)) found = true;
+        }
+      }
       if (!found) { p.x = ox; p.z = oz; return true; }
     }
   }
@@ -254,11 +310,11 @@ export function unstick(p) {
 
 /** The first wall the player's body (circle of PLAYER_R) overlaps at its current height, or null. */
 function wallOverlap(p) {
-  for (const w of WALLS) {
+  for (const w of wallsNear(p.x, p.z)) {
     const cx = Math.min(Math.max(p.x, w.minX), w.maxX);
     const cz = Math.min(Math.max(p.z, w.minZ), w.maxZ);
     const top = w.ramp ? wallTop(w, cx, cz) : w.h;
-    if (p.y >= top - (w.ramp ? STEP_UP : 0.05)) continue;
+    if (p.y >= top - stepOf(w)) continue;
     if (w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05) continue;
     const dx = p.x - cx, dz = p.z - cz;
     if (dx * dx + dz * dz < (PLAYER_R - 0.02) * (PLAYER_R - 0.02)) return w;
@@ -299,7 +355,7 @@ export function stepPlayer(p, inp, dt) {
   const nf = floorAt(p.x, p.z, p.y);
   if (ny <= nf) { ny = nf; p.vy = 0; }
   if (p.vy > 0) { // head against the underside of a walkway
-    for (const w of WALLS) {
+    for (const w of wallsNear(p.x, p.z)) {
       if (!w.y0 || w.ramp || p.x < w.minX || p.x > w.maxX || p.z < w.minZ || p.z > w.maxZ) continue;
       if (p.y + PLAYER_H <= w.y0 + 0.02 && ny + PLAYER_H > w.y0) { ny = w.y0 - PLAYER_H; p.vy = 0; }
     }
@@ -339,22 +395,51 @@ function slab(o, d, mn, mx) {
   return _t.min <= _t.max;
 }
 
+/** Distance along the ray to one piece, or Infinity. */
+function hitWall(w, ox, oy, oz, dx, dy, dz, maxT) {
+  _t.min = 0; _t.max = maxT;
+  if (!slab(ox, dx, w.minX, w.maxX)) return Infinity;
+  if (!slab(oy, dy, w.ramp ? 0 : w.y0 || 0, w.h)) return Infinity;
+  if (!slab(oz, dz, w.minZ, w.maxZ)) return Infinity;
+  let t = _t.min;
+  if (w.ramp) { // inside the box, but only solid below the slope: find where the ray goes under it
+    const f = (tt) => oy + dy * tt - wallTop(w, ox + dx * tt, oz + dz * tt);
+    const fa = f(_t.min), fb = f(_t.max);
+    if (fa > 0) { if (fb >= 0) return Infinity; t = _t.min + (_t.max - _t.min) * fa / (fa - fb); }
+  }
+  return t;
+}
 /** Distance to the nearest wall along the ray, or Infinity. */
 export function rayWalls(ox, oy, oz, dx, dy, dz, maxT) {
   let best = Infinity;
-  for (const w of WALLS) {
-    _t.min = 0; _t.max = maxT;
-    if (!slab(ox, dx, w.minX, w.maxX)) continue;
-    if (!slab(oy, dy, w.ramp ? 0 : w.y0 || 0, w.h)) continue;
-    if (!slab(oz, dz, w.minZ, w.maxZ)) continue;
-    let t = _t.min;
-    if (w.ramp) { // inside the box, but only solid below the slope: find where the ray goes under it
-      const f = (tt) => oy + dy * tt - wallTop(w, ox + dx * tt, oz + dz * tt);
-      const fa = f(_t.min), fb = f(_t.max);
-      if (fa > 0) { if (fb >= 0) continue; t = _t.min + (_t.max - _t.min) * fa / (fa - fb); }
+  const G = GRID;
+  if (G) {
+    const n = G.n, o = G.o;
+    let ix = Math.floor((ox - o) / GRID_CELL), iz = Math.floor((oz - o) / GRID_CELL);
+    if (ix >= 0 && iz >= 0 && ix < n && iz < n) {
+      const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+      let tx = Math.abs(dx) < 1e-9 ? Infinity : ((ix + (dx > 0 ? 1 : 0)) * GRID_CELL + o - ox) / dx;
+      let tz = Math.abs(dz) < 1e-9 ? Infinity : ((iz + (dz > 0 ? 1 : 0)) * GRID_CELL + o - oz) / dz;
+      const ddx = Math.abs(dx) < 1e-9 ? Infinity : GRID_CELL / Math.abs(dx), ddz = Math.abs(dz) < 1e-9 ? Infinity : GRID_CELL / Math.abs(dz);
+      const mark = ++G.tick;
+      for (;;) {
+        const c = iz * n + ix, list = G.lists[c], ids = G.idx[c];
+        for (let k = 0; k < list.length; k++) {
+          const id = ids[k];
+          if (G.stamp[id] === mark) continue;
+          G.stamp[id] = mark;
+          const t = hitWall(list[k], ox, oy, oz, dx, dy, dz, maxT);
+          if (t < best) best = t;
+        }
+        const next = Math.min(tx, tz);
+        if (next > best || next > maxT) break;
+        if (tx < tz) { ix += stepX; tx += ddx; } else { iz += stepZ; tz += ddz; }
+        if (ix < 0 || iz < 0 || ix >= n || iz >= n) break;
+      }
+      return best;
     }
-    if (t < best) best = t;
   }
+  for (const w of WALLS) { const t = hitWall(w, ox, oy, oz, dx, dy, dz, maxT); if (t < best) best = t; }
   return best;
 }
 

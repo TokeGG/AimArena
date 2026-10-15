@@ -35,15 +35,15 @@ assert.deepEqual(cleanAnim({ v2: 1, bones: { head: { rx: 5 } } }), { bones: { he
 assert.deepEqual(cleanAnim({ hold: { rx: -9, re: -0.15, bogus: 2 } }), { hold: { rx: -2.2 } });
 // custom maps: validated against the template, registered into the pick lists, hidden when deleted
 assert.ok(cleanCustomMap({ from: 'range', walls: [] }, MAPS).error, 'range cannot be a template');
-assert.ok(cleanCustomMap({ from: 'olympus', walls: [{ minX: 5, maxX: 1, minZ: 0, maxZ: 1, h: 3 }] }, MAPS).error);
-assert.ok(cleanCustomMap({ from: 'olympus', walls: [{ minX: 0, maxX: 500, minZ: 0, maxZ: 1, h: 3 }] }, MAPS).error);
-const c = cleanCustomMap({ from: 'olympus', name: 'Mine <b>', walls: [{ minX: 0, maxX: 3, minZ: 0, maxZ: 3, h: 3, kind: 'weird' }] }, MAPS);
+assert.ok(cleanCustomMap({ from: 'hubplaza', walls: [{ minX: 5, maxX: 1, minZ: 0, maxZ: 1, h: 3 }] }, MAPS).error);
+assert.ok(cleanCustomMap({ from: 'hubplaza', walls: [{ minX: 0, maxX: 500, minZ: 0, maxZ: 1, h: 3 }] }, MAPS).error);
+const c = cleanCustomMap({ from: 'hubplaza', name: 'Mine <b>', walls: [{ minX: 0, maxX: 3, minZ: 0, maxZ: 3, h: 3, kind: 'weird' }] }, MAPS);
 assert.equal(c.walls[0].kind, 'cover'); assert.ok(!c.name.includes('<'));
-assert.ok(registerCustomMap({ id: 'c_abc123', from: 'olympus', name: c.name, walls: c.walls }));
+assert.ok(registerCustomMap({ id: 'c_abc123', from: 'hubplaza', name: c.name, walls: c.walls }));
 assert.ok(MAPS.c_abc123.custom && MAPS.c_abc123.walls.length === 1 && TEAM_MAP_IDS.includes('c_abc123'));
-assert.equal(MAPS.olympus.walls.length > 1, true, 'the template keeps its walls');
+assert.equal(MAPS.hubplaza.walls.length > 1, true, 'the template keeps its walls');
 hideCustomMap('c_abc123'); assert.ok(!TEAM_MAP_IDS.includes('c_abc123') && MAPS.c_abc123, 'deleted maps leave the lists but stay known');
-assert.ok(!registerCustomMap({ id: 'olympus', from: 'olympus', walls: [] }), 'ids must look like c_xxxx');
+assert.ok(!registerCustomMap({ id: 'hubplaza', from: 'hubplaza', walls: [] }), 'ids must look like c_xxxx');
 
 // the Warrior is the default body
 assert.equal(DEFAULT_MODEL, 'urban'); assert.ok(MODELS.urban); assert.equal(DEFAULT_LOOK.model, 'urban');

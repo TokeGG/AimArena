@@ -193,99 +193,55 @@ Press, then shoot: that shot deals 2x damage (6s to use it).
 
 ## Maps
 
-9 built-in maps.
+5 built-in maps.
 
 | Map | Mode | Size | Walls | Hazards | About |
 | --- | --- | --- | --- | --- | --- |
-| [Temple of Zeus](#map-olympus) | team | 60 × 60 m | 37 | 0 | Balanced marble ruins around a central temple |
-| [Hades' Foundry](#map-foundry) | team | 40 × 40 m | 21 | 1 | Tiny corner-to-corner arena around a lava pit |
-| [Frostpeak Ruins](#map-frostpeak) | team | 84 × 84 m | 79 | 0 | Huge open glacier, long sight lines, sniper spires |
-| [Gladiator Colosseum](#map-colosseum) | team | 56 × 56 m | 33 | 0 | Round sand arena: pillar ring, low arcs, central plinth |
-| [Agora Market](#map-agora) | team | 48 × 48 m | 29 | 0 | Compact square with stalls, fast flanks |
-| [Ember Dunes](#map-dunes) | team | 76 × 76 m | 71 | 0 | Wide desert ruins, dune ridges and broken arches |
-| [Necropolis](#map-necropolis) | free-for-all | 96 × 96 m | 121 | 3 | Sprawling graveyard city for free-for-all deathmatch |
-| [Ashpit](#map-ashpit) | free-for-all | 64 × 64 m | 55 | 1 | Free-for-all ring around a lava pit, bridges and pillars |
+| [Hub Plaza](#map-hubplaza) | team | 60 × 60 m | 28 | 0 | Medium plaza: fight for the raised hub in the middle |
+| [Cellblock](#map-cellblock) | team | 44 × 44 m | 37 | 0 | Small and tight: narrow corridors, doors and corners |
+| [Highline](#map-highline) | team | 84 × 84 m | 43 | 0 | Large and open: high catwalks, long ramps, long sight lines |
+| [Dust 2](#map-dust2) | free-for-all | 118 × 118 m | 1284 | 0 | The whole Dust2 layout as a big free-for-all arena |
 | [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
 
-### Temple of Zeus <a id="map-olympus"></a>
+### Hub Plaza <a id="map-hubplaza"></a>
 
-Balanced marble ruins around a central temple
+Medium plaza: fight for the raised hub in the middle
 
-- Id: `olympus`
+- Id: `hubplaza`
 - Mode: team
 - Arena: 60 × 60 m
-- Walls: 1 temple, 6 shield, 6 low, 20 cover, 2 walkway, 2 ramp
+- Walls: 3 walkway, 9 cover, 6 shield, 6 ramp, 4 low
 - Hazards: none
 
-### Hades' Foundry <a id="map-foundry"></a>
+### Cellblock <a id="map-cellblock"></a>
 
-Tiny corner-to-corner arena around a lava pit
+Small and tight: narrow corridors, doors and corners
 
-- Id: `foundry`
+- Id: `cellblock`
 - Mode: team
-- Arena: 40 × 40 m
-- Walls: 3 walkway, 2 shield, 4 ramp, 8 cover, 4 low
-- Hazards: lava
+- Arena: 44 × 44 m
+- Walls: 25 cover, 6 shield, 6 low
+- Hazards: none
 
-### Frostpeak Ruins <a id="map-frostpeak"></a>
+### Highline <a id="map-highline"></a>
 
-Huge open glacier, long sight lines, sniper spires
+Large and open: high catwalks, long ramps, long sight lines
 
-- Id: `frostpeak`
+- Id: `highline`
 - Mode: team
 - Arena: 84 × 84 m
-- Walls: 63 cover, 2 shield, 10 low, 2 walkway, 2 ramp
+- Walls: 5 walkway, 2 shield, 22 cover, 6 ramp, 8 low
 - Hazards: none
 
-### Gladiator Colosseum <a id="map-colosseum"></a>
+### Dust 2 <a id="map-dust2"></a>
 
-Round sand arena: pillar ring, low arcs, central plinth
+The whole Dust2 layout as a big free-for-all arena
 
-- Id: `colosseum`
-- Mode: team
-- Arena: 56 × 56 m
-- Walls: 1 temple, 6 shield, 14 cover, 8 low, 2 walkway, 2 ramp
-- Hazards: none
-
-### Agora Market <a id="map-agora"></a>
-
-Compact square with stalls, fast flanks
-
-- Id: `agora`
-- Mode: team
-- Arena: 48 × 48 m
-- Walls: 13 cover, 6 shield, 6 low, 2 walkway, 2 ramp
-- Hazards: none
-
-### Ember Dunes <a id="map-dunes"></a>
-
-Wide desert ruins, dune ridges and broken arches
-
-- Id: `dunes`
-- Mode: team
-- Arena: 76 × 76 m
-- Walls: 53 cover, 2 shield, 10 low, 2 temple, 2 walkway, 2 ramp
-- Hazards: none
-
-### Necropolis <a id="map-necropolis"></a>
-
-Sprawling graveyard city for free-for-all deathmatch
-
-- Id: `necropolis`
+- Id: `dust2`
 - Mode: free-for-all
-- Arena: 96 × 96 m
-- Walls: 37 low, 64 cover, 12 temple, 4 walkway, 4 ramp
-- Hazards: lava, lava, lava
-
-### Ashpit <a id="map-ashpit"></a>
-
-Free-for-all ring around a lava pit, bridges and pillars
-
-- Id: `ashpit`
-- Mode: free-for-all
-- Arena: 64 × 64 m
-- Walls: 3 walkway, 4 ramp, 42 cover, 2 temple, 4 low
-- Hazards: lava
+- Arena: 118 × 118 m
+- Walls: 459 ramp, 288 walkway, 536 cover, 1 low
+- Hazards: none
 
 ### Practice Range <a id="map-range"></a>
 

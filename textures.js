@@ -437,8 +437,10 @@ function lava(S) {
 }
 
 /** Build every texture of one arena style. Returns canvases only: { wall, wallDark, sand, sandDark, floor, lava }. */
+// the Dust2 styles (kit.js) draw their real textures from a pack; until it has loaded they show a plain stand-in
+const STAND_IN = { dust: 'sandstone', duststeel: 'crypt', dustcobble: 'brick' };
 export function makeSurfaceSet(style, theme, floorCss, S = 512) {
-  const make = STYLES[style] || STYLES.marble;
+  const make = STYLES[style] || STYLES[STAND_IN[style]] || STYLES.marble;
   const set = make(S, theme, floorCss);
   set.lava = { color: lava(256) };
   return set;

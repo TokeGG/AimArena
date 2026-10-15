@@ -17,9 +17,9 @@ const messy = cleanBrain({ params: { nearMul: 500, bogus: 3 }, levelMix: { easy:
 assert.equal(messy.params.nearMul, PARAM.nearMul.max); assert.equal(messy.params.bogus, undefined); assert.ok(!messy.maps.nope);
 // levels use a share of what was learned
 const b = emptyBrain(); b.params.headAim = 0.6;
-assert.ok(Math.abs(resolveParams(b, 'hard', 'olympus').headAim - 0.6) < 1e-9);
-assert.ok(Math.abs(resolveParams(b, 'easy', 'olympus').headAim - 0.6 * LEVEL_MIX.easy) < 1e-9);
-assert.ok(resolveParams(b, 'normal', 'olympus').farMul * 1 >= 0.4);
+assert.ok(Math.abs(resolveParams(b, 'hard', 'hubplaza').headAim - 0.6) < 1e-9);
+assert.ok(Math.abs(resolveParams(b, 'easy', 'hubplaza').headAim - 0.6 * LEVEL_MIX.easy) < 1e-9);
+assert.ok(resolveParams(b, 'normal', 'hubplaza').farMul * 1 >= 0.4);
 // learning steps are slow and bounded
 const e = ema('nearMul', 1, 50, 1); assert.ok(e > 1 && e <= 1 + 0.1 * (PARAM.nearMul.max - PARAM.nearMul.min) + 1e-9);
 
@@ -32,8 +32,8 @@ for (let i = 0; i < 5; i++) { Object.assign(L.obs.acc, JSON.parse(JSON.stringify
 assert.ok(L.brain.params.crouchRate > 0 && L.brain.params.headAim > 0, 'learned something');
 const hv = L.brain.params.headAim; L.setLock('headAim', true); Object.assign(L.obs.acc, JSON.parse(JSON.stringify(A))); L.update(); assert.equal(L.brain.params.headAim, hv, 'locked numbers stay');
 L.setPaused(true); const cr = L.brain.params.crouchRate; Object.assign(L.obs.acc, JSON.parse(JSON.stringify(A))); L.update(); assert.equal(L.brain.params.crouchRate, cr, 'paused learning does not move numbers');
-for (let i = 0; i < 400; i++) heatAdd(L.brain, 'olympus', 'fights', 10, 10, 1);
-const g = heatGoal('olympus', () => 0.5, L.brain); assert.ok(g && Math.hypot(g.x - 10, g.z - 10) < 8, 'heat goal near the fights');
+for (let i = 0; i < 400; i++) heatAdd(L.brain, 'hubplaza', 'fights', 10, 10, 1);
+const g = heatGoal('hubplaza', () => 0.5, L.brain); assert.ok(g && Math.hypot(g.x - 10, g.z - 10) < 8, 'heat goal near the fights');
 L.reset('all'); assert.equal(L.brain.params.crouchRate, PARAM.crouchRate.def); assert.equal(L.brain.params.headAim, hv, 'a locked number keeps its value on reset');
 
 // stored brain survives a restart; the file text round-trips
@@ -45,20 +45,20 @@ assert.equal(cleanBrain(JSON.parse(brainText(L2.brain))).params.turnMul, 1.3);
 // replays: people in a recorded match teach the bots; a bots-only match teaches nothing
 const frames = []; let x = 0;
 for (let i = 0; i < 300; i++) { x += (i % 8 < 4 ? 0.3 : -0.3); frames.push({ ph: 'live', ev: [], p: [{ id: 1, tm: 0, b: 0, x, y: 0, z: 10, hp: 100, mh: 100, a: 1, sf: (i % 20 < 10 ? 16 : 0) }, { id: 2, tm: 1, b: 1, x: 0, y: 0, z: -2, hp: 100, mh: 100, a: 1, sf: 0 }] }); }
-const L3 = createBotLearner(); assert.ok(L3.studyReplay({ meta: { map: 'olympus', hz: 10 }, frames }) > 0); L3.update(); assert.ok(L3.brain.human.updates === 1);
-assert.equal(createBotLearner().studyReplay({ meta: { map: 'olympus', hz: 10 }, frames: frames.map((f) => ({ ...f, p: f.p.map((p) => ({ ...p, b: 1 })) })) }), 0);
+const L3 = createBotLearner(); assert.ok(L3.studyReplay({ meta: { map: 'hubplaza', hz: 10 }, frames }) > 0); L3.update(); assert.ok(L3.brain.human.updates === 1);
+assert.equal(createBotLearner().studyReplay({ meta: { map: 'hubplaza', hz: 10 }, frames: frames.map((f) => ({ ...f, p: f.p.map((p) => ({ ...p, b: 1 })) })) }), 0);
 
 // a live room: a person fighting a bot is observed; private and bot-only rooms are not
-const room = new Room(2, 'olympus', { bots: 'normal' });
+const room = new Room(2, 'hubplaza', { bots: 'normal' });
 const L4 = createBotLearner();
 for (let i = 0; i < 5; i++) { room.step(); L4.observeRoom(room); }
 assert.ok(L4.obs.obs >= 0);
-const priv = new Room(2, 'olympus', { private: true, bots: 'normal' }); for (let i = 0; i < 5; i++) { priv.step(); L4.observeRoom(priv); } assert.equal(L4.obs.obs, 0);
+const priv = new Room(2, 'hubplaza', { private: true, bots: 'normal' }); for (let i = 0; i < 5; i++) { priv.step(); L4.observeRoom(priv); } assert.equal(L4.obs.obs, 0);
 
 // the brain changes how bots play without breaking a match (bots with extreme numbers still finish a headless match)
 const wild = emptyBrain(); wild.levelMix = { easy: 1, normal: 1, hard: 1, insane: 1 };
 for (const p of PARAMS) wild.params[p.id] = p.max;
-const r = await playMatch({ mode: 2, map: 'olympus', level: 'normal', brains: [wild, emptyBrain()], rounds: 1, time: 20, maxSeconds: 120 });
+const r = await playMatch({ mode: 2, map: 'hubplaza', level: 'normal', brains: [wild, emptyBrain()], rounds: 1, time: 20, maxSeconds: 120 });
 assert.ok(r.finished && r.teams.length === 2);
 const ts = await trainingSession({ a: wild, b: emptyBrain(), matches: 2, rounds: 1, time: 15 }); assert.equal(ts.rows.length, 2);
 
@@ -85,7 +85,7 @@ try {
   d = await j('/api/admin/botbrain', { op: 'pause', on: true }); assert.equal(d.paused, true);
   d = await j('/api/admin/botbrain', { op: 'export' }); assert.equal(JSON.parse(d.text).params.turnMul, 1.25);
   d = await j('/api/admin/botbrain', { op: 'commit' }); assert.equal(d.ok, false); assert.match(d.error, /GITHUB_TOKEN/);
-  d = await j('/api/admin/botbrain', { op: 'train', matches: 1, map: 'olympus' }); assert.ok(d.ok && d.train.running);
+  d = await j('/api/admin/botbrain', { op: 'train', matches: 1, map: 'hubplaza' }); assert.ok(d.ok && d.train.running);
   for (let i = 0; i < 240 && d.train.running; i++) { await new Promise((rr) => setTimeout(rr, 500)); d = await j('/api/admin/botbrain'); }
   assert.ok(!d.train.running && d.train.rows.length === 1, 'training session finished');
 } finally { srv.kill(); }

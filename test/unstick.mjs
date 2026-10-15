@@ -1,30 +1,38 @@
 // A player must never end a step inside a wall: arena-edge cover, walkway undersides, spawns and teleports.
 import assert from 'node:assert/strict';
-import { useMap, stepPlayer, resolveWalls, unstick, WALLS, ARENA, PLAYER_H, PLAYER_R, wallTop, STEP_UP, MAP_IDS, DT, spawnPoint, ffaSpawn, ffaSpawnCount, MAPS, applyRules } from '../sim.js';
+import { useMap, stepPlayer, resolveWalls, unstick, WALLS, ARENA, PLAYER_H, PLAYER_R, wallTop, STEP_UP, STEP_DECK, MAP_IDS, DT, spawnPoint, ffaSpawn, ffaSpawnCount, MAPS, applyRules } from '../sim.js';
 
 // the same definition of "inside" the headless bot matches use
 function inside(p) {
   for (const w of WALLS) {
-    const top = w.ramp ? wallTop(w, p.x, p.z) - (STEP_UP - 0.05) : w.h;
+    const top = w.ramp ? wallTop(w, p.x, p.z) - (STEP_UP - 0.05) : w.y0 ? w.h - (STEP_DECK - 0.05) : w.h;
     if (p.y < top - 0.05 && !(w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05) && p.x > w.minX + 0.05 && p.x < w.maxX - 0.05 && p.z > w.minZ + 0.05 && p.z < w.maxZ - 0.05) return w;
   }
   return null;
 }
 const mk = (o = {}) => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dvx: 0, dvz: 0, dashT: 0, speed: 7, ...o });
 
-// ---- 1. cover that sits less than a body width from the arena edge (Hades' Foundry pillars)
-useMap('foundry');
-for (const sx of [-1, 1]) {
-  for (let x = 18.9; x <= ARENA; x += 0.05) for (let z = -1.4; z <= 1.4; z += 0.05) {
-    const p = mk({ x: sx * x, z });
-    resolveWalls(p);
-    assert.ok(!inside(p), `pillar at the edge: ${JSON.stringify(p)}`);
+// ---- 1. cover that sits less than a body width from the arena edge
+for (const id of ['cellblock', 'hubplaza', 'highline']) {
+  useMap(id);
+  let edge = 0;
+  for (const w of WALLS) {
+    if (w.y0 || w.ramp || Math.max(Math.abs(w.minX), Math.abs(w.maxX), Math.abs(w.minZ), Math.abs(w.maxZ)) < ARENA - 0.9) continue;
+    edge++;
+    for (let x = w.minX - 1; x <= w.maxX + 1; x += 0.1) for (let z = w.minZ - 1; z <= w.maxZ + 1; z += 0.1) {
+      const p = mk({ x: Math.max(-ARENA, Math.min(ARENA, x)), z: Math.max(-ARENA, Math.min(ARENA, z)) });
+      if (inside(p)) continue;
+      resolveWalls(p);
+      assert.ok(!inside(p), `${id}: cover at the edge: ${JSON.stringify(p)}`);
+    }
   }
+  assert.ok(id !== 'cellblock' || edge > 0, 'cellblock has cover at the arena edge to test');
 }
 
 // ---- 2. a head that goes up into the underside of a walkway (jump + dash at its edge)
+useMap('hubplaza');
 {
-  const p = mk({ x: 1.2343439676319812, y: 0.43351037102596224, z: -1.353285562652912, vy: 4.468791118978214, dvx: -24.52257279502381, dvz: 8.639642557001896, dashT: 0.1166666666666667 });
+  const p = mk({ x: 3.2343439676319812, y: 0.43351037102596224, z: -3.353285562652912, vy: 4.468791118978214, dvx: -24.52257279502381, dvz: 8.639642557001896, dashT: 0.1166666666666667 });
   for (let i = 0; i < 30; i++) { stepPlayer(p, { mx: 0, mz: 0, yaw: 0, jump: false }, DT); assert.ok(!inside(p), `walkway underside at step ${i}: ${JSON.stringify(p)}`); }
 }
 
@@ -63,7 +71,7 @@ assert.equal(PLAYER_R, 0.45);
 {
   let a = 99;
   const rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  for (const id of ['foundry', 'olympus', 'ashpit']) {
+  for (const id of ['cellblock', 'hubplaza', 'highline', 'dust2']) {
     useMap(id);
     for (let trial = 0; trial < 4000; trial++) {
       const w = WALLS[Math.floor(rnd() * WALLS.length)];

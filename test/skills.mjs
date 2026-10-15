@@ -1,6 +1,7 @@
 // Unit tests for the status-effect skills, using two hand-placed players.
 import assert from 'node:assert/strict';
 import { Room } from '../game.js';
+import { MAPS } from '../maps.js';
 import { LOOK_PARTS, levelFor, xpForLevel, clampLook, unlocksAt, LOOK_UNLOCK, DEFAULT_LOOK, loadoutCost, LOADOUT_BUDGET, SPELLS, fillDesc, describeRaw, skillNumbers, applySpellFields, stepPlayer, DT, EYE_H, MODELS, sanitizeLook, randomLook, encodeLook, decodeLook } from '../sim.js';
 
 function setup(loadout, model = 'urban') {
@@ -306,19 +307,21 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   assert.equal(m.enemy.dashT, 0, 'missed shockwave pushed someone');
 }
 
-// ---- Lava hazard (Hades' Foundry): standing in the pit burns anyone, with no kill credit
+// ---- Lava hazard: standing in a pit burns anyone, with no kill credit (no map ships with a pit now, so one is added to Cellblock for the test)
+MAPS.cellblock.hazards.push({ x: 0, z: 0, r: 7.5 });
+try {
 {
-  const room = new Room(2, 'foundry');
+  const room = new Room(2, 'cellblock');
   const p = room.players.find((q) => q.team === 0);
   const foe = room.players.find((q) => q.team === 1);
   for (const o of room.players) { o.isBot = false; if (o !== p && o !== foe) o.alive = false; }
   room.phase = 'live'; room.phaseT = 0; room.roundT = 999;
-  p.x = 1; p.z = 1; p.y = 0;
+  p.x = 3; p.z = 3; p.y = 0;
   const hp0 = p.hp;
   idle(room, 60);
   assert.ok(hp0 - p.hp > 8, `lava did too little damage (${hp0 - p.hp})`);
   assert.ok(p.burnT >= 0);
-  const q = new Room(2, 'foundry');
+  const q = new Room(2, 'cellblock');
   const r = q.players.find((x) => x.team === 0);
   const foe2 = q.players.find((x) => x.team === 1);
   for (const o of q.players) { o.isBot = false; if (o !== r && o !== foe2) o.alive = false; }
@@ -327,6 +330,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   idle(q, 60);
   assert.equal(r.hp, h1, 'player away from the pit lost HP');
 }
+} finally { MAPS.cellblock.hazards.length = 0; }
 
 // ---- Ammo: 15 rounds, one shot per second, kills refill +5 (cap 30), nothing fires when empty
 {
@@ -371,7 +375,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
     const { room, shooter } = setup(['grapple', 'dash', 'heal']);
     act(room, shooter, [shooter.x, 20, shooter.z - 1], { q: true }); // aim at the sky
     assert.ok(shooter.cd[0] <= 1.05, 'failed grapple should not spend the cooldown');
-    // olympus wall near the middle: find one and aim at it from 15m away
+    // hubplaza wall near the middle: find one and aim at it from 15m away
     const { WALLS } = await import('../sim.js');
     const w = WALLS.find((x) => x.h >= 3 && x.maxX - x.minX > 2 && Math.abs(x.minZ + x.maxZ) < 40);
     shooter.x = (w.minX + w.maxX) / 2; shooter.z = w.maxZ + 14; shooter.y = 0; shooter.cd[0] = 0;
@@ -510,7 +514,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
 
 // ---- Rematch vote shortens the post-match wait only when every human agrees
 {
-  const room = new Room(2, 'olympus');
+  const room = new Room(2, 'hubplaza');
   const [a, b] = room.players.filter((p) => p.team === 0);
   a.isBot = false; b.isBot = false;
   room.scores = [2, 0]; room.endRound(0);

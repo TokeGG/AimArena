@@ -1,7 +1,7 @@
 // Bot navigation. A grid of 1 m cells with two layers: the ground, and the tops of ramps and walkways (so bots can climb a ramp, run along
 // a walkway and come down again). Routes come from a distance field (Dijkstra with real step costs, a soft cost next to walls and walkway
 // edges), and the way bots follow it is straightened: they head for the farthest point of the route they can walk to in a straight line.
-import { MAPS } from './maps.js';
+import { MAPS, DEFAULT_MAP } from './maps.js';
 import { wallTop, rayWalls, STEP_UP } from './sim.js';
 
 export const NAV_CLEAR = 0.6; // a cell is blocked when a player standing at its centre would touch a wall
@@ -21,31 +21,48 @@ const sigOf = (m) => {
 function build(id, m) {
   const half = m.size, N = half * 2, NN = N * N;
   const blocked = new Uint8Array(NN), near = new Uint8Array(NN), up = new Uint8Array(NN), edge = new Uint8Array(NN), h1 = new Float32Array(NN);
+  const tall = new Float32Array(NN); // top of the tallest ground piece that blocks a cell (a crate on a deck blocks the deck too)
   const hazards = m.hazards || [];
+  const cellsIn = (x0, x1, z0, z1, fn) => { // every cell whose centre lies strictly inside the box
+    const ix0 = Math.max(0, Math.floor(x0 + half)), ix1 = Math.min(N - 1, Math.floor(x1 + half)), iz0 = Math.max(0, Math.floor(z0 + half)), iz1 = Math.min(N - 1, Math.floor(z1 + half));
+    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+      const cx = -half + ix + 0.5, cz = -half + iz + 0.5;
+      if (cx > x0 && cx < x1 && cz > z0 && cz < z1) fn(iz * N + ix, cx, cz);
+    }
+  };
   for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
-    const cx = -half + ix + 0.5, cz = -half + iz + 0.5, c = iz * N + ix;
-    let b = Math.abs(cx) > half - NAV_CLEAR || Math.abs(cz) > half - NAV_CLEAR;
-    for (const w of m.walls) {
-      if (b) break;
-      if (w.y0 && !w.ramp) continue; // walkways: the ground under them is free
-      // a ramp is open at its low end (that is where the climb starts) and a wall on its other sides
-      const lo = w.ramp ? NAV_CLEAR * 0 : NAV_CLEAR;
-      const eMinX = w.ramp === 'px' ? lo : NAV_CLEAR, eMaxX = w.ramp === 'nx' ? lo : NAV_CLEAR, eMinZ = w.ramp === 'pz' ? lo : NAV_CLEAR, eMaxZ = w.ramp === 'nz' ? lo : NAV_CLEAR;
-      if (cx > w.minX - eMinX && cx < w.maxX + eMaxX && cz > w.minZ - eMinZ && cz < w.maxZ + eMaxZ) b = true;
-    }
-    if (!b) for (const h of hazards) if (Math.hypot(cx - h.x, cz - h.z) < h.r + NAV_CLEAR) { b = true; break; }
-    blocked[c] = b ? 1 : 0;
-    // the upper layer: walkway tops and ramp surfaces (inset from the sides, so a cell is somewhere a player fits)
+    const cx = -half + ix + 0.5, cz = -half + iz + 0.5;
+    if (Math.abs(cx) > half - NAV_CLEAR || Math.abs(cz) > half - NAV_CLEAR) blocked[iz * N + ix] = 1;
+  }
+  const upper = []; // ramps and walkways: the surfaces a player can walk on above the ground
+  for (const w of m.walls) {
+    if (w.y0 && !w.ramp) { upper.push(w); continue; } // walkways: the ground under them is free
+    // a ramp is open at its low end (that is where the climb starts) and a wall on its other sides
+    const lo = w.ramp ? 0 : NAV_CLEAR;
+    const eMinX = w.ramp === 'px' ? lo : NAV_CLEAR, eMaxX = w.ramp === 'nx' ? lo : NAV_CLEAR, eMinZ = w.ramp === 'pz' ? lo : NAV_CLEAR, eMaxZ = w.ramp === 'nz' ? lo : NAV_CLEAR;
+    cellsIn(w.minX - eMinX, w.maxX + eMaxX, w.minZ - eMinZ, w.maxZ + eMaxZ, (c) => { blocked[c] = 1; if (!w.ramp && w.h > tall[c]) tall[c] = w.h; });
+    if (w.ramp) upper.push(w);
+  }
+  for (const h of hazards) cellsIn(h.x - h.r - NAV_CLEAR, h.x + h.r + NAV_CLEAR, h.z - h.r - NAV_CLEAR, h.z + h.r + NAV_CLEAR, (c, cx, cz) => { if (Math.hypot(cx - h.x, cz - h.z) < h.r + NAV_CLEAR) blocked[c] = 1; });
+  // the upper layer: a cell is on it where a player standing there (a body's width of surface around the centre) is held up by a ramp or walkway
+  const bucket = new Map();
+  for (const w of upper) {
+    const ix0 = Math.max(0, Math.floor(w.minX + half - 0.5)), ix1 = Math.min(N - 1, Math.floor(w.maxX + half + 0.5)), iz0 = Math.max(0, Math.floor(w.minZ + half - 0.5)), iz1 = Math.min(N - 1, Math.floor(w.maxZ + half + 0.5));
+    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) { const c = iz * N + ix; let l = bucket.get(c); if (!l) bucket.set(c, l = []); l.push(w); }
+  }
+  const surf = (list, x, z) => {
     let best = -1;
-    for (const w of m.walls) {
-      let ok = false;
-      if (w.ramp) {
-        const alongX = w.ramp === 'px' || w.ramp === 'nx';
-        ok = alongX ? cx > w.minX && cx < w.maxX && cz > w.minZ + 0.45 && cz < w.maxZ - 0.45 : cz > w.minZ && cz < w.maxZ && cx > w.minX + 0.45 && cx < w.maxX - 0.45;
-      } else if (w.y0) ok = cx > w.minX + 0.45 && cx < w.maxX - 0.45 && cz > w.minZ + 0.45 && cz < w.maxZ - 0.45;
-      if (ok) best = Math.max(best, wallTop(w, cx, cz));
-    }
-    if (best >= 0) { up[c] = 1; h1[c] = best; }
+    for (const w of list) if (x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ) { const t = wallTop(w, x, z); if (t > best) best = t; }
+    return best;
+  };
+  const R = 0.45;
+  for (const [c, list] of bucket) {
+    const ix = c % N, iz = (c - ix) / N, cx = -half + ix + 0.5, cz = -half + iz + 0.5;
+    const h = surf(list, cx, cz);
+    if (h < 0 || tall[c] > h + 0.05) continue;
+    let ok = true;
+    for (const [dx, dz] of [[R, 0], [-R, 0], [0, R], [0, -R]]) { const s = surf(list, cx + dx, cz + dz); if (s < 0 || Math.abs(s - h) > 0.6) { ok = false; break; } }
+    if (ok) { up[c] = 1; h1[c] = h; }
   }
   for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
     const c = iz * N + ix;
@@ -68,7 +85,7 @@ export function useNav(mapId) {
   if (!g || g.sig !== sigOf(m)) { g = build(mapId, m); cache.set(mapId, g); }
   G = g;
 }
-useNav('olympus');
+useNav(DEFAULT_MAP);
 
 export const navCellOf = (x, z) => {
   const ix = Math.max(0, Math.min(G.N - 1, Math.floor(x + G.half))), iz = Math.max(0, Math.min(G.N - 1, Math.floor(z + G.half)));
@@ -84,7 +101,7 @@ export function navPos(node) {
 /** The node under a position: the upper layer when the feet are up on a ramp or walkway, else the ground (nearest free cell). */
 export function navNodeAt(x, y, z) {
   const cell = navCellOf(x, z);
-  if (y > 0.5) {
+  if (y > 0.5 || (G.up[cell] && Math.abs(G.h1[cell] - y) < 0.25)) { // up on a ramp or deck (the low foot of a ramp counts too)
     const ix0 = cell % G.N, iz0 = (cell - ix0) / G.N;
     let best = -1, bd = 1e9;
     for (let r = 0; r <= 1; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
@@ -131,7 +148,7 @@ function neighbours(node, fn) {
 }
 
 // a small binary heap of [cost, node]
-const heapC = new Float64Array(1 << 16), heapN = new Int32Array(1 << 16);
+const heapC = new Float64Array(1 << 19), heapN = new Int32Array(1 << 19);
 let heapLen = 0;
 function push(cost, node) {
   let i = heapLen++;

@@ -6,12 +6,12 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import { Room } from '../game.js';
-import { stepPlayer, DT, ARENA, WALLS, useMap, wallTop, PLAYER_H, STEP_UP } from '../sim.js';
+import { stepPlayer, DT, ARENA, WALLS, useMap, wallTop, PLAYER_H, STEP_UP, STEP_DECK } from '../sim.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // ------------------------------------------------------------ 1. bot-only matches
-for (const [mode, mapId] of [[2, 'olympus'], [3, 'olympus'], [2, 'foundry'], [3, 'foundry'], [3, 'frostpeak'], [2, 'frostpeak'], [2, 'colosseum'], [3, 'colosseum'], [2, 'agora'], [3, 'dunes']]) {
+for (const [mode, mapId] of [[2, 'hubplaza'], [3, 'hubplaza'], [2, 'cellblock'], [3, 'cellblock'], [3, 'highline'], [2, 'highline']]) {
   const room = new Room(mode, mapId);
   assert.equal(room.players.length, mode * 2);
   let matchEnds = 0, rounds = 0, shots = 0, hits = 0, kills = 0, timeouts = 0;
@@ -37,7 +37,7 @@ for (const [mode, mapId] of [[2, 'olympus'], [3, 'olympus'], [2, 'foundry'], [3,
       assert.ok(Math.abs(p.x) <= ARENA && Math.abs(p.z) <= ARENA, 'player left the arena');
       for (const w of WALLS) {
         // ramps are solid below their slope, walkways only between their underside and top
-        const top = w.ramp ? wallTop(w, p.x, p.z) - (STEP_UP - 0.05) : w.h; // a ramp can be stepped onto from STEP_UP below
+        const top = w.ramp ? wallTop(w, p.x, p.z) - (STEP_UP - 0.05) : w.y0 ? w.h - (STEP_DECK - 0.05) : w.h; // a ramp can be stepped onto from STEP_UP below
         if (p.y < top - 0.05 && !(w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05)) {
           const inside = p.x > w.minX + 0.05 && p.x < w.maxX - 0.05 && p.z > w.minZ + 0.05 && p.z < w.maxZ - 0.05;
           assert.ok(!inside, `player inside a wall ${JSON.stringify([p.x, p.y, p.z, w])}`);
@@ -52,7 +52,7 @@ for (const [mode, mapId] of [[2, 'olympus'], [3, 'olympus'], [2, 'foundry'], [3,
 }
 
 // ------------------------------------------------------------ 2. movement sanity
-useMap('olympus');
+useMap('hubplaza');
 {
   const p = { x: -28, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dvx: 0, dvz: 0, dashT: 0 };
   for (let i = 0; i < 120; i++) stepPlayer(p, { mx: 0, mz: 1, yaw: -Math.PI / 2, jump: false }, DT); // walk +X for 2s
@@ -131,11 +131,11 @@ try {
     const got = [];
     w2.onmessage = (e) => got.push(JSON.parse(e.data));
     await new Promise((r, j) => { w2.onopen = r; w2.onerror = j; });
-    w2.send(JSON.stringify({ t: 'join', name: 'MapTester', mode: 2, map: 'foundry', team: 1, queue: 'quick', loadout: ['shockwave', 'bind', 'dash'], model: 'warden' }));
+    w2.send(JSON.stringify({ t: 'join', name: 'MapTester', mode: 2, map: 'cellblock', team: 1, queue: 'quick', loadout: ['shockwave', 'bind', 'dash'], model: 'warden' }));
     await new Promise((r) => setTimeout(r, 300));
     const w = got.find((m) => m.t === 'welcome');
-    assert.ok(w, 'no welcome for foundry');
-    assert.equal(w.map, 'foundry');
+    assert.ok(w, 'no welcome for cellblock');
+    assert.equal(w.map, 'cellblock');
     assert.equal(w.team, 1, 'team choice ignored');
     assert.equal(w.ranked, false);
     w2.close();
@@ -147,12 +147,12 @@ try {
     const got = [];
     w3.onmessage = (e) => got.push(JSON.parse(e.data));
     await new Promise((r, j) => { w3.onopen = r; w3.onerror = j; });
-    w3.send(JSON.stringify({ t: 'join', name: 'FfaTester', mode: 'ffa', map: 'olympus', queue: 'ranked', team: 1, loadout: ['pushback', 'bind', 'dash'], model: 'urban' }));
+    w3.send(JSON.stringify({ t: 'join', name: 'FfaTester', mode: 'ffa', map: 'hubplaza', queue: 'ranked', team: 1, loadout: ['pushback', 'bind', 'dash'], model: 'urban' }));
     await new Promise((r) => setTimeout(r, 500));
     const w = got.find((m) => m.t === 'welcome');
     assert.ok(w, 'no welcome for ffa');
     assert.equal(w.mode, 'ffa');
-    assert.equal(w.map, 'necropolis', 'ffa must use an ffa map');
+    assert.equal(w.map, 'dust2', 'ffa must use an ffa map');
     assert.equal(w.ranked, false, 'ffa must not be ranked');
     const snap = got.filter((m) => m.t === 's').pop();
     assert.equal(snap.p.length, 8);
@@ -194,7 +194,7 @@ try {
     const rm = [];
     rw.onmessage = (e) => rm.push(JSON.parse(e.data));
     await new Promise((r, j) => { rw.onopen = r; rw.onerror = j; });
-    rw.send(JSON.stringify({ t: 'join', name: 'ignored', mode: 2, map: 'colosseum', queue: 'ranked', token: li.token, loadout: ['dash', 'heal', 'shield'], model: 'vanguard' }));
+    rw.send(JSON.stringify({ t: 'join', name: 'ignored', mode: 2, map: 'highline', queue: 'ranked', token: li.token, loadout: ['dash', 'heal', 'shield'], model: 'vanguard' }));
     await new Promise((r) => setTimeout(r, 1200));
     assert.ok(rm.find((m) => m.t === 'queue'), 'no queue message');
     assert.ok(!rm.find((m) => m.t === 'welcome'), 'placed too early');
@@ -202,14 +202,14 @@ try {
     const rwl = rm.find((m) => m.t === 'welcome');
     assert.ok(rwl, 'ranked search never produced a match');
     assert.equal(rwl.ranked, true);
-    assert.equal(rwl.map, 'colosseum');
+    assert.equal(rwl.map, 'highline');
     assert.equal(rwl.name, 'RankTest');
     assert.equal(rwl.rating, 1000);
     // cancel path: leave before being placed
     rw.close();
     const cw = new WebSocket(`ws://localhost:${port}`);
     await new Promise((r, j) => { cw.onopen = r; cw.onerror = j; });
-    cw.send(JSON.stringify({ t: 'join', mode: 3, map: 'frostpeak', queue: 'ranked', token: li.token }));
+    cw.send(JSON.stringify({ t: 'join', mode: 3, map: 'highline', queue: 'ranked', token: li.token }));
     await new Promise((r) => setTimeout(r, 400));
     cw.send(JSON.stringify({ t: 'cancel' }));
     await new Promise((r) => setTimeout(r, 300));
