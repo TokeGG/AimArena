@@ -10,12 +10,12 @@ import { holdButton } from './modelwin.js';
 const ITEMS = { pistol: 'Pistol (in your hands)', flash: 'Muzzle flash point', handR: 'Right hand and arm', handL: 'Left hand and arm' };
 const RAD = Math.PI / 180;
 
-export function makeFpEditor({ el, root, state, onEdit }) {
+export function makeFpEditor({ el, root, state, onEdit, look = null }) {
   const wrap = el('div', 'mw2'); const st = { sel: null, mode: 'slide', speed: 1, close: false };
   const bar = el('div', 'mw2-tools'), panes = el('div', 'mw2-panes'), move = el('div', 'mw2-move'); wrap.append(bar, panes, move);
   const mkPane = (tag) => { const pane = el('div', 'mw2-pane'), cv = el('canvas'); cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;border:0;border-radius:0;cursor:pointer'; pane.append(cv, el('div', 'mw2-tag', tag)); const col = el('div', 'mw2-col'); col.appendChild(pane); panes.appendChild(col); return { pane, cv }; };
   const L = mkPane('First person: edit'), R = mkPane('As the game draws it');
-  const vmL = makeFpScene(L.cv), vmR = makeFpScene(R.cv);
+  const vmL = makeFpScene(L.cv, look), vmR = makeFpScene(R.cv, look);
   const box = new THREE.Box3Helper(new THREE.Box3(), 0xffd24a); box.visible = false; vmL.scene.add(box);
   const hold = (n) => root[n] || {};
   const slotName = (item) => (item === 'handR' ? 'handR' : 'handL') + (state() === 'ready' ? 'Ready' : '');
