@@ -117,8 +117,9 @@ function decalTexture(t, map) {
     };
     for (const sp of map.spawns || []) {
       spot(sp.x, sp.z, 3.2, 'rgba(59,130,255,.34)');
-      spot(-sp.x, -sp.z, 3.2, 'rgba(255,84,54,.34)');
+      if (!map.spawns2) spot(-sp.x, -sp.z, 3.2, 'rgba(255,84,54,.34)');
     }
+    for (const sp of map.spawns2 || []) spot(sp.x, sp.z, 3.2, 'rgba(255,84,54,.34)');
     for (const sp of map.ffaSpawns || []) spot(sp.x, sp.z, 1.6, 'rgba(212,167,58,.26)');
     // centre emblem: accent rings + rays (not on the Dust2 styles)
     if (!(map.style || '').startsWith('dust')) {
@@ -577,7 +578,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   }
   flushBatches(scene);
   // team banners on the wall behind each team's spawn (none in free-for-all)
-  if (map.spawns) {
+  if (map.spawns && !visual) {
     const cx = map.spawns.reduce((a, q) => a + q.x, 0) / map.spawns.length;
     const cz = map.spawns.reduce((a, q) => a + q.z, 0) / map.spawns.length;
     for (const team of [0, 1]) {

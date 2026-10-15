@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.29.9",
+  "date": "2026-10-15",
+  "at": "2026-10-15T21:00:00Z",
+  "title": "Custom maps with 3D models",
+  "changes": [
+   "Custom maps can now carry their own 3D model, with the author credited, and can be made for teams or free-for-all."
+  ]
+ },
+ {
   "version": "0.29.8",
   "date": "2026-10-15",
   "at": "2026-10-15T20:00:00Z",

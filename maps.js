@@ -288,6 +288,7 @@ export function registerCustomMap(def) {
   if (look.textures) map.textures = look.textures;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
+  if (def.imp === true) applyImported(map, def, look);
   if (!preview) delete map.range;
   const known = !!MAPS[def.id];
   MAPS[def.id] = map;
@@ -296,6 +297,24 @@ export function registerCustomMap(def) {
   if (look.hidden) UNLISTED.add(def.id); // a draft: not in the pick lists until it is published
   relist();
   return true;
+}
+/** Maps made from an uploaded 3D model (the map importer): own size, own kind, own arena model, credit. */
+export const MODEL_URL = /^\/uploads\/map\/m[0-9a-f]{10}\.glb$/;
+export const PREVIEW_MODEL_URL = '/uploads/map/mpreview00.glb'; // (the editor's preview of a model that is not uploaded yet; arenamodel.js preloads it)
+function applyImported(map, def, look) {
+  const sz = Math.round(Number(def.size));
+  if (sz >= 16 && sz <= 100) map.size = sz;
+  map.imp = true; map.ffa = def.ffa === true;
+  if (typeof def.credit === 'string' && def.credit.trim()) map.credit = def.credit.trim().slice(0, 300);
+  delete map.visual;
+  if (look.visual !== false && (MODEL_URL.test(def.model) || def.model === PREVIEW_MODEL_URL)) map.visual = { model: def.model, rev: Number(def.mrev) || 1, ...(typeof def.cap === 'string' && /^#[0-9a-fA-F]{6}$/.test(def.cap) ? { cap: def.cap } : {}) };
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  if (map.ffa) { delete map.spawns; delete map.spawns2; map.ffaSpawns = Array.isArray(def.ffaSpawns) && def.ffaSpawns.length ? copy(def.ffaSpawns) : [{ x: 0, z: 0 }]; }
+  else {
+    delete map.ffaSpawns;
+    map.spawns = Array.isArray(def.spawns) && def.spawns.length ? copy(def.spawns) : [{ x: 0, z: 0, yaw: 0 }];
+    if (Array.isArray(def.spawns2) && def.spawns2.length) map.spawns2 = copy(def.spawns2); else delete map.spawns2;
+  }
 }
 // ---- which maps are on offer. UNLISTED: deleted custom maps, drafts and editor previews. MAP_OFF: the owner's switches per map
 // { mapId: { m2, m3, ffa, ranked, quick } } where `false` means off (a missing key is on). A map off in every mode of its kind leaves the pick lists.

@@ -369,7 +369,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       if (i === focus) { g.strokeStyle = '#ffd24a'; g.lineWidth = 2; g.strokeRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * sc, r.d * sc); g.lineWidth = 1; }
     });
     g.globalAlpha = 1;
-    for (const sp of m.spawns || []) { g.fillStyle = '#3b82ff'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 3.5, 0, 7); g.fill(); g.fillStyle = '#ff5436'; g.beginPath(); g.arc(X(-sp.x), Z(-sp.z), 3.5, 0, 7); g.fill(); }
+    for (const sp of m.spawns || []) { g.fillStyle = '#3b82ff'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 3.5, 0, 7); g.fill(); if (!m.spawns2) { g.fillStyle = '#ff5436'; g.beginPath(); g.arc(X(-sp.x), Z(-sp.z), 3.5, 0, 7); g.fill(); } }
+    for (const sp of m.spawns2 || []) { g.fillStyle = '#ff5436'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 3.5, 0, 7); g.fill(); }
     for (const sp of m.ffaSpawns || []) { g.fillStyle = '#5be08d'; g.beginPath(); g.arc(X(sp.x), Z(sp.z), 3, 0, 7); g.fill(); }
   };
   /** A small top-down picture of a map for the pick list (the same colours as the editor's 2D view). */
@@ -379,7 +380,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     for (const h of m.hazards || []) { g.fillStyle = '#d4551f'; g.beginPath(); g.arc(X(h.x), X(h.z), h.r * k, 0, 7); g.fill(); }
     for (const w of [...m.walls].sort((a, b) => (a.y0 || 0) - (b.y0 || 0))) { g.fillStyle = COLORS[w.kind] || '#8a7a5a'; g.fillRect(X(w.minX), X(w.minZ), Math.max(1.5, (w.maxX - w.minX) * k), Math.max(1.5, (w.maxZ - w.minZ) * k)); }
     const dot = (x, z, col) => { g.fillStyle = col; g.beginPath(); g.arc(X(x), X(z), 3, 0, 7); g.fill(); };
-    for (const sp of m.spawns || []) { dot(sp.x, sp.z, '#3b82ff'); dot(-sp.x, -sp.z, '#ff5436'); }
+    for (const sp of m.spawns || []) { dot(sp.x, sp.z, '#3b82ff'); if (!m.spawns2) dot(-sp.x, -sp.z, '#ff5436'); }
+    for (const sp of m.spawns2 || []) dot(sp.x, sp.z, '#ff5436');
     for (const sp of m.ffaSpawns || []) dot(sp.x, sp.z, '#5be08d');
     return c;
   };
@@ -387,6 +389,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     nav.innerHTML = '';
     const q = search.value.trim().toLowerCase();
     const addMap = $el('button', 'dgold', '+ New map'); addMap.style.margin = '2px 0 6px'; addMap.onclick = () => newMapForm(); nav.appendChild(addMap);
+    if (canImport()) { const imp3 = $el('button', 'dgold', 'Import map model (.glb)'); imp3.id = 'mapimportbtn'; imp3.style.margin = '0 0 6px'; imp3.onclick = () => openImport(null); nav.appendChild(imp3); }
     const listed = (id) => !MAPS[id].custom || TEAM_MAP_IDS.includes(id) || FFA_MAP_IDS.includes(id) || MAPS[id].hidden || MAP_OFF[id];
     for (const [title, ffa, custom] of [['My maps', null, true], ['Team maps', false, false], ['Free-for-all maps', true, false]]) {
       const ids = Object.keys(MAPS).filter((id) => (custom ? MAPS[id].custom && listed(id) : !MAPS[id].custom && !!MAPS[id].ffa === ffa) && (!q || MAPS[id].name.toLowerCase().includes(q)));
@@ -403,6 +406,13 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       }
     }
   };
+  const canImport = () => isOwner || (may('mapimport') && may('maps'));
+  const openImport = async (file) => { // the map importer: a .glb model becomes a playable custom map (mapimportui.js)
+    const { importWizard } = await import('/mapimportui.js');
+    importWizard({ detail, api, say, file, token, onSaved: (map) => { registerCustomMap(map); mapSel = map.id; rows = toRows(MAPS[mapSel].walls); spSt = null; lookSt = null; say('Imported. It is under My maps.'); paint(); } });
+  };
+  root.addEventListener('dragover', (e) => { if (page === 'maps' && canImport() && e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault(); });
+  root.addEventListener('drop', (e) => { const f = page === 'maps' && canImport() && e.dataTransfer && [...e.dataTransfer.files].find((x) => /\.glb$/i.test(x.name)); if (f) { e.preventDefault(); openImport(f); } });
   const newMapForm = () => {
     detail.innerHTML = '';
     const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', 'New map')); detail.appendChild(head);
@@ -449,7 +459,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     if (!rows.length && m.walls.length) rows = toRows(m.walls);
     if (lookSt && lookSt.id !== mapSel) lookSt = null;
     const curFrom = lookSt ? lookSt.from : (m.custom ? m.from : mapSel), baseMap = MAPS[curFrom] || m;
-    const SZ = baseMap.size, CV = Math.max(380, Math.min(620, (detail.clientWidth || 900) - 280)), FFA = !!baseMap.ffa;
+    const SZ = m.imp ? m.size : baseMap.size, CV = Math.max(380, Math.min(620, (detail.clientWidth || 900) - 280)), FFA = m.imp ? !!m.ffa : !!baseMap.ffa;
     if (!spSt || spSt.id !== mapSel) spSt = { id: mapSel, team: JSON.parse(JSON.stringify(m.spawns || [])), ffa: JSON.parse(JSON.stringify(m.ffaSpawns || [])) };
     const spList = () => (FFA ? spSt.ffa : spSt.team);
     let snap = 0.5, hist = [JSON.stringify({ rows, sp: spSt })], hi = 0, S = new Set(), drag = null, dirty = !!lookSt, mode = 'pieces', ssel = -1, mirror = !FFA;
@@ -460,6 +470,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const sel = () => { let p = -1; for (const i of S) p = i; return p; }; // the piece the side panel shows: the last one picked
     const selOne = () => (S.size === 1 ? sel() : -1);
     const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', m.name)); detail.appendChild(head);
+    if (m.credit) { const cr = $el('div', 'dsummary dcredit', `Model credit: ${m.credit}`); cr.id = 'mapcredit'; detail.appendChild(cr); }
     detail.appendChild($el('div', 'dsummary', `${m.tagline || ''} · ${SZ * 2} m wide · ${FFA ? 'free-for-all' : 'teams'}. Drag on empty ground to draw a piece, drag a piece to move it, drag its handles to resize.`));
     // header bar (like MMO's editor): undo / redo / snap / mirror / export / import
     const bar = $el('div', 'dmapbar');
@@ -545,7 +556,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     detail.appendChild($el('div', 'dmaphelp', ''));
     detail.lastChild.innerHTML = '<b>Wheel</b> zoom at the mouse · <b>right / middle drag</b> or <b>Space+drag</b> pan · <b>Shift+click</b> add to selection, <b>Shift+drag</b> box select · <b>Del</b> delete · <b>Arrows</b> nudge (Shift: 2 m) · <b>D</b> duplicate · <b>Ctrl+C / X / V</b> copy, cut, paste (between maps too) · <b>G</b> grid · <b>R</b> turn a ramp · <b>M</b> mirror · <b>Ctrl+A</b> all · <b>Ctrl+Z / Ctrl+Y</b> undo / redo · <b>Esc</b> deselect · <b>0</b> fit · drop a map .json here to open it';
     let view = null; // the 3D view sits under the editor while it is on
-    const defOf = () => ({ from: curFrom, name: m.name, ffa: FFA, walls: toWalls(), spawns: spSt.team, ffaSpawns: spSt.ffa, style: lk.style, colors: lk.colors });
+    const defOf = () => ({ from: curFrom, name: m.name, ffa: FFA, walls: toWalls(), spawns: spSt.team, ffaSpawns: spSt.ffa, style: lk.style, colors: lk.colors, ...(m.imp ? { imp: true, size: m.size, model: m.visual ? m.visual.model : undefined, spawns2: m.spawns2, cap: m.visual && m.visual.cap } : {}) });
     const show3 = () => { if (view) view.setSelection([...S].map((i) => toWalls()[i]).filter(Boolean)); };
     view3.onclick = () => {
       if (view) { view.dispose(); view.el.remove(); view = null; view3.classList.remove('on'); view3.textContent = '3D view'; return; }
@@ -622,7 +633,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       const pts = spawnPts(); if (!pts.length || rows.length > MAX_PIECES) return auditOut;
       const walls = toWalls().map((w) => cleanWallPiece(w, SZ + 4).wall).filter(Boolean);
       try {
-        registerCustomMap({ id: 'c_prevw1', name: 'audit', from: curFrom, walls, spawns: spSt.team, ffaSpawns: spSt.ffa }); hideCustomMap('c_prevw1');
+        registerCustomMap({ id: 'c_prevw1', name: 'audit', from: curFrom, walls, spawns: spSt.team, ffaSpawns: spSt.ffa, ...(m.imp ? { imp: true, size: m.size, ffa: !!m.ffa, spawns2: m.spawns2 } : {}) }); hideCustomMap('c_prevw1');
         const was = navG && navG.id; useNav('c_prevw1');
         const Gn = navG, NN = Gn.NN, N = Gn.N, seen = new Uint8Array(NN * 2); // own flood fill over nav's grid (ground layer + ramp / walkway tops)
         const hAt = (p) => { let h = 0; for (const w of walls) if ((w.ramp || w.y0) && !w.roof && p.x >= w.minX && p.x <= w.maxX && p.z >= w.minZ && p.z <= w.maxZ) h = Math.max(h, wallTop(w, p.x, p.z)); return h; }; // spawns may stand on decks
