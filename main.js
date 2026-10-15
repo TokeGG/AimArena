@@ -4,7 +4,7 @@ import { AMMO_MAX,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
-import { LEGACY_NAMES, mapAllowed } from '/maps.js';
+import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
 import { makeHands, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
@@ -18,7 +18,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.7';
+const CLIENT_VERSION = '0.29.8';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -772,7 +772,7 @@ function renderMenu() {
     const m = MAPS[id], t = m.theme;
     const b = document.createElement('button');
     b.className = 'mapcard' + (!cfg.rnd && chosenMap() === id ? ' on' : '');
-    b.innerHTML = `<div class="sw" style="background:linear-gradient(110deg, ${hex(t.haze)}, ${t.floor} 55%, ${hex(t.accent)})"></div><div class="tx"><b>${esc(m.name)}</b><small>${esc(m.tagline)} &middot; ${m.size * 2}m wide</small></div>`;
+    b.innerHTML = `<div class="sw" style="background:${mapSwatch(t)}"></div><div class="tx"><b>${esc(m.name)}</b><small>${esc(m.tagline)} &middot; ${m.size * 2}m wide</small></div>`;
     b.onclick = () => { if (isFfaMode()) cfg.ffaMap = id; else cfg.map = id; cfg.rnd = false; store.set('maprnd', false); renderMenu(); closeSub(); };
     mp.appendChild(b);
   }
@@ -782,7 +782,7 @@ function renderMenu() {
   if (menuMapHook) menuMapHook();
   { const cm = MAPS[chosenMap()], ct = cm.theme;
     $('mapname').textContent = cfg.rnd ? 'Random' : cm.name;
-    $('mapsw').style.background = `linear-gradient(110deg, ${hex(ct.haze)}, ${ct.floor} 55%, ${hex(ct.accent)})`;
+    $('mapsw').style.background = mapSwatch(ct);
     const left = SLOT_COUNT - cfg.loadout.length, sb = $('skillsum');
     sb.classList.toggle('warn', left > 0);
     sb.textContent = left > 0 ? `Pick ${left} more` : cfg.loadout.map((id) => SPELLS[id].name).join(' · '); }

@@ -281,6 +281,7 @@ export function registerCustomMap(def) {
   if (look.style) map.style = look.style;
   if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
   if (look.visual === false || (base.visual && def.rev !== base.visual.rev)) delete map.visual; // (a copy made on an older layout keeps its own pieces)
+  if (look.env) { map.env = look.env; map.theme = applyEnv(map.theme, look.env); }
   if (look.hidden) map.hidden = true;
   if (look.textures) map.textures = look.textures;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
@@ -324,6 +325,16 @@ function relist() {
 export function applyMapOff(raw) { MAP_OFF = cleanMapOff(raw); relist(); return MAP_OFF; }
 // in a browser the owner's switches come from the server (the lists are shared module state, so every menu sees them)
 if (typeof location !== 'undefined' && typeof fetch === 'function') fetch('/api/tuning').then((r) => r.json()).then((j) => { if (j && j.mapoff) applyMapOff(j.mapoff); }).catch(() => {});
+/** A theme with a map's weather (see cleanLook `env`) applied: fog, sun direction, sky top and horizon colours. */
+export function applyEnv(theme, e) {
+  const t = { ...theme };
+  if (e.fogNear) t.fog = [e.fogNear, e.fogFar];
+  if (e.sunAz !== undefined) { const az = e.sunAz * Math.PI / 180, el = e.sunEl * Math.PI / 180; t.sunDir = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]; }
+  if (e.skyTop || e.skyHorizon) t.sky = t.sky.map(([p, c]) => [p, p <= 0.3 && e.skyTop ? e.skyTop : p >= 0.46 && p <= 0.5 && e.skyHorizon ? e.skyHorizon : c]);
+  return t;
+}
+/** Menu picture of a map: sky from top to horizon, then its floor. */
+export function mapSwatch(t) { const hx = (c) => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c; return `linear-gradient(180deg, ${t.sky[0][1]}, ${t.sky[3][1]} 55%, ${hx(t.floor)} 56%, ${hx(t.haze)})`; }
 /** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
 export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone', 'dust', 'duststeel', 'dustcobble'];
 /** Slots a custom map can put its own uploaded tileable picture on (dev panel, Maps > Textures). Each is an /uploads/t<id>.<ext> address. */
@@ -344,6 +355,15 @@ export function cleanLook(raw) {
     const t = {};
     for (const k of TEXTURE_SLOTS) if (typeof raw.textures[k] === 'string' && TEXTURE_URL.test(raw.textures[k])) t[k] = raw.textures[k];
     if (Object.keys(t).length) out.textures = t;
+  }
+  if (raw.env && typeof raw.env === 'object') { // the map's weather: fog distances, sun direction (degrees) and the two sky colours
+    const e = {}, e0 = raw.env, num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : null);
+    const fn = num(e0.fogNear, 10, 300), ff = num(e0.fogFar, 40, 900);
+    if (fn !== null && ff !== null) { e.fogNear = fn; e.fogFar = Math.max(ff, fn + 30); }
+    const az = num(e0.sunAz, 0, 359), el = num(e0.sunEl, 5, 85);
+    if (az !== null && el !== null) { e.sunAz = az; e.sunEl = el; }
+    for (const k of ['skyTop', 'skyHorizon']) if (typeof e0[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(e0[k])) e[k] = e0[k].toLowerCase();
+    if (Object.keys(e).length) out.env = e;
   }
   if (raw.hidden === true) out.hidden = true;
   if (raw.visual === false) out.visual = false; // a map made from one with a real model can leave the model out (the editor's view of the pieces)

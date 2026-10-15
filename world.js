@@ -464,7 +464,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   const sun = new THREE.DirectionalLight(T0.moon[0], T0.moon[1]);
   sun.position.copy(sunDir).multiplyScalar(80 * bk);
   // a soft cool/warm fill from the other side so soldiers keep a readable edge against walls and floor in every mood
-  const fill = new THREE.DirectionalLight(T0.accent || 0xffffff, 0.35);
+  const fill = new THREE.DirectionalLight(T0.accent || 0xffffff, 0.5);
   fill.position.set(-sunDir.x * 50, 30, -sunDir.z * 50);
   if (!map.visual) scene.add(fill);
   const sh = ARENA * 1.2 + 6;
@@ -550,6 +550,19 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
         box(scene, ax ? 0.8 : sz, sz, ax ? sz : 0.8, px, sz / 2, pz, crate);
         box(scene, ax ? 0.86 : sz + 0.06, 0.08, ax ? sz + 0.06 : 0.86, px, sz * 0.8, pz, GOLD_MAT, false);
         if (j === 0) box(scene, ax ? 0.6 : 0.6, 0.55, 0.6, px, sz + 0.28, pz, MARBLE);
+      }
+    }
+  }
+  // glowing trim and wall lamps along the inside of the outer wall (one unshadowed batch, no collision, no real lights)
+  if (!map.visual) {
+    const glowMat = new THREE.MeshBasicMaterial({ color: mix(T0.accent, 0xffffff, 0.25) });
+    for (const [ax, sgn] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
+      const L = ARENA * 2, off = sgn * (ARENA - 0.04);
+      box(scene, ax ? 0.08 : L, 0.14, ax ? L : 0.08, ax ? off : 0, 4.4, ax ? 0 : off, glowMat, false);
+      for (let i = -ARENA + 6; i <= ARENA - 6; i += 12) {
+        const px = ax ? off : i, pz = ax ? i : off, ox = ax ? -sgn * 0.12 : 0, oz = ax ? 0 : -sgn * 0.12;
+        box(scene, ax ? 0.3 : 0.5, 0.9, ax ? 0.5 : 0.3, px + ox, 3.0, pz + oz, MARBLE_DARK);
+        box(scene, ax ? 0.16 : 0.34, 0.5, ax ? 0.34 : 0.16, px + ox * 1.6, 3.0, pz + oz * 1.6, glowMat, false);
       }
     }
   }

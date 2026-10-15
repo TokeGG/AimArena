@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.29.8",
+  "date": "2026-10-15",
+  "at": "2026-10-15T21:00:00Z",
+  "title": "Map polish, part two",
+  "changes": [
+   "Cellblock has a new metal grating floor instead of the dotted one, so soldiers stand out clearly.",
+   "Glowing trim and wall lamps now run along the walls of Cellblock, Hub Plaza, Highline and the Practice Range.",
+   "Map picker pictures now show each map's sky and floor.",
+   "Custom maps can set their own fog, sun direction and sky colours in the map editor."
+  ]
+ },
+ {
   "version": "0.29.7",
   "date": "2026-10-15",
   "at": "2026-10-15T18:00:00Z",

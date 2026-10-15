@@ -478,9 +478,9 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const fitBtn = $el('button', '', 'Fit'); fitBtn.title = 'Show the whole arena (0)';
     bar.append(undo, redo, modeSel, toolSel, snapSel, mirLab, fitBtn, view3, exp, imp, fileIn); detail.appendChild(bar);
     // look: the base map gives sky, floor and spawns; the style picks the textures; a few colours (sky haze, trim, glow, torches) are free
-    const lk = lookSt || { from: curFrom, style: m.style, colors: m.colors, hidden: m.hidden, textures: m.textures };
-    const lookNow = () => ({ style: lk.style, colors: lk.colors, hidden: !!lk.hidden, textures: lk.textures });
-    const setLook = (patch) => { lookSt = { id: mapSel, from: curFrom, style: lk.style, colors: lk.colors ? { ...lk.colors } : undefined, hidden: !!lk.hidden, textures: lk.textures ? { ...lk.textures } : undefined, ...patch }; dirty = true; paint(); };
+    const lk = lookSt || { from: curFrom, style: m.style, colors: m.colors, hidden: m.hidden, textures: m.textures, env: m.env };
+    const lookNow = () => ({ style: lk.style, colors: lk.colors, hidden: !!lk.hidden, textures: lk.textures, env: lk.env });
+    const setLook = (patch) => { lookSt = { id: mapSel, from: curFrom, style: lk.style, colors: lk.colors ? { ...lk.colors } : undefined, hidden: !!lk.hidden, textures: lk.textures ? { ...lk.textures } : undefined, env: lk.env ? { ...lk.env } : undefined, ...patch }; dirty = true; paint(); };
     if (m.custom) {
       const lookBar = $el('div', 'dmapbar'), lookSel = document.createElement('select'), styleSel = document.createElement('select');
       for (const id of Object.keys(MAPS)) if (!MAPS[id].custom && !MAPS[id].range && !!MAPS[id].ffa === FFA) { const o = document.createElement('option'); o.value = id; o.textContent = `${MAPS[id].name} (${MAPS[id].size * 2} m)`; lookSel.appendChild(o); }
@@ -502,6 +502,18 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       pub.onchange = () => setLook({ hidden: !pub.checked });
       lookBar.appendChild(pubLab);
       detail.appendChild(lookBar);
+      // weather: fog distances, sun direction and sky colours (saved with the map)
+      { const envBar = $el('div', 'dmapbar'); envBar.appendChild($el('span', 'dim', 'Weather:'));
+        const th0 = baseMap.theme || {}, ev = lk.env || {}, setEnv = (p) => { const e = { ...(lk.env || {}), ...p }; if (e.fogNear && !e.fogFar) e.fogFar = th0.fog ? th0.fog[1] : 230; if (e.sunAz !== undefined && e.sunEl === undefined) e.sunEl = 30; if (e.sunEl !== undefined && e.sunAz === undefined) e.sunAz = 0; setLook({ env: e }); };
+        const num = (label, key, def, lo, hi, tip) => { const i = document.createElement('input'); i.type = 'number'; i.min = lo; i.max = hi; i.value = ev[key] ?? def; i.style.width = '58px'; i.title = tip; i.onchange = () => setEnv({ [key]: Number(i.value) }); const l = $el('label', 'dchk'); l.append(label + ' ', i); envBar.appendChild(l); };
+        const sd = th0.sunDir || [-0.5, 0.42, -0.76], len = Math.hypot(...sd);
+        num('Fog from', 'fogNear', th0.fog ? th0.fog[0] : 70, 10, 300, 'Metres from the camera where fog starts');
+        num('Fog to', 'fogFar', th0.fog ? th0.fog[1] : 230, 40, 900, 'Metres where fog is solid');
+        num('Sun turn', 'sunAz', Math.round(((Math.atan2(sd[0], -sd[2]) * 180 / Math.PI) + 360) % 360), 0, 359, 'Direction of the sun in degrees (0 = north)');
+        num('Sun height', 'sunEl', Math.round(Math.asin(sd[1] / len) * 180 / Math.PI), 5, 85, 'Sun height above the horizon in degrees');
+        for (const [k, lab, i0] of [['skyTop', 'Sky top', 0], ['skyHorizon', 'Sky horizon', 3]]) { const ci = document.createElement('input'); ci.type = 'color'; ci.value = hex6(ev[k] || (th0.sky ? th0.sky[i0][1] : '#888888')); ci.style.cssText = 'width:30px;height:24px;padding:0'; ci.onchange = () => setEnv({ [k]: ci.value }); const l = $el('label', 'dchk'); l.append(ci, ' ' + lab); envBar.appendChild(l); }
+        if (lk.env) { const rb = $el('button', '', 'Reset weather'); rb.onclick = () => setLook({ env: undefined }); envBar.appendChild(rb); }
+        detail.appendChild(envBar); }
       // own textures: drop a tileable picture (64 to 1024 px, a power of two, up to 1 MB) on a slot to use it on this map instead of the style's
       const texBar = $el('div', 'dmapbar'); texBar.appendChild($el('span', 'dim', 'Textures:'));
       for (const slot of TEXTURE_SLOTS) {
@@ -544,7 +556,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     detail.appendChild($el('div', 'dmaphelp', ''));
     detail.lastChild.innerHTML = '<b>Wheel</b> zoom at the mouse · <b>right / middle drag</b> or <b>Space+drag</b> pan · <b>Shift+click</b> add to selection, <b>Shift+drag</b> box select · <b>Del</b> delete · <b>Arrows</b> nudge (Shift: 2 m) · <b>D</b> duplicate · <b>Ctrl+C / X / V</b> copy, cut, paste (between maps too) · <b>G</b> grid · <b>R</b> turn a ramp · <b>M</b> mirror · <b>Ctrl+A</b> all · <b>Ctrl+Z / Ctrl+Y</b> undo / redo · <b>Esc</b> deselect · <b>0</b> fit · drop a map .json here to open it';
     let view = null; // the 3D view sits under the editor while it is on
-    const defOf = () => ({ from: curFrom, name: m.name, ffa: FFA, walls: toWalls(), spawns: spSt.team, ffaSpawns: spSt.ffa, style: lk.style, colors: lk.colors });
+    const defOf = () => ({ from: curFrom, name: m.name, ffa: FFA, walls: toWalls(), spawns: spSt.team, ffaSpawns: spSt.ffa, style: lk.style, colors: lk.colors, env: lk.env });
     const show3 = () => { if (view) view.setSelection([...S].map((i) => toWalls()[i]).filter(Boolean)); };
     view3.onclick = () => {
       if (view) { view.dispose(); view.el.remove(); view = null; view3.classList.remove('on'); view3.textContent = '3D view'; return; }
