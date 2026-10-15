@@ -223,7 +223,7 @@ console.log(`tunables: ${SPELL_FIELDS.length} skill fields change behaviour and 
   reset();
   // bot reaction: with a huge reaction delay nobody shoots in the first seconds, with none they do
   const shots = (rules) => {
-    applyRules(rules); const rm = new Room(2); rm.phase = 'live'; rm.phaseT = 0;
+    applyRules(rules); const rm = new Room(2, 'hubplaza'); rm.phase = 'live'; rm.phaseT = 0;
     let n = 0; for (let i = 0; i < 60 * 12; i++) { rm.step(); for (const e of rm.events) if (e.k === 'shot') n++; rm.events.length = 0; }
     reset(); return n;
   };
