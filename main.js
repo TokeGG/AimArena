@@ -2774,11 +2774,13 @@ window.__aim = {
   let lastRep = '';
   if (exe) setInterval(() => {
     const map = MAPS[worldMapId]?.name || '';
-    const mode = inFfa ? 'Free for all' : ranked ? 'Ranked' : 'Match';
+    const per = latest && latest.p ? latest.p.filter((p) => p.tm === myTeam).length : 0;
+    const mode = inFfa ? 'Free for all' : (ranked ? 'Ranked' : 'Match') + (per > 0 ? ` ${per}v${per}` : '');
+    const rt = ranked && myRating ? ` \u00b7 ${myRating} rating` : '';
     const s = !playing ? (searching ? 'In the ranked queue' : 'In the menu')
       : spec ? 'Watching a match' + (map ? ' \u00b7 ' + map : '')
       : inRange ? 'Practice range' + (map ? ' \u00b7 ' + map : '')
-      : mode + (map ? ' \u00b7 ' + map : '');
+      : mode + (map ? ' \u00b7 ' + map : '') + rt;
     if (s === lastRep) return;
     lastRep = s;
     fetch('http://127.0.0.1:47619/p?d=' + encodeURIComponent('Aim Arena') + '&s=' + encodeURIComponent(s), { mode: 'no-cors' }).catch(() => {});
