@@ -14,10 +14,11 @@ import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, wrapSfx, gateSfx, soundMuted, assetVer, state as assetState } from '/assets.js';
 import { hudViewmodel, hudEditing, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon, openPlateEditor, plateProfile, plateVersion, plateWorld, drawPlate, PLATE_CW, PLATE_CH, PLATE_AY } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
+import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from '/exelink.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.28.2';
+const CLIENT_VERSION = '0.28.3';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -468,7 +469,7 @@ function renderAcct() {
   const box = $('acct');
   if (account) {
     box.innerHTML = `<div class="who"><b>${pfHtml(wear(account), account.username)}</b><span class="rankpill">${esc(account.rank)}</span><small>Lv ${levelFor(account.xp || 0)} &middot; ${account.rating} rating &middot; ${account.kills || 0} kills &middot; ${account.mwins || 0} wins</small></div><button id="logoutbtn">Log out</button>`;
-    $('logoutbtn').onclick = async () => { try { await apiPost('/api/logout'); } catch { /* ignore */ } token = ''; store.set('token', ''); account = null; renderAcct(); $('frbtn').classList.add('hidden'); };
+    $('logoutbtn').onclick = async () => { try { await apiPost('/api/logout'); } catch { /* ignore */ } token = ''; store.set('token', ''); account = null; renderAcct(); $('frbtn').classList.add('hidden'); try { if (sessionStorage.getItem('arena-exe') === '1') location.href = LAUNCHER_OUT; } catch { /* not in the app */ } }; // in the Windows app, the launcher signs out the other game too
   } else {
     box.innerHTML = '<div class="who">Playing as guest<small>Sign in to keep your rank and play ranked</small></div><button id="loginbtn">Sign in</button>';
     $('loginbtn').onclick = () => openAuth('login');
@@ -488,6 +489,14 @@ async function loadAccount() {
     const st = await (await fetch('/api/status', { cache: 'no-store' })).json();
     $('persist').classList.toggle('hidden', !!st.persistent);
   } catch { /* ignore */ }
+  // the Windows app asks for a clean slate (signed out or switched account there): drop our own saved sign-in BEFORE any sso ticket is redeemed
+  try {
+    if (wantsSignout(location.search)) {
+      token = ''; store.set('token', ''); account = null;
+      const q0 = new URLSearchParams(location.search); q0.delete('signout');
+      history.replaceState(null, '', location.pathname + (q0.toString() ? '?' + q0 : '') + location.hash);
+    }
+  } catch { /* stay as is */ }
   // opened from the other game with a sign-in ticket: trade it for a session here (unless already signed in)
   try {
     const q = new URLSearchParams(location.search);
@@ -2783,7 +2792,14 @@ function updateHud(now) {
 setPreview(effLook());
 renderMenu();
 renderAcct();
-loadAccount();
+loadAccount().then(() => {
+  // aimarena://lobby/<code> from the Windows app: the code is a live game's id, so join it as a viewer (a game that is gone says so)
+  const code = lobbyCode(location.search);
+  if (!code) return;
+  const q = new URLSearchParams(location.search); q.delete('lobby');
+  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  startSpectate(code);
+});
 requestAnimationFrame(frame);
 
 // Small read-only handle used by automated browser tests.
@@ -2828,7 +2844,7 @@ window.__aim = {
       : mode + (map ? ' \u00b7 ' + map : '') + rt;
     if (s === lastRep) return;
     lastRep = s;
-    fetch('http://127.0.0.1:47619/p?d=' + encodeURIComponent('Aim Arena') + '&s=' + encodeURIComponent(s), { mode: 'no-cors' }).catch(() => {});
+    fetch(presenceUrl(s, presenceKind({ playing, searching, spec })), { mode: 'no-cors' }).catch(() => {});
   }, 3000);
 }
 
