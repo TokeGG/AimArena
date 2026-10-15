@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.28.2",
+  "date": "2026-10-15",
+  "at": "2026-10-15T12:00:00Z",
+  "title": "Update notice",
+  "changes": [
+   "When a new version of Aim Arena goes live, a notice now tells you to refresh, with a Refresh now button. It also appears after the connection drops while the server restarts."
+  ]
+ },
+ {
   "version": "0.28.1",
   "date": "2026-10-15",
   "at": "2026-10-15T21:00:00Z",
