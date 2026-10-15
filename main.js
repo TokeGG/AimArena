@@ -17,7 +17,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.28.1';
+const CLIENT_VERSION = '0.28.2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -799,14 +799,35 @@ $('vol').oninput = (e) => { setVolume(Number(e.target.value)); store.set('volume
 $('sens').oninput = (e) => { cfg.sens = Number(e.target.value); $('sensv').textContent = cfg.sens.toFixed(2); };
 $('ver').textContent = `v${CLIENT_VERSION}`;
 
-// Warn when the uploaded files and the running server are different versions (the "old menu" problem).
-fetch('/version', { cache: 'no-store' }).then((r) => r.json()).then((j) => {
-  if (j.version !== CLIENT_VERSION || VERSION !== CLIENT_VERSION) {
-    const w = $('verwarn');
-    w.classList.remove('hidden');
-    w.textContent = `Version mismatch: page ${CLIENT_VERSION}, server ${j.version}. Some files were not updated on GitHub. Upload ALL files, wait for Render to redeploy, then hard-refresh (Ctrl+Shift+R).`;
-  }
-}).catch(() => {});
+// Tell people when a new version went live (the server restarted on an update), so they know to refresh: checked after a dropped connection
+// (retrying while the server restarts) and every few minutes while the page stays open. Same notice as MMO Arena.
+let updateShown = '';
+function showUpdateNotice(v) {
+  if (updateShown === v && document.querySelector('.update-notice')) return;
+  document.querySelector('.update-notice')?.remove();
+  updateShown = v;
+  const root = document.createElement('div'); root.className = 'update-notice'; root.setAttribute('role', 'status');
+  const text = document.createElement('div'); const head = document.createElement('b'); head.textContent = 'New update available';
+  text.append(head, `The game was updated to v${v}. Refresh to keep playing.`);
+  const go = document.createElement('button'); go.className = 'big'; go.textContent = 'Refresh now'; go.onclick = () => location.reload();
+  const later = document.createElement('button'); later.className = 'update-x'; later.textContent = 'Later'; later.title = 'Hide this (the game may not work properly until you refresh)'; later.onclick = () => root.remove();
+  root.append(text, go, later); document.body.append(root);
+}
+async function checkVersion() {
+  try {
+    const j = await (await fetch('/version', { cache: 'no-store' })).json();
+    if (typeof j.version === 'string' && /^\d+(\.\d+)*$/.test(j.version) && (j.version !== CLIENT_VERSION || VERSION !== CLIENT_VERSION)) { showUpdateNotice(j.version); return true; }
+  } catch {}
+  return false;
+}
+let versionRetry = 0;
+function versionAfterDrop() { // a connection closed: the server may be restarting, so ask again every few seconds for about two minutes
+  clearTimeout(versionRetry);
+  let tries = 0;
+  const go = async () => { if (await checkVersion()) return; if (++tries < 24) versionRetry = setTimeout(go, 5000); };
+  versionRetry = setTimeout(go, 3000);
+}
+checkVersion(); setInterval(checkVersion, 180000);
 
 // ------------------------------------------------------------------ three.js scene
 const canvas = $('c');
@@ -1367,7 +1388,7 @@ function connect(queue) {
     setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
   };
   ws.onmessage = wsHandler;
-  ws.onclose = () => { if (playing || searching) showMessage('Disconnected', 'The server connection was lost.'); };
+  ws.onclose = () => { versionAfterDrop(); if (playing || searching) showMessage('Disconnected', 'The server connection was lost.'); };
   ws.onerror = () => showMessage('Cannot connect', 'Is the server running?');
 }
 let toastTimer = 0;
@@ -1781,7 +1802,7 @@ function startSpectate(roomId) {
     setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
   };
   ws.onmessage = wsHandler;
-  ws.onclose = () => { if (playing) showMessage('Disconnected', 'The server connection was lost.'); };
+  ws.onclose = () => { versionAfterDrop(); if (playing) showMessage('Disconnected', 'The server connection was lost.'); };
 }
 // Replay player (staff, from the admin Replays tab): the saved snapshots go through the same path as a live spectated match.
 async function startReplay(id) {
