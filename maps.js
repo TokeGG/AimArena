@@ -4,6 +4,8 @@
 // Team maps list 3 team-0 spawns {x,z,yaw}; team 1 is derived by the sim as (-x,-z,yaw+PI).
 // FFA maps list ffaSpawns {x,z}. Yaw 0 faces -z (look dir = (-sin yaw, -cos yaw)).
 import { DUST2_SIZE, DUST2_SPAWNS, DUST2_PIECES } from './mapdata-dust2.js';
+import { cleanGate, GATE_MIN_H } from './gate.js';
+import { MORE_MAPS } from './maps-more.js';
 
 const SHIELD_H = 3.5;
 
@@ -253,7 +255,8 @@ const range = {
   theme: { ...hubplaza.theme },
 };
 
-export const MAPS = { hubplaza, cellblock, highline, dust2, range };
+const { frozenlake, overgrown, ...MORE_TEAM_MAPS } = MORE_MAPS; // (Dust 2 stays the first free-for-all map)
+export const MAPS = { hubplaza, cellblock, highline, ...MORE_TEAM_MAPS, dust2, frozenlake, overgrown, range };
 export const MAP_IDS = Object.keys(MAPS);
 export const DEFAULT_MAP = 'hubplaza';
 /** The maps this game had before 0.27: saved custom maps, replays and old settings that still name them are moved to the closest new map. */
@@ -325,7 +328,7 @@ export function applyMapOff(raw) { MAP_OFF = cleanMapOff(raw); relist(); return 
 // in a browser the owner's switches come from the server (the lists are shared module state, so every menu sees them)
 if (typeof location !== 'undefined' && typeof fetch === 'function') fetch('/api/tuning').then((r) => r.json()).then((j) => { if (j && j.mapoff) applyMapOff(j.mapoff); }).catch(() => {});
 /** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
-export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone', 'dust', 'duststeel', 'dustcobble'];
+export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone', 'dust', 'duststeel', 'dustcobble', 'forum', 'dustroof', 'glacier', 'smelter', 'dustplaza', 'overgrown'];
 /** Slots a custom map can put its own uploaded tileable picture on (dev panel, Maps > Textures). Each is an /uploads/t<id>.<ext> address. */
 export const TEXTURE_SLOTS = ['wall', 'sand', 'floor'];
 export const TEXTURE_URL = /^\/uploads\/t[0-9a-f]{10}\.(png|webp|jpg)$/;
@@ -354,22 +357,24 @@ export function hideCustomMap(id) { UNLISTED.add(id); relist(); }
 // ---------------------------------------------------------------- saved pieces, compact
 // Saved maps keep their pieces as text (one line each: minX,maxX,minZ,maxZ,h,kind,ramp,y0,ceiling,tint, trailing zeros left off): a map like Dust 2
 // is thousands of pieces, and the stores it is kept in (a free Upstash database holds 1 MB per value) are small.
-const PACK_KINDS = ['cover', 'low', 'ramp', 'walkway', 'shield', 'temple'];
+const PACK_KINDS = ['cover', 'low', 'ramp', 'walkway', 'shield', 'temple', 'gate'];
 /** Pieces (as cleanWallPiece returns them) -> text. */
 export function packWalls(walls) {
   return walls.map((w) => {
     const f = [w.minX, w.maxX, w.minZ, w.maxZ, w.h, Math.max(0, PACK_KINDS.indexOf(w.kind)), w.ramp ? RAMP_DIRS.indexOf(w.ramp) : 0, w.y0 || 0, w.roof ? 1 : 0, w.tint ? w.tint.slice(1) : ''];
+    if (w.gate) f.push(`${w.gate.open}:${w.gate.dur}:${w.gate.dir}`);
     while (f.length > 8 && (f[f.length - 1] === 0 || f[f.length - 1] === '')) f.pop();
     return f.join(',');
   }).join('\n');
 }
+const unpackGate = (t) => { const [open, dur, dir] = String(t || '').split(':'); return cleanGate({ open: +open, dur: +dur, dir }); };
 /** Text from packWalls -> pieces (not checked: run them through cleanWallPiece like any pieces from outside). */
 export function unpackWalls(text) {
   if (typeof text !== 'string' || !text) return [];
   return text.split('\n').map((line) => {
     const f = line.split(',');
     const [minX, maxX, minZ, maxZ, h, k, r, y0] = f.slice(0, 8).map(Number), kind = PACK_KINDS[k] || 'cover';
-    return { minX, maxX, minZ, maxZ, h, kind, ...(kind === 'ramp' ? { ramp: RAMP_DIRS[r] || 'px', y0: y0 || 0 } : kind === 'walkway' ? { y0 } : {}), ...(f[8] === '1' && kind === 'walkway' ? { roof: true } : {}), ...(/^[0-9a-fA-F]{6}$/.test(f[9] || '') ? { tint: '#' + f[9].toLowerCase() } : {}) };
+    return { minX, maxX, minZ, maxZ, h, kind, ...(kind === 'ramp' ? { ramp: RAMP_DIRS[r] || 'px', y0: y0 || 0 } : kind === 'walkway' ? { y0 } : {}), ...(f[8] === '1' && kind === 'walkway' ? { roof: true } : {}), ...(/^[0-9a-fA-F]{6}$/.test(f[9] || '') ? { tint: '#' + f[9].toLowerCase() } : {}), ...(kind === 'gate' ? { gate: unpackGate(f[10]) } : {}) };
   });
 }
 
@@ -378,7 +383,7 @@ export const MAX_PIECES = 8000; // pieces on one map (the real Dust 2 map is tho
 export const MAX_PIECE_H = 20; // the tallest piece
 export const WALKWAY_MIN = 2.2; // the lowest a walkway's underside may be (a player is 1.8 tall)
 export const RAMP_DIRS = ['px', 'nx', 'pz', 'nz'];
-export const WALL_KINDS_BASIC = ['cover', 'low', 'shield', 'temple', 'walkway', 'ramp'];
+export const WALL_KINDS_BASIC = ['cover', 'low', 'shield', 'temple', 'walkway', 'ramp', 'gate'];
 /**
  * One piece from the editor, checked and rounded: { minX, maxX, minZ, maxZ, h, kind } plus `y0` for a walkway (underside height) or
  * `y0` + `ramp` for a ramp (low end height and the way it rises). Returns { wall } or { error }.
@@ -390,6 +395,10 @@ export function cleanWallPiece(w, lim) {
   const out = { minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2) };
   if (typeof w.tint === 'string' && /^#[0-9a-fA-F]{6}$/.test(w.tint)) out.tint = w.tint.toLowerCase(); // optional own colour of this piece
   const y0 = Number(w.y0) || 0;
+  if (w.kind === 'gate') { // a gate: a solid box that opens on the round clock (gate.js); it stands on the ground
+    if (h < GATE_MIN_H) return { error: `A gate must be at least ${GATE_MIN_H} m high.` };
+    return { wall: { ...out, kind: 'gate', gate: cleanGate(w.gate) } };
+  }
   if (RAMP_DIRS.includes(w.ramp)) {
     if (y0 < 0 || y0 > h) return { error: 'A ramp cannot end lower than it starts.' }; // y0 = h is a flat ramp: a raised floor you can step onto
     const run = w.ramp === 'px' || w.ramp === 'nx' ? maxX - minX : maxZ - minZ;

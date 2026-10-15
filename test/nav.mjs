@@ -2,7 +2,7 @@
 // follows the route gets from any spawn to any other, including up onto raised floors, and never stays stuck.
 import assert from 'node:assert/strict';
 import { MAPS, MAP_IDS } from '../maps.js';
-import { useMap, stepPlayer, spawnHeight, floorAt, WALLS, HAZARDS, DT, PLAYER_H, STEP_UP, STEP_DECK, wallTop } from '../sim.js';
+import { useMap, setGateTime, stepPlayer, spawnHeight, floorAt, WALLS, HAZARDS, DT, PLAYER_H, STEP_UP, STEP_DECK, wallTop } from '../sim.js';
 import { useNav, navFieldFrom, navNodeAt, navWaypoint, navPos, G } from '../nav.js';
 
 const spawnsOf = (m) => (m.ffa ? m.ffaSpawns : m.spawns.flatMap((s) => [{ x: s.x, z: s.z }, { x: -s.x, z: -s.z }]));
@@ -34,7 +34,8 @@ function walk(a, b, limit) {
 for (const id of MAP_IDS.filter((i) => !MAPS[i].range && !MAPS[i].custom)) {
   const m = MAPS[id];
   useMap(id);
-  const t0 = Date.now(); useNav(id); const built = Date.now() - t0;
+  setGateTime(99); // (a map with gates: they are open, so the spawns connect)
+  const t0 = Date.now(); useNav(id, true); const built = Date.now() - t0;
   assert.ok(built < 3000, `${id}: the grid took ${built} ms to build`);
   const sp = spawnsOf(m);
   // every spawn walks to a few others
