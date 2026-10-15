@@ -7,7 +7,7 @@ import { sanitizeLook, MODELS, DEFAULT_MODEL, DEFAULT_LOOK } from '../sim.js';
 const glb = (n) => { const b = Buffer.alloc(n); b.write('glTF', 0, 'latin1'); b.writeUInt32LE(2, 4); b.writeUInt32LE(n, 8); return b; };
 assert.equal(checkModel(glb(100)), '');
 assert.match(checkModel(Buffer.from('not a model at all, sorry')), /glb/);
-assert.match(checkModel(glb(LIMITS.modelBytes + 4)), /KB at most/);
+assert.match(checkModel(glb(LIMITS.modelBytes + 4)), /MB at most/);
 const cut = glb(100); cut.writeUInt32LE(999, 8); assert.match(checkModel(cut), /cut off/);
 
 // sounds: wav / ogg / mp3 by their first bytes

@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.28.3",
+  "date": "2026-10-15",
+  "at": "2026-10-15T22:00:00Z",
+  "title": "Windows app links and map textures",
+  "changes": [
+   "In the Windows app, signing out of Aim Arena now signs you out of the launcher too, and switching account there signs this side out first.",
+   "Links from the Windows app can open a live game to watch, and your Discord status now says whether you are in the menu, queue, a match or watching.",
+   "Custom maps can now wear their own wall, sand and floor pictures."
+  ]
+ },
+ {
   "version": "0.28.2",
   "date": "2026-10-15",
   "at": "2026-10-15T12:00:00Z",
