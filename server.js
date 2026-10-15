@@ -15,6 +15,9 @@ import { createPlayTime } from './playtime.js';
 import { ReplayRecorder, createReplayStore, unpackReplay, REPLAY_HZ } from './replays.js';
 import zlib from 'node:zlib';
 import * as SIM from './sim.js';
+import { createIconPacks, PACK_URL, PACK_ID, SLUG } from './iconpacks.js';
+import { commitFiles, buildFiles, checkFiles, COMMIT_KINDS } from './ghcommit.js';
+import { writeZip } from './zipread.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
@@ -39,7 +42,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'exelink.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'exelink.js', 'iconpackui.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -56,7 +59,9 @@ const store = createStore();
 const botLearner = createBotLearner({ store, shipped: (() => { try { return JSON.parse(fs.readFileSync(new URL('./data/botbrain.json', import.meta.url), 'utf8')); } catch { return null; } })() });
 const botLearnReady = botLearner.load().catch(() => {});
 setInterval(() => { if (botLearner.dirty) botLearner.save(); }, 60000).unref();
+let commitBusy = false; // one GitHub commit at a time
 let botTrain = null; // the running / last bot training session
+const iconPacks = createIconPacks({ store, log: async (who, what, detail) => { mod.add({ kind: 'iconpack', who, detail: `${what}: ${detail}` }); } });
 const baseAuth = createAuth(store);
 // SHARED_ACCOUNTS=1: sign in with the same accounts as MMO Arena (needs the shared Upstash database).
 const sharedFlag = /^(1|true|yes|on)$/i.test(String(process.env.SHARED_ACCOUNTS || '').trim());
@@ -109,7 +114,7 @@ function applyTune(raw) {
     if (Number.isInteger(cost) && cost >= 1 && cost <= 5 && cost !== BASE_SPELLS[id].cost) { SPELLS[id].cost = cost; e.cost = cost; }
     if (typeof o.name === 'string' && o.name.trim() && o.name.trim().length <= 24 && o.name.trim() !== BASE_SPELLS[id].name) { SPELLS[id].name = o.name.trim(); e.name = SPELLS[id].name; }
     if (typeof o.desc === 'string' && o.desc.trim() && o.desc.trim().length <= 220 && o.desc.trim() !== BASE_SPELLS[id].desc) { SPELLS[id].desc = o.desc.trim(); e.desc = SPELLS[id].desc; }
-    if (typeof o.icon === 'string' && (UPLOAD_URL.test(o.icon.trim()) || ([...o.icon.trim()].length >= 1 && [...o.icon.trim()].length <= 4 && !o.icon.includes('/')))) { SPELLS[id].icon = o.icon.trim(); e.icon = SPELLS[id].icon; }
+    if (typeof o.icon === 'string' && ((UPLOAD_URL.test(o.icon.trim()) && (!PACK_URL.test(o.icon.trim()) || iconPacks.has(o.icon.trim()))) || ([...o.icon.trim()].length >= 1 && [...o.icon.trim()].length <= 4 && !o.icon.includes('/')))) { SPELLS[id].icon = o.icon.trim(); e.icon = SPELLS[id].icon; }
     if (Object.keys(e).length) out[id] = e;
   }
   spellTune = out;
@@ -146,7 +151,7 @@ const saveAssets = () => store.set('cfg:assets', JSON.stringify({ items: assetIt
 const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(customMaps));
 const idKinds = () => new Map(assetItems.map((a) => [a.id, a.kind]));
 const tuneReady = (async () => { try {
-  await devReady;
+  await devReady; await iconPacks.ready;
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
   const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) registerCustomMap(d); }
   const oj = await store.get('cfg:mapoff'); if (oj) mapOffCfg = applyMapOff(JSON.parse(oj));
@@ -230,7 +235,7 @@ function cleanHud(raw) {
   return Object.keys(out).length ? out : null;
 }
 const hudSaveLimit = makeLimiter(60, 60_000);
-const STAFF_KINDS = new Set(['rename', 'replay', 'tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover', 'botbrain']);
+const STAFF_KINDS = new Set(['rename', 'replay', 'tuning', 'maps', 'dev', 'matchctl', 'kick', 'announce', 'maint', 'botlevels', 'botnames', 'hud', 'player', 'notes', 'redeploy', 'botmatch', 'takeover', 'botbrain', 'iconpack', 'commit']);
 const suggestLimit = makeLimiter(3, 3_600_000);
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '').trim();
 const adminLimit = makeLimiter(8, 60_000);
@@ -307,13 +312,15 @@ async function handleAdmin(req, res, route) {
       [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/playtime$/, 'time'], [/^\/api\/admin\/rename$/, 'rename'], [/^\/api\/admin\/replays?$/, 'replays'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
       [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
     if (/^\/api\/admin\/assets?(\/|$)/.test(route) && !can(sessionDev, 'models') && !(can(sessionDev, 'tuning') && route !== '/api/admin/assets/active')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // skill art needs Skills tuning, models and sounds need Models
+    if (/^\/api\/admin\/iconpacks?(\/|$)/.test(route) && !can(sessionDev, 'models') && !can(sessionDev, 'tuning')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // pack art is skill art
+    if (route === '/api/admin/commit' && !can(sessionDev, 'commit')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
     if (/^\/api\/admin\/match(es|\/)/.test(route) && !can(sessionDev, 'matchctl') && !can(sessionDev, 'watchall')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
     for (const [re, need] of POWER_FOR) if (re.test(route) && !can(sessionDev, need)) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
   }
   const actor = sessionName || 'admin';
   if (route === '/api/admin/tuning' && req.method === 'POST') { // dev panel: skill cooldowns and costs
     const tb = await readJson(req);
-    if (tb.tune && typeof tb.tune === 'object') for (const o of Object.values(tb.tune)) if (o && typeof o.icon === 'string' && o.icon.startsWith('/uploads/') && !assetItems.some((a) => a.kind === 'image' && o.icon.trim() === `/uploads/${a.id}.${a.ext}`)) delete o.icon;
+    if (tb.tune && typeof tb.tune === 'object') for (const o of Object.values(tb.tune)) if (o && typeof o.icon === 'string' && o.icon.startsWith('/uploads/') && !iconPacks.has(o.icon.trim()) && !assetItems.some((a) => a.kind === 'image' && o.icon.trim() === `/uploads/${a.id}.${a.ext}`)) delete o.icon;
     applyTune(tb.tune);
     await store.set('cfg:spelltune', JSON.stringify(spellTune));
     if (tb.nums && typeof tb.nums === 'object') await saveNums(tb.nums);
@@ -595,6 +602,56 @@ async function handleAdmin(req, res, route) {
     await saveAssets();
     mod.add({ kind: 'assets', who: sessionDev || 'owner', detail: `models/sounds/animation saved (body ${assetActive.body ? 'custom' : 'built-in'}, gun ${assetActive.gun ? 'custom' : 'built-in'}, ${Object.keys(assetActive.sounds).length} sounds)` });
     return sendJson(res, 200, { ok: true, active: assetActive, anim: animCfg });
+  }
+  if (route === '/api/admin/iconpacks' && req.method === 'GET') { // icon packs: the list (devs with skill art powers)
+    await tuneReady;
+    return sendJson(res, 200, { ok: true, ...iconPacks.list() });
+  }
+  if (route === '/api/admin/iconpacks' && req.method === 'POST') { // a new pack: pictures the browser made into 128 x 128 WebP, and/or a zip of such WebP files
+    const pb = await readJson(req, 12_000_000);
+    const r = await iconPacks.upload(actor, { pack: pb.pack, name: pb.name, icons: pb.icons, zip: pb.zip });
+    return sendJson(res, r.ok ? 200 : r.status, r.ok ? { ok: true, ...r, ...iconPacks.list() } : { ok: false, error: r.text });
+  }
+  if (route === '/api/admin/iconpack/rename' && req.method === 'POST') {
+    const rb = await readJson(req);
+    const r = await iconPacks.rename(actor, String(rb.id || ''), rb.name);
+    return sendJson(res, r.ok ? 200 : r.status, r.ok ? { ok: true, ...iconPacks.list() } : { ok: false, error: r.text });
+  }
+  if (route === '/api/admin/iconpack/delete' && req.method === 'POST') { // skills that used its pictures go back to their own art
+    const rb = await readJson(req);
+    const r = await iconPacks.remove(actor, String(rb.id || ''));
+    if (!r.ok) return sendJson(res, r.status, { ok: false, error: r.text });
+    const t = JSON.parse(JSON.stringify(spellTune)); let n = 0;
+    for (const o of Object.values(t)) { const m = PACK_URL.exec(o.icon || ''); if (m && m[1] === r.pack) { delete o.icon; n++; } }
+    if (n) { applyTune(t); await store.set('cfg:spelltune', JSON.stringify(spellTune)); }
+    return sendJson(res, 200, { ok: true, reset: n, tune: spellTune, ...iconPacks.list() });
+  }
+  if (route === '/api/admin/commit') { // commit the live data to GitHub: a pull request (or straight onto main), whitelisted files only
+    const owner = !sessionDev, may = (id) => owner || can(sessionDev, id);
+    const kinds = COMMIT_KINDS.filter((k) => (owner || !k.owner) && k.needs.every(may));
+    const { token, repo, base } = githubConfig();
+    if (req.method === 'GET') return sendJson(res, 200, { ok: true, github: !!token, repo, base, kinds: kinds.map((k) => ({ id: k.id, label: k.label })), direct: may('numberslive') });
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'POST or GET.' });
+    const cb = await readJson(req, 4096);
+    const want = [...new Set(Array.isArray(cb.kinds) ? cb.kinds.map(String) : [])];
+    if (!want.length) return sendJson(res, 400, { ok: false, error: 'Tick what to commit.' });
+    if (want.some((w) => !kinds.some((k) => k.id === w))) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    const direct = !!cb.direct;
+    if (direct && !may('numberslive')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
+    await tuneReady; await botLearnReady;
+    const files = await buildFiles(want, { spellTune, numsTune, rulesTune, mapEdits, customMaps, mapOff: mapOffCfg, hud: hudDefault, packs: () => iconPacks.all(), brainText: botLearner.exportText() });
+    const bad = checkFiles(files);
+    if (bad) return sendJson(res, 400, { ok: false, error: bad });
+    if (!token) return sendJson(res, 200, { ok: false, configured: false, error: 'No GITHUB_TOKEN on the server, so nothing was committed. Download the files and add them to the repository by hand.', zip: writeZip(files.map((f) => ({ name: f.path, data: f.data }))).toString('base64'), files: files.map((f) => f.path) });
+    if (commitBusy) return sendJson(res, 409, { ok: false, error: 'Another commit is still running. Wait a moment.' });
+    commitBusy = true;
+    try {
+      const note = String(cb.note || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 200);
+      const title = `Live changes: ${want.map((w) => COMMIT_KINDS.find((k) => k.id === w).label.toLowerCase()).join(', ')}`.slice(0, 120);
+      const r = await commitFiles({ files, title, body: note, by: actor, mode: direct ? 'main' : 'pr', tag: 'live' });
+      mod.add({ kind: 'commit', who: actor, detail: r.ok ? `${direct ? 'committed' : 'opened a pull request with'} ${want.join(', ')} (${r.files} files)` : `commit of ${want.join(', ')} failed: ${String(r.error || '').slice(0, 80)}` });
+      return sendJson(res, r.ok ? 200 : (r.status || 502), r.ok ? { ok: true, url: r.url, direct: r.direct, files: r.files, branch: r.branch } : { ok: false, error: r.error });
+    } finally { commitBusy = false; }
   }
   if (route === '/api/admin/custommap' && req.method === 'POST') { // create or save a custom map (id omitted = new)
     const cb = await readJson(req, 400_000);
@@ -908,6 +965,15 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (route.startsWith('/api/')) { handleApi(req, res, route); return; }
+  const pk = PACK_URL.exec((req.url || '').split('?')[0]);
+  if (pk) { // an icon pack picture: only packs and names the store lists, always a WebP
+    iconPacks.file(pk[1], pk[2]).then((data) => {
+      if (!data) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
+      res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=3600', ...SEC_HEADERS });
+      res.end(data);
+    }).catch(() => { try { res.writeHead(500, SEC_HEADERS).end('error'); } catch { /* closed */ } });
+    return;
+  }
   const up = /^\/uploads\/([it][0-9a-f]{10})\.(png|webp|jpg)(\?.*)?$/.exec(req.url || '');
   if (up) { // skill art a dev dropped in: only ids in the asset list, only images, served with their own type
     (async () => {

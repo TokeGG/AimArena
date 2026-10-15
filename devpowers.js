@@ -4,6 +4,9 @@
 export const DEV_POWERS = [
   { id: 'tuning', label: 'Skills tuning', hint: 'Change skill cooldowns and costs in the dev panel', on: true },
   { id: 'savelive', label: 'Save changes for everyone', hint: 'Make skill and game-option changes live without the owner applying them (switched off: changes go to the owner as proposals)', on: true },
+  { id: 'commit', label: 'Commit to GitHub', hint: 'Open a pull request with the skill numbers, game options and HUD default from the Server tab (nothing goes live until it is merged)', on: true },
+  { id: 'tuneany', label: 'Commit any data', hint: 'Also put maps, custom maps and icon packs in those pull requests', on: true },
+  { id: 'numberslive', label: 'Commit straight to main', hint: 'Skip the pull request: the commit goes onto the main branch and the game updates on the next deploy', on: false },
   { id: 'maps', label: 'Maps', hint: 'The map editor and custom maps: create, save, delete, edit built-in map walls', on: true },
   { id: 'models', label: 'Models, animations and sounds', hint: 'Upload and choose the player body, gun, sounds and the Warrior animation numbers', on: true },
   { id: 'cinema', label: 'Cinematic view and recording', hint: 'Record clips (F9) and use the clips window while watching a match', on: true },

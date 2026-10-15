@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.29.1",
+  "date": "2026-10-15",
+  "at": "2026-10-15T23:30:00Z",
+  "title": "Custom skill icons",
+  "changes": [
+   "Skills can now show custom icons from icon packs on the skill bar and in the loadout screen."
+  ]
+ },
+ {
   "version": "0.29.0",
   "date": "2026-10-15",
   "at": "2026-10-15T23:00:00Z",

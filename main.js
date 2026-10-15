@@ -18,7 +18,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.0';
+const CLIENT_VERSION = '0.29.1';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -557,7 +557,7 @@ const ICON = {
 };
 // Skill art (from MMO Arena's spell icons); an icon the dev panel changed shows as its text instead
 const ICON_BASE = { ...ICON };
-const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : /^\/uploads\/i[0-9a-f]{10}\.(png|webp|jpg)$/.test(ICON[id] || '') ? `<img class="sico" src="${ICON[id]}" alt="" draggable="false">` : esc(ICON[id] || ''));
+const iconHtml = (id) => (ICON[id] === ICON_BASE[id] && SPELLS[id] ? `<img class="sico" src="/icons/${id}.webp" alt="" draggable="false">` : /^\/uploads\/(i[0-9a-f]{10}\.(png|webp|jpg)|pack\/[a-z0-9][a-z0-9-]{1,23}\/[a-z0-9][a-z0-9-]{0,47}\.webp)$/.test(ICON[id] || '') ? `<img class="sico" src="${ICON[id]}" alt="" draggable="false">` : esc(ICON[id] || ''));
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 /** The 3 keybind slots as a fixed-size array (null = empty). Removing a skill leaves its slot empty, so the next pick drops back into it. */
