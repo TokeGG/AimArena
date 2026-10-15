@@ -44,6 +44,10 @@ export class RigAnimator {
     /** How far the hips sit lower than usual (a landing, a lunge into a strike). */
     drop = 0;
     deadK = 0;
+    /** Seconds since the character died (the knees buckle in the first moment of the fall). */
+    deadAge = 0;
+    /** The gun arm's recoil, smoothed: it snaps up with a shot and settles back. */
+    rc = 0;
     /** 0..1 how crouched the character is (set by the game); mv: the current move amount. */
     crK = 0;
     mv = 0;
@@ -150,7 +154,7 @@ export class RigAnimator {
         this.vy += ((p.air - this.air) / Math.max(dt, 0.001) - this.vy) * (1 - Math.exp(-12 * dt));
         if (this.air > 0.12 && p.air < 0.05 && !p.dead)
             this.landK = clamp(0.5 + Math.abs(this.vy) * 0.12, 0.5, 1);
-        this.landK *= Math.exp(-8 * dt);
+        this.landK *= Math.exp(-8 * dt * fxNum('land', 'recover'));
         if (this.air <= 0.05 && p.air > 0.05 && !p.dead)
             this.launch = 1;
         this.launch *= Math.exp(-7 * dt);
@@ -162,8 +166,17 @@ export class RigAnimator {
         const plant = sq >= 0 ? Math.sin(clamp(sq, 0, 1) * Math.PI) * (1 - airborne) * fxNum('attack', 'legPlant') : 0;
         const falling = airborne > 0 && this.vy < 0 ? 1 : 0;
         const walk = move * (1 - airborne);
+        // a hit's flinch envelope: it snaps up at once and fades (the body parts are driven further down)
+        const hage = p.hurt !== undefined ? p.hurt : -1;
+        const hh = hage >= 0 && hage < 1.6 && !p.dead ? smooth(hage / 0.04) * Math.exp(-hage * 5.5 / fxNum('hurt', 'recover')) : 0;
+        // strafing and backing up: a sidestep steps less to the front and back and reaches out to the side; backing up takes short, hunched steps
+        const sk = clamp(Math.abs(p.vs) / 6, 0, 1) * (1 - airborne);
+        const dirS = p.vs < 0 ? -1 : 1;
+        const bk = clamp(-p.vf / 5, 0, 1) * (1 - airborne);
+        const fwdShare = 1 - sk * 0.55 * (1 - clamp(Math.abs(p.vf) / 6, 0, 1));
+        const armK = fwdShare * (1 - 0.3 * bk * fxNum('backpedal', 'armSwing')) * (1 - (1 - fxNum('strafe', 'armSwing')) * sk * 0.5);
         // ---- legs: thigh swing, knee bend on the forward swing, foot kept roughly flat
-        const sw = o.stride * this.gait('strideScale');
+        const sw = o.stride * this.gait('strideScale') * fwdShare * (1 - 0.22 * bk * fxNum('backpedal', 'stride'));
         const lead = (s) => Math.max(0, -cos * s) * walk * this.sign; // knee flexes while the leg swings forward
         for (const s of [1, -1]) {
             const l = s === 1 ? 'l' : 'r';
@@ -172,6 +185,7 @@ export class RigAnimator {
             let knee = 0.08 * move + lead(s) * 0.95 + Math.max(0, a) * 0.2;
             thigh -= sty.crouch + this.cp; // a standing crouch, and the casting stance
             knee += (sty.crouch + this.cp) * 2;
+            knee += 0.12 * bk * fxNum('backpedal', 'knees');
             // in the air: tuck, knees up (a bit more going up than coming down)
             // going up one knee drives high and the other foot trails behind; at the top both tuck; coming down the legs reach for the ground
             const up = Math.max(0, rise), down = Math.max(0, -rise);
@@ -181,7 +195,7 @@ export class RigAnimator {
             thigh = lerp(thigh, jt * fxNum('jump', 'legTuck') * sty.tuck, airborne);
             knee = lerp(knee, jk * fxNum('jump', 'legTuck') * sty.tuck, airborne);
             // the take-off: the legs push out straight (one a little ahead of the other) before they tuck
-            const lk = this.launch * 0.8;
+            const lk = this.launch * 0.8 * fxNum('jump', 'launch');
             thigh = lerp(thigh, first ? -0.2 : 0.3, lk);
             knee = lerp(knee, first ? 0.25 : 0.1, lk);
             // landing: both knees give
@@ -197,34 +211,34 @@ export class RigAnimator {
             const nn = clamp(a / 0.6, -1, 1) * walk;
             this.t(`foot_${l}`, 0, -(thigh + knee) * 0.55 + (nn > 0 ? 0.32 * nn : 0.22 * nn), 30);
             // legs stay apart (no scissoring through each other): a touch of outward splay
-            this.t(`thigh_${l}`, 2, s * (0.03 + 0.03 * walk - o.legIn), 20);
+            this.t(`thigh_${l}`, 2, s * (0.03 + 0.03 * walk - o.legIn) + dirS * 0.3 * sk * fxNum('strafe', 'legReach') * (0.5 + 0.5 * Math.sin(phase + (s === 1 ? 0 : Math.PI))), 20);
         }
         // ---- hips and torso: bob on each step, twist against the legs, roll into strafes, lean into the run
-        const lean = (0.1 * this.gait('lean') * clamp(p.vf / 7, -0.5, 1) + this.accel * 0.09) * sty.lean + breathe * 0.012 * fxNum('idle', 'breathing');
-        const roll = -clamp(p.vs / 7, -1, 1) * 0.1 + sin * 0.035 * walk * sty.sway;
-        this.t('hips', 1, stride * 0.16 * (s2(this.sign)), 14);
-        this.t('hips', 2, sin * 0.045 * walk * sty.sway + Math.sin(time * 0.55) * 0.025 * idle, 14); // a slow shift of weight at rest
+        const lean = (0.1 * this.gait('lean') * clamp(p.vf / 7, -0.5, 1) + this.accel * 0.09) * sty.lean + 0.06 * bk * fxNum('backpedal', 'lean') + breathe * 0.012 * fxNum('idle', 'breathing');
+        const roll = -clamp(p.vs / 7, -1, 1) * 0.1 * fxNum('strafe', 'roll') + sin * 0.035 * walk * sty.sway;
+        this.t('hips', 1, stride * 0.16 * (s2(this.sign)) - dirS * 0.1 * sk * fxNum('strafe', 'turn'), 14);
+        this.t('hips', 2, sin * 0.045 * walk * sty.sway + Math.sin(time * 0.55) * 0.025 * idle * fxNum('idle', 'sway'), 14); // a slow shift of weight at rest
         this.t('spine', 0, lean * 0.5 + 0.01, 10);
         this.t('chest', 0, lean * 0.5 + breathe * 0.012, 10);
-        this.t('spine', 2, roll * 0.5 + Math.sin(time * 0.8) * 0.012 * idle, 10);
+        this.t('spine', 2, roll * 0.5 + Math.sin(time * 0.8) * 0.012 * idle * fxNum('idle', 'sway'), 10);
         this.t('chest', 2, roll * 0.5, 10);
         this.t('spine', 1, -stride * 0.1, 12);
         this.t('chest', 1, -stride * 0.12, 12);
         this.t('neck', 0, -lean * 0.4, 8);
         this.t('head', 0, -lean * 0.6 + Math.sin(time * 0.7) * 0.02 * idle, 8);
-        this.t('head', 1, Math.sin(time * 0.45) * 0.07 * idle + stride * 0.08, 6);
+        this.t('head', 1, Math.sin(time * 0.45) * 0.07 * idle * fxNum('idle', 'look') + stride * 0.08, 6);
         this.t('shoulder_l', 2, 0.02 + 0.012 * breathe, 10);
         this.t('shoulder_r', 2, -0.02 - 0.012 * breathe, 10);
         this.bob += ((Math.abs(sin) * 0.035 * this.gait('bounce') * walk * sty.bounce + breathe * 0.006 * fxNum('idle', 'breathing')) - this.bob) * (1 - Math.exp(-16 * dt));
-        const dropT = -0.2 * land - 0.07 * plant - (sty.crouch + this.cp) * 0.28 * (1 - airborne) + (casting && sty.cast === 'raise' ? 0.02 : 0);
+        const dropT = -0.2 * land * fxNum('land', 'drop') - 0.03 * hh * fxNum('hurt', 'flinch') - 0.07 * plant - (sty.crouch + this.cp) * 0.28 * (1 - airborne) + (casting && sty.cast === 'raise' ? 0.02 : 0);
         this.drop += (dropT - this.drop) * (1 - Math.exp(-(land > 0.05 ? 30 : 16) * dt));
         // at the top of a jump the body curls (a rogue's tuck) or opens (a priest's float); on take-off it arches back
         const curl = (sty.tuck - 1) * 0.5 * airborne * (1 - Math.abs(rise));
-        this.t('spine', 0, lean * 0.5 + 0.01 + 0.2 * land + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.6 - 0.08 * this.launch, 12);
-        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.15 * land + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.4 - 0.12 * this.launch, 12);
+        this.t('spine', 0, lean * 0.5 + 0.01 + 0.2 * land * fxNum('land', 'torso') + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.6 - 0.08 * this.launch, 12);
+        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.15 * land * fxNum('land', 'torso') + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.4 - 0.12 * this.launch, 12);
         // ---- arms
-        let tLx = o.armRest - stride * 0.95 * sty.arms + Math.sin(time * 1.3) * 0.02 * idle;
-        let tRx = o.armRest + stride * 0.95 * o.rightSwing * sty.arms - Math.sin(time * 1.3) * 0.02 * idle;
+        let tLx = o.armRest - stride * armK * 0.95 * sty.arms + Math.sin(time * 1.3) * 0.02 * idle;
+        let tRx = o.armRest + stride * armK * 0.95 * o.rightSwing * sty.arms - Math.sin(time * 1.3) * 0.02 * idle;
         let eL = -(o.elbow + sty.guard + 0.45 * move * (0.5 + 0.5 * Math.max(0, stride * 1)));
         let eR = -(o.elbow + sty.guard + 0.45 * move * (0.5 + 0.5 * Math.max(0, -stride * 1)));
         let tLz = 0.06 + move * 0.04 - o.armIn;
@@ -259,8 +273,30 @@ export class RigAnimator {
                 tRz = lerp(rr.r.z, tRz, k);
             }
         }
-        // firing: the gun arm kicks up with each shot and settles back (p.recoil is 1 at the shot and falls to 0)
-        if (p.recoil > 0.001) { const kk = p.recoil * fxNum('shoot', 'kick'); tRx -= 0.32 * kk; eR -= 0.2 * kk; }
+        // firing: the gun arm kicks up with each shot and settles back (p.recoil is 1 at the shot and falls to 0); the kick snaps up fast, the body rocks with it,
+        // and a crouch steadies it. A shot while the last one is still settling joins it instead of restarting it.
+        this.rc += ((p.recoil || 0) - this.rc) * (1 - Math.exp(-((p.recoil || 0) > this.rc ? 90 : 25) * dt));
+        if (this.rc > 0.001) {
+            const rcv = this.rc * (1 - 0.35 * this.crK * fxNum('shoot', 'steady'));
+            const kk = rcv * fxNum('shoot', 'kick');
+            tRx -= 0.32 * kk;
+            eR -= 0.2 * kk;
+            this.add('spine', 0, -0.03 * rcv * fxNum('shoot', 'body'), 40);
+            this.add('chest', 0, -0.05 * rcv * fxNum('shoot', 'body'), 40);
+            this.add('neck', 0, -0.03 * rcv * fxNum('shoot', 'head'), 40);
+            this.add('head', 0, -0.05 * rcv * fxNum('shoot', 'head'), 40);
+            this.add('chest', 1, 0.04 * rcv * fxNum('shoot', 'twist'), 40);
+            this.add('spine', 1, 0.02 * rcv * fxNum('shoot', 'twist'), 40);
+        }
+        // both hands on the gun (a skill is ready): the chest leans in, the head lowers over the sights, and the hold drifts a little with the breath
+        if (hold && this.grip > 0.01) {
+            const g = this.grip, ln = fxNum('ready', 'lean'), sy = Math.sin(time * 1.7) * 0.012 * g * fxNum('ready', 'sway');
+            this.add('chest', 0, 0.045 * g * ln, 10);
+            this.add('spine', 0, 0.02 * g * ln, 10);
+            this.add('head', 0, 0.035 * g * ln, 10);
+            tLx += sy;
+            tRx += sy;
+        }
         // airborne: arms swing up with the take-off, out wide at the top, and drop to balance on the way down
         const armUp = (-0.9 * Math.max(0, rise) - 0.3 * (1 - Math.abs(rise)) + 0.1 * Math.max(0, -rise)) * fxNum('jump', 'armSwing');
         tLx = lerp(tLx, armUp, airborne);
@@ -268,8 +304,9 @@ export class RigAnimator {
         tLz = lerp(tLz, 0.65, airborne);
         tRz = lerp(tRz, -0.65, airborne);
         // landing: arms swing down and forward to balance
-        tLx = lerp(tLx, -0.35, land);
-        tRx = lerp(tRx, -0.35, land);
+        const landArms = clamp(land * fxNum('land', 'arms'), 0, 1);
+        tLx = lerp(tLx, -0.35, landArms);
+        tRx = lerp(tRx, -0.35, landArms);
         if (casting && sty.cast === 'raise') {
             // the staff hand lifts the staff a little, the free hand opens palm out and high, the chest opens and the head tips up
             const pulse = Math.sin(time * 3.2) * 0.05;
@@ -502,8 +539,27 @@ export class RigAnimator {
             this.add('neck', 0, sh.neck, 36);
             this.add('head', 0, sh.head, 36);
         }
+        // a hit: the body jolts away from the shot (from the front it is thrown back, from behind it pitches forward), the arms fling out, the hips stagger, then it recovers
+        if (hh > 0.003) {
+            const fr = p.hurtFrom !== undefined ? p.hurtFrom : 1, sd = p.hurtSide || 0, f = hh * fxNum('hurt', 'flinch'), af = f * fxNum('hurt', 'arms') * (hold ? 0.6 : 1);
+            this.add('spine', 0, -0.26 * fr * f, 46);
+            this.add('chest', 0, -0.38 * fr * f, 46);
+            this.add('neck', 0, -0.22 * fr * f, 46);
+            this.add('head', 0, -0.32 * fr * f, 46);
+            this.add('chest', 1, 0.3 * sd * f, 46);
+            this.add('head', 1, -0.15 * sd * f, 46);
+            this.add('chest', 2, -0.12 * sd * f, 46);
+            this.add('upperarm_l', 0, 0.6 * af * fr, 42);
+            this.add('upperarm_r', 0, 0.6 * af * fr, 42);
+            this.add('upperarm_l', 2, 0.5 * af, 42);
+            this.add('upperarm_r', 2, -0.5 * af, 42);
+            this.add('forearm_l', 0, -0.15 * af, 42);
+            this.add('forearm_r', 0, -0.15 * af, 42);
+            lunge -= 0.05 * fr * hh * fxNum('hurt', 'stagger');
+        }
         this.lunge += (lunge - this.lunge) * (1 - Math.exp(-30 * dt));
         // ---- dead: limbs go limp (the whole body lies down through the root rotation)
+        this.deadAge = p.dead ? this.deadAge + dt : 0;
         this.deadK += ((p.dead ? 1 : 0) - this.deadK) * (1 - Math.exp(-6 * fxNum('dead', 'speed') * dt));
         if (this.deadK > 0.001) {
             const k = this.deadK;
@@ -536,6 +592,19 @@ export class RigAnimator {
             set('spine', 2, 0);
             set('hips', 1, 0);
             set('hips', 2, 0);
+            // the first moment of the fall: the knees give, the arms fling out and the head drops back, then the limbs go limp
+            const bu = Math.sin(clamp(this.deadAge / 0.8, 0, 1) * Math.PI) * k;
+            const bx = (bone, axis, v) => { this.tgt[B[bone] * 3 + axis] += v; };
+            bx('thigh_l', 0, -0.55 * bu * fxNum('dead', 'buckle'));
+            bx('thigh_r', 0, -0.45 * bu * fxNum('dead', 'buckle'));
+            bx('shin_l', 0, 0.9 * bu * fxNum('dead', 'buckle'));
+            bx('shin_r', 0, 0.8 * bu * fxNum('dead', 'buckle'));
+            bx('upperarm_l', 2, 0.6 * bu * fxNum('dead', 'flail'));
+            bx('upperarm_r', 2, -0.6 * bu * fxNum('dead', 'flail'));
+            bx('upperarm_l', 0, -0.4 * bu * fxNum('dead', 'flail'));
+            bx('upperarm_r', 0, -0.4 * bu * fxNum('dead', 'flail'));
+            bx('head', 0, -0.3 * bu * fxNum('dead', 'loll'));
+            bx('neck', 0, -0.15 * bu * fxNum('dead', 'loll'));
         }
         for (let j = 0; j < this.adj.length; j++)
             this.tgt[j] += this.adj[j];

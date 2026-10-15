@@ -31,18 +31,50 @@ export const TOURS = {
     ],
   },
   admin: {
-    name: 'Admin panel', blurb: 'What each tab is for.', view: 'admin',
+    name: 'Admin panel', blurb: 'What each tab is for (it switches the tabs for you).', view: 'admin',
     steps: [
-      { title: 'Admin panel', text: 'This is where the server is run. A dev sees only the tabs the owner allowed.', sel: '.dcard' },
+      { title: 'Admin panel', text: 'This is where the server is run. A dev sees only the tabs the owner allowed. The tour opens each tab in turn.', sel: '.dcard' },
       { title: 'Tabs', text: 'Click a tab to switch. A number in brackets means something is waiting.', sel: '.databs' },
-      { title: 'Dashboard', text: 'The server at a glance: who is online, live matches, bans, uptime and the latest staff actions.', sel: '[data-tab="dashboard"]' },
-      { title: 'Players', text: 'Search accounts: rating, kills, bans. With the right power: set a rating, reset stats, rename, ban. The owner makes devs here.', sel: '[data-tab="accounts"]', optional: true },
-      { title: 'Play time', text: 'Minutes real players spent in matches, per day, and who played most.', sel: '[data-tab="time"]', optional: true },
-      { title: 'Live matches and Replays', text: 'Every running match (spectate, stop), and the saved finished matches to watch again at any speed.', sel: '[data-tab="matches"], [data-tab="replays"]', optional: true },
-      { title: 'Moderation', text: 'Active bans, reports and flags, and a form to ban an account or IP.', sel: '[data-tab="moderation"]', optional: true },
-      { title: 'Proposals', text: 'Changes devs sent from the dev panel. The owner applies or rejects them; nothing goes live before that.', sel: '[data-tab="proposals"]', optional: true },
-      { title: 'Server and Log', text: 'Announcements, maintenance mode, the HUD default and redeploy; and the log of every staff action, which you can filter.', sel: '[data-tab="server"], [data-tab="log"]', optional: true },
-      { title: 'Permissions', text: 'The owner picks, per dev, exactly what they may do. Every power is checked again on the server.', sel: '[data-tab="permissions"]', optional: true },
+      { tab: 'dashboard', title: 'Dashboard', text: 'The server at a glance: who is online, live matches, bans, uptime and the latest staff actions.', sel: '.dabody' },
+      { tab: 'accounts', title: 'Players', text: 'Search accounts: rating, kills, bans. With the right power: set a rating, reset stats, rename, ban. The owner makes devs here.', sel: '.dabody', optional: true },
+      { tab: 'players', title: 'Online', text: 'Everyone connected right now, with their room. Ban an account or an address from here.', sel: '.dabody', optional: true },
+      { tab: 'time', title: 'Play time', text: 'Minutes real players spent in matches, per day, and who played most.', sel: '.dabody', optional: true },
+      { tab: 'matches', title: 'Live matches', text: 'Every running match: watch it, pause or end it (with the power for that), or kick someone.', sel: '.dabody', optional: true },
+      { tab: 'replays', title: 'Replays', text: 'Saved finished matches to watch again at any speed. Newer ones also remember every player\'s skill bar, which is what the bots learn skill use from.', sel: '.dabody', optional: true },
+      { tab: 'moderation', title: 'Moderation', text: 'Active bans, reports and flags, and a form to ban an account or IP.', sel: '.dabody', optional: true },
+      { tab: 'proposals', title: 'Proposals', text: 'Changes devs sent from the dev panel. The owner applies or rejects them; nothing goes live before that.', sel: '.dabody', optional: true },
+      { tab: 'bots', title: 'Bots', text: 'Bot skill levels, bot names, bot battles, and the Bot training section where the owner sees what the bots learned from people.', sel: '.dabody', optional: true },
+      { tab: 'requests', title: 'Requests', text: 'What devs asked for that needs a code change.', sel: '.dabody' },
+      { tab: 'server', title: 'Server', text: 'Announcements, maintenance mode, the HUD default for everyone and redeploy.', sel: '.dabody', optional: true },
+      { tab: 'permissions', title: 'Permissions', text: 'The owner picks, per dev, exactly what they may do. Every power is checked again on the server.', sel: '.dabody', optional: true },
+      { tab: 'log', title: 'Log', text: 'Every staff action: who did what and when. Filter it to find one.', sel: '.dabody' },
+      { title: 'That is it', text: 'Replay this tour, or one that goes deeper on a single tab, from "? Tours" at the top.', sel: '.dtours' },
+    ],
+  },
+  bots: {
+    name: 'Bot training', blurb: 'How the bots learn from people, and how to steer it.', view: 'admin',
+    steps: [
+      { tab: 'bots', title: 'Bot training', text: 'The bots learn slowly from real matches with people: distances, strafing, crouching, jumps, aim, reaction time, how often each skill is used and where fights happen. Only anonymous totals are kept.', sel: '.dabody' },
+      { tab: 'bots', title: 'Learning controls', text: 'Pause learning freezes the numbers. Commit learned bots opens a pull request with data/botbrain.json (or downloads it when the server has no GitHub token). Forget everything starts the bots over; locked numbers keep their value.', sel: '.dabody .dacts', optional: true },
+      { tab: 'bots', title: 'Levels', text: 'Each bot level plays a share of what was learned: Easy a little, Hard all of it.', sel: '.dabody .dacts', optional: true },
+      { tab: 'bots', title: 'How people beat the bots', text: 'Lessons read from the kills people got on bots: standing still when they died, headshots, dying far away or up close, dying with a defence ready. Each one nudges the matching numbers the other way.', sel: '.dabody', optional: true },
+      { tab: 'bots', title: 'The numbers', text: 'Every number a bot plays with, grouped. Type one to set it and lock it; learning never moves a locked number.', sel: '.dabody details', optional: true },
+      { tab: 'bots', title: 'Where people fight', text: 'The heat maps show where fights and kills happen on each map. Bots walk towards those places when they lose sight of their target.', sel: '.dabody canvas, .dabody details:last-of-type', optional: true },
+      { title: 'Offline tools', text: 'scripts/study-replays.mjs learns from saved replays, scripts/train-bots.mjs trains against the learned style (--calibrate compares the simulator to the real results, --skills trains one skill at a time).', sel: '.dcard' },
+    ],
+  },
+  replays: {
+    name: 'Replays', blurb: 'Watching and learning from saved matches.', view: 'admin',
+    steps: [
+      { tab: 'replays', title: 'Replays', text: 'Every finished match with people in it is saved for a while. Pick one to watch it again with the spectator tools.', sel: '.dabody' },
+      { tab: 'replays', title: 'Bots learn from them', text: 'Replays hold positions, shots and each player\'s skill bar, so the bots can learn how people play. The owner can also run scripts/study-replays.mjs on the saved files.', sel: '.dabody', optional: true },
+    ],
+  },
+  perms: {
+    name: 'Permissions', blurb: 'What each dev may do (owner).', view: 'admin',
+    steps: [
+      { tab: 'permissions', title: 'Permissions', text: 'Open a dev to see every power. Powers that are on by default (like saving changes for everyone) can be switched off for one person; the others can be switched on.', sel: '.dabody', optional: true },
+      { tab: 'permissions', title: 'Checked on the server', text: 'Every power is checked again by the server, so hiding a button is never the only guard.', sel: '.dabody', optional: true },
     ],
   },
 };
@@ -71,13 +103,15 @@ export function runTour(id, h = {}, root = document.getElementById('devp')) {
   };
   const show = () => {
     const st = steps[i];
+    if (st.tab && h.hasTab && !h.hasTab(st.tab)) { steps.splice(i, 1); if (i >= steps.length) return end(); return show(); }
+    if (st.tab && h.tab) h.tab(st.tab);
     if (st.optional && st.sel && !find(st.sel)) { steps.splice(i, 1); if (i >= steps.length) return end(); return show(); }
     card.innerHTML = '';
     card.append($el('div', 'dtourstep', `${i + 1} of ${steps.length}`), $el('b', 'dtourtitle', st.title), $el('div', 'dtourtext', st.text));
     const bar = $el('div', 'dtourbar'); const skip = $el('button', 'dsmall', 'Skip'), back = $el('button', 'dsmall', 'Back'), next = $el('button', 'dgold', i === steps.length - 1 ? 'Done' : 'Next');
     skip.onclick = end; back.onclick = () => go(-1); next.onclick = () => go(1); back.disabled = i === 0;
     bar.append(skip, $el('span', 'dgrow'), back, next); card.appendChild(bar);
-    place();
+    place(); setTimeout(place, 300); // a tab that loads its data fills in a moment later
   };
   const go = (d) => { i += d; if (i < 0) i = 0; if (i >= steps.length) return end(); show(); };
   addEventListener('keydown', key, true); addEventListener('resize', place);

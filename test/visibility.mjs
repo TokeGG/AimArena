@@ -102,4 +102,16 @@ room.phase = 'live';
   assert.equal(s.p.find((x) => x.id === f.players[1].id).hid, undefined, 'close enemy visible in FFA');
   assert.ok(s.p.some((x) => x.hid), 'far enemies in FFA are culled');
 }
+// the name plate's ammo and armed skill are public for players you can see and never leak for hidden ones
+{
+  const r = new Room(2, 'hubplaza'); useMap('hubplaza');
+  const a = r.players.find((p) => p.team === 0), b = r.players.find((p) => p.team === 1);
+  for (const p of r.players) { p.isBot = false; p.alive = true; }
+  r.phase = 'live'; r.phaseT = 0; r.roundT = 999;
+  b.ammo = 12; b.armed = 0; b.loadout = ['polymorph', 'dash', 'heal'];
+  const snap = r.snapshot(), eb = snap.p.find((x) => x.id === b.id);
+  assert.equal(eb.am, 12); assert.equal(eb.ak, 'polymorph');
+  let hid = null; for (let x = -28; x <= 28 && !hid; x += 2) for (let z = -28; z <= 28 && !hid; z += 2) { a.x = -15; a.z = 28; b.x = x; b.z = z; r.time += 5; const e = r.viewSnapshot(r.snapshot(), a).p.find((q) => q.id === b.id); if (e.hid) hid = e; }
+  assert.ok(hid, 'found a hiding place'); assert.equal(hid.am, -1); assert.equal(hid.ak, undefined);
+}
 console.log('visibility: ok');

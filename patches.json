@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.28.0",
+  "date": "2026-10-15",
+  "at": "2026-10-15T18:00:00Z",
+  "title": "Livelier characters",
+  "changes": [
+   "Characters move more naturally: proper strafing, backing up, landing, flinching when hit, collapsing when killed, and a steadier two-handed hold with a recoil that builds in bursts.",
+   "Name plates can show an ammo bar and a cast bar: the skill someone just used, or one they have armed and not yet fired. Both can be moved and resized in the nameplate editor.",
+   "Quick Play and Ranked now pick a random map by default and rotate, so you do not get the same map twice in a row. Pick a map yourself to keep it.",
+   "The Look screen no longer shows a stray text code on its Spin button and fits phone screens better.",
+   "The bots learn more from how people beat them, and replays now remember everyone's skill bar.",
+   "Discord status shows the team size and your rating in matches."
+  ]
+ },
+ {
   "version": "0.27.0",
   "date": "2026-10-14",
   "at": "2026-10-14T23:00:00Z",
@@ -12,7 +26,7 @@
    "Matches on the old maps in your history are still listed under their old names."
   ]
  },
-{
+ {
   "version": "0.26.2",
   "date": "2026-10-14",
   "at": "2026-10-14T22:00:00Z",

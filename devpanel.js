@@ -1129,7 +1129,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   };
   tDev.onclick = () => showTop('dev'); tAdm.onclick = () => showTop('admin');
   if (!document.getElementById('devtourcss')) { const st = document.createElement('style'); st.id = 'devtourcss'; st.textContent = TOUR_CSS + `#devp .dchgbox{position:absolute;right:16px;top:160px;z-index:30;width:min(560px,calc(100% - 32px));max-height:70%;overflow:auto;background:#1b1628;border:1px solid #6b5aa0;border-radius:10px;padding:10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.6)}#devp .dchgrow{display:flex;gap:10px;align-items:center;padding:4px 0;border-top:1px solid #2f2745;font-size:13px}#devp .dchgwhat{flex:1}#devp .dchgval{opacity:.75;font-size:12px}#devp .dfold{cursor:pointer;user-select:none}#devp .dacts{align-items:center}#devp .dabody .dsummary{margin:4px 0 10px}`; document.head.appendChild(st); }
-  const tourHooks = { showView: (v) => showTop(v), tools: () => sTools.click() };
+  const tourHooks = { showView: (v) => showTop(v), tools: () => sTools.click(), hasTab: (id) => ATABS.some(([x]) => x === id), tab: (id) => { if (atab !== id && ATABS.some(([x]) => x === id)) { atab = id; paintAdmin(); } } };
   tourBtn.onclick = () => {
     const menu = $el('div', 'dtourmenu'); menu.style.cssText = 'position:absolute;right:50px;top:40px;z-index:60;background:#1b1628;border:1px solid #6b5aa0;border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px';
     for (const [id, t] of Object.entries(TOURS)) { const b = $el('button', 'dsmall', `${t.name}: ${t.blurb}`); b.style.textAlign = 'left'; b.onclick = () => { menu.remove(); if (id !== 'tools') sEdit.click(); runTour(id, tourHooks, root); }; menu.appendChild(b); }

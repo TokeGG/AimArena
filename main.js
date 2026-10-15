@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {
+import { AMMO_MAX,
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
@@ -17,7 +17,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.27.0';
+const CLIENT_VERSION = '0.28.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -53,6 +53,7 @@ const isFfaMode = () => cfg.mode === 'ffa';
 let menuMapHook = null; // set once the 3D scene exists; swaps the menu background to the map being picked
 const chosenMap = () => (isFfaMode() ? cfg.ffaMap : cfg.map);
 if (![-1, 0, 1].includes(cfg.team)) cfg.team = -1;
+cfg.rnd = store.get('maprnd', true) !== false; // Quick Play and ranked rotate through the maps (like MMO Arena); a map you pick turns it off
 const TEAM_COLOR_CSS = ['#3b82ff', '#ff5436'];
 // Free-for-all: everyone else is an enemy; give each player their own colour so they can be told apart.
 const FFA_COLORS = [0xff5436, 0xffb020, 0xb36bff, 0x35d0a0, 0xff6fb5, 0x9be04a, 0x4fd8e8, 0xe8e8e8];
@@ -372,8 +373,8 @@ let hsVer = 0; // bumps whenever the style changes so cached name plates are red
 }
 const PLATE_W = PLATE_CW, PLATE_H = PLATE_CH; // the plates are drawn by hudlayout.js (profiles for you / allies / enemies, see the nameplate editor)
 /** Paint a name plate onto its canvas with the profile of its kind ('me' | 'ally' | 'enemy'). Used by every player plate and by the style preview. */
-function paintPlate(cv, name, hp, mh, ally, pf, kind) {
-  drawPlate(cv, { name, hp, mh, ally, kind: kind || (ally ? 'ally' : 'enemy'), pf: pfObj(pf) || {} });
+function paintPlate(cv, name, hp, mh, ally, pf, kind, extra) {
+  drawPlate(cv, { name, hp, mh, ally, kind: kind || (ally ? 'ally' : 'enemy'), pf: pfObj(pf) || {}, ...(extra || {}) });
 }
 function applyHudStyle() {
   hsVer++;
@@ -747,17 +748,23 @@ function renderMenu() {
   { const vs = $('volsel'); const want = [0, 0.25, 0.5, 0.75, 1].reduce((a, v) => (Math.abs(v - cfg.volume) < Math.abs(a - cfg.volume) ? v : a), 1); vs.value = String(want); }
   { const ms = $('mapsel'), ids = isFfaMode() ? FFA_MAP_IDS : TEAM_MAP_IDS;
     ms.innerHTML = '';
+    { const o = document.createElement('option'); o.value = 'random'; o.textContent = 'Random (rotates)'; ms.appendChild(o); }
     for (const id of ids) { const o = document.createElement('option'); o.value = id; o.textContent = MAPS[id].name; ms.appendChild(o); }
-    ms.value = chosenMap(); }
+    ms.value = cfg.rnd ? 'random' : chosenMap(); }
 
   const mp = $('mappick');
   mp.innerHTML = '';
+  { const b = document.createElement('button');
+    b.className = 'mapcard' + (cfg.rnd ? ' on' : '');
+    b.innerHTML = '<div class="sw" style="background:linear-gradient(110deg,#3a4a66,#6a4a7a 55%,#c9a24a)"></div><div class="tx"><b>Random</b><small>a different map each time</small></div>';
+    b.onclick = () => { cfg.rnd = true; store.set('maprnd', true); renderMenu(); closeSub(); };
+    mp.appendChild(b); }
   for (const id of isFfaMode() ? FFA_MAP_IDS : TEAM_MAP_IDS) {
     const m = MAPS[id], t = m.theme;
     const b = document.createElement('button');
-    b.className = 'mapcard' + (chosenMap() === id ? ' on' : '');
+    b.className = 'mapcard' + (!cfg.rnd && chosenMap() === id ? ' on' : '');
     b.innerHTML = `<div class="sw" style="background:linear-gradient(110deg, ${hex(t.haze)}, ${t.floor} 55%, ${hex(t.accent)})"></div><div class="tx"><b>${esc(m.name)}</b><small>${esc(m.tagline)} &middot; ${m.size * 2}m wide</small></div>`;
-    b.onclick = () => { if (isFfaMode()) cfg.ffaMap = id; else cfg.map = id; renderMenu(); closeSub(); };
+    b.onclick = () => { if (isFfaMode()) cfg.ffaMap = id; else cfg.map = id; cfg.rnd = false; store.set('maprnd', false); renderMenu(); closeSub(); };
     mp.appendChild(b);
   }
 
@@ -765,7 +772,7 @@ function renderMenu() {
   renderCharSum();
   if (menuMapHook) menuMapHook();
   { const cm = MAPS[chosenMap()], ct = cm.theme;
-    $('mapname').textContent = cm.name;
+    $('mapname').textContent = cfg.rnd ? 'Random' : cm.name;
     $('mapsw').style.background = `linear-gradient(110deg, ${hex(ct.haze)}, ${ct.floor} 55%, ${hex(ct.accent)})`;
     const left = SLOT_COUNT - cfg.loadout.length, sb = $('skillsum');
     sb.classList.toggle('warn', left > 0);
@@ -780,7 +787,7 @@ $('botlvl').onchange = (e) => { cfg.bots = e.target.value; store.set('bots', cfg
 $('m2').onclick = () => { cfg.mode = 2; renderMenu(); };
 $('m3').onclick = () => { cfg.mode = 3; renderMenu(); };
 $('mffa').onclick = () => { cfg.mode = 'ffa'; renderMenu(); };
-$('mapsel').onchange = (e) => { if (isFfaMode()) cfg.ffaMap = e.target.value; else cfg.map = e.target.value; renderMenu(); };
+$('mapsel').onchange = (e) => { cfg.rnd = e.target.value === 'random'; store.set('maprnd', cfg.rnd); if (!cfg.rnd) { if (isFfaMode()) cfg.ffaMap = e.target.value; else cfg.map = e.target.value; } renderMenu(); };
 $('teamsel').onchange = (e) => { cfg.team = Number(e.target.value); renderMenu(); };
 $('gfxsel').onchange = (e) => { $(e.target.value === 'high' ? 'qh' : 'ql').click(); };
 $('volsel').onchange = (e) => { const v = $('vol'); v.value = e.target.value; v.dispatchEvent(new Event('input', { bubbles: true })); renderMenu(); };
@@ -1051,10 +1058,16 @@ function setPreview(look) {
 function drawTag(ent, pd, ally) {
   const label = pd.n;
   const kind = pd.id === myId ? 'me' : ally ? 'ally' : 'enemy';
-  const key = `${label}|${pd.hp}|${pd.mh}|${kind}|${hsVer}|${plateVersion()}|${pd.pf ? pd.pf.join('~') : ''}`;
+  // the cast bar: a skill just used (it fills and fades over half a second) or one the player has armed and not yet fired (held full and pulsing)
+  const now = performance.now() / 1000, ca = castAt.get(pd.id);
+  let cast = null;
+  if (pd.ak && SPELLS[pd.ak]) cast = { name: SPELLS[pd.ak].name, p: 1, armed: true };
+  else if (ca && pd.a && now - ca.t < 0.6 && SPELLS[ca.s]) cast = { name: SPELLS[ca.s].name, p: Math.min(1, (now - ca.t) / 0.15), armed: false };
+  const am = typeof pd.am === 'number' ? pd.am : -1;
+  const key = `${label}|${pd.hp}|${pd.mh}|${kind}|${hsVer}|${plateVersion()}|${pd.pf ? pd.pf.join('~') : ''}|${am}|${cast ? cast.name + (cast.armed ? 'a' + Math.floor(now * 12) : Math.floor((now - ca.t) * 30)) : ''}`;
   if (key === ent.key) return;
   ent.key = key;
-  paintPlate(ent.cv, label, pd.hp, pd.mh, ally, pd.pf, kind);
+  paintPlate(ent.cv, label, pd.hp, pd.mh, ally, pd.pf, kind, { am, amMax: AMMO_MAX, cast, now });
   ent.tex.needsUpdate = true;
 }
 
@@ -1349,7 +1362,7 @@ function connect(queue) {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
     const cu = queue === 'custom' ? cust : null;
-    ws.send(JSON.stringify({ t: 'join', name: cfg.name, mode: queue === 'range' ? 'range' : cu ? cu.mode : cfg.mode, map: cu ? cu.map : chosenMap(), queue, team: cfg.team, bots: cu ? cu.bots : cfg.bots,
+    ws.send(JSON.stringify({ t: 'join', name: cfg.name, mode: queue === 'range' ? 'range' : cu ? cu.mode : cfg.mode, map: cu ? cu.map : (cfg.rnd && queue !== 'range' ? 'random' : chosenMap()), queue, team: cfg.team, bots: cu ? cu.bots : cfg.bots,
       custom: cu ? { rounds: cu.rounds, time: cu.mode === 'ffa' ? cu.ffaTime : cu.time, kills: cu.kills, skills: cu.skills, hs: cu.hs, inf: cu.inf } : undefined, loadout: cfg.loadout, model: cfg.look.model, look: effLook(), token }));
     setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
   };
@@ -1882,6 +1895,8 @@ function onSnapshot(d) {
 function nameOf(id) { const p = latest && latest.byId[id]; return p ? p.n : '?'; }
 
 const shotAt = new Map(); // player id -> when they last fired (the soldier's gun arm kicks with it)
+const castAt = new Map(); // player id -> { t, s }: the skill they last used (the cast bar on their name plate)
+const hurtAt = new Map(); // player id -> { t, from, side } of the last hit on them (the body flinches away from the shot)
 function handleEvent(ev, d) {
   gateSfx(ev, csfx); // the dev's sound for this effect plays and the built-in beeps of this event stay quiet
   const cam = camera.position;
@@ -1896,6 +1911,14 @@ function handleEvent(ev, d) {
     const vol = 0.04 * clamp(1 - dist / 60, 0, 1);
     if (vol > 0.002) SFX.shot(vol / 0.04 * 0.5);
   } else if (ev.k === 'hit') {
+    { // the victim's body flinches: thrown back from a shot in the front, pitched forward from one behind, twisted to the side it came from
+      const vp0 = d.byId[ev.v], ap0 = d.byId[ev.a];
+      if (vp0) {
+        let from = 1, side = 0;
+        if (ap0 && ap0 !== vp0) { const dx = ap0.x - vp0.x, dz = ap0.z - vp0.z, l = Math.hypot(dx, dz) || 1, fx = -Math.sin(vp0.yaw), fz = -Math.cos(vp0.yaw); from = (dx * fx + dz * fz) / l; side = (dx * -fz + dz * fx) / l; }
+        hurtAt.set(ev.v, { t: performance.now() / 1000, from: Math.max(-1, Math.min(1, from * 1.6)), side });
+      }
+    }
     if (ev.a === myId) {
       const h = $('hitm');
       h.classList.toggle('head', !!ev.head);
@@ -1925,6 +1948,7 @@ function handleEvent(ev, d) {
     if (v && a && ev.a !== ev.v) killFx(a.b ? 0 : decodeLook(a.md, a.lk).fx, ev.x ?? v.x, ev.y ?? v.y, ev.z ?? v.z, colorOf(a.tm));
     if (ev.v === myId && ev.a !== myId) startKillCam(ev.a);
   } else if (ev.k === 'spell') {
+    castAt.set(ev.id, { t: performance.now() / 1000, s: ev.s });
     if (ev.s === 'shockwave') {
       addTracer([ev.ox, ev.oy - 0.25, ev.oz], [ev.ex, ev.ey, ev.ez], 0xffb347, 0.3, 0.05);
       ring(ev.ex, ev.ey - 0.9, ev.ez, 0xffb347, 2.2, 0.4);
@@ -2531,7 +2555,7 @@ function render(dt, now) {
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id) });
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id), hurtAt: hurtAt.has(pd.id) ? hurtAt.get(pd.id).t : undefined, hurtFrom: hurtAt.has(pd.id) ? hurtAt.get(pd.id).from : 1, hurtSide: hurtAt.has(pd.id) ? hurtAt.get(pd.id).side : 0 });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
@@ -2774,11 +2798,13 @@ window.__aim = {
   let lastRep = '';
   if (exe) setInterval(() => {
     const map = MAPS[worldMapId]?.name || '';
-    const mode = inFfa ? 'Free for all' : ranked ? 'Ranked' : 'Match';
+    const per = latest && latest.p ? latest.p.filter((p) => p.tm === myTeam).length : 0;
+    const mode = inFfa ? 'Free for all' : (ranked ? 'Ranked' : 'Match') + (per > 0 ? ` ${per}v${per}` : '');
+    const rt = ranked && myRating ? ` \u00b7 ${myRating} rating` : '';
     const s = !playing ? (searching ? 'In the ranked queue' : 'In the menu')
       : spec ? 'Watching a match' + (map ? ' \u00b7 ' + map : '')
       : inRange ? 'Practice range' + (map ? ' \u00b7 ' + map : '')
-      : mode + (map ? ' \u00b7 ' + map : '');
+      : mode + (map ? ' \u00b7 ' + map : '') + rt;
     if (s === lastRep) return;
     lastRep = s;
     fetch('http://127.0.0.1:47619/p?d=' + encodeURIComponent('Aim Arena') + '&s=' + encodeURIComponent(s), { mode: 'no-cors' }).catch(() => {});

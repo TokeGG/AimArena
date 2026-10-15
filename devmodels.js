@@ -383,9 +383,9 @@ function bodyParts(right, anim, root, ctx, stateOf, changed, selected) {
 
 // =============================================================== animations page
 /** The rigged soldier's motion numbers (1 = as the model moves by default); the two-pane view plays them live next to the shipped ones. */
-const FX_GROUPS = ['idle', 'walking', 'running', 'crouch', 'jump', 'shoot', 'ready', 'dead'];
-const FX_ICON = { idle: '🧍', walking: '🚶', running: '🏃', crouch: '🦆', jump: '⤴', shoot: '💥', ready: '🤲', dead: '💀' };
-const FX_CLIP = { idle: 'idle', walking: 'walk', running: 'run', crouch: 'crouchwalk', jump: 'jump', shoot: 'shoot', ready: 'ready', dead: 'death' };
+const FX_GROUPS = ['idle', 'walking', 'running', 'strafe', 'backpedal', 'crouch', 'jump', 'land', 'shoot', 'ready', 'hurt', 'dead'];
+const FX_ICON = { idle: '🧍', walking: '🚶', running: '🏃', crouch: '🦆', jump: '⤴', shoot: '💥', ready: '🤲', dead: '💀', strafe: '↔', backpedal: '↩', land: '⤵', hurt: '🩸' };
+const FX_CLIP = { idle: 'idle', walking: 'walk', running: 'run', crouch: 'crouchwalk', jump: 'jump', shoot: 'burst', ready: 'ready', dead: 'death', strafe: 'strafe', backpedal: 'backpedal', land: 'land', hurt: 'hurt' };
 export function animPage({ nav, detail, ctx }) {
   window.__ctx = ctx;
   const { draft, refreshCount } = ctx;

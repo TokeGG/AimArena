@@ -92,16 +92,21 @@ const mapIds = () => Object.keys(MAPS).filter((id) => id !== 'range');
 export const heatSize = (mapId) => { const m = MAPS[mapId]; return m ? Math.max(2, Math.ceil((m.size * 2) / HEAT_CELL)) : 0; };
 export const emptyHeat = (mapId) => { const n = heatSize(mapId) ** 2; return { fights: new Array(n).fill(0), kills: new Array(n).fill(0) }; };
 const emptyMap = (mapId) => ({ params: {}, heat: emptyHeat(mapId), n: { fights: 0, kills: 0, dist: 0 } });
-const emptyHuman = () => ({ updates: 0, obs: 0, firstAt: 0, lastAt: 0, acc: null });
+const emptyHuman = () => ({ updates: 0, obs: 0, firstAt: 0, lastAt: 0, acc: null, vs: {} });
 export const emptyBrain = () => ({ v: BRAIN_VERSION, rev: 0, params: defaultParams(), n: {}, locks: [], paused: false, levelMix: { ...LEVEL_MIX }, maps: {}, human: emptyHuman(), updatedAt: 0 });
 
 const cleanInts = (a, len) => { const out = new Array(len).fill(0); if (Array.isArray(a)) for (let i = 0; i < len; i++) { const v = Math.round(Number(a[i])); if (Number.isFinite(v) && v > 0) out[i] = Math.min(HEAT_CAP, v); } return out; };
+const LESSON_KEY = /^(deaths|botWins|still|head|far|near|[hu]:[a-z0-9_]+)$/;
+const cleanLessons = (l) => { const out = {}; if (l && typeof l === 'object') for (const [k, v] of Object.entries(l)) if (LESSON_KEY.test(k) && finite(+v) && +v > 0) out[k] = Math.min(1e6, Math.round(+v * 100) / 100); return out; };
+/** The bots' results against people: { level: { games, botWins } }. */
+const cleanVs = (v) => { const out = {}; if (v && typeof v === 'object') for (const l of LEVELS) { const e = v[l]; if (e && finite(+e.games) && +e.games > 0) out[l] = { games: Math.round(+e.games), botWins: Math.max(0, Math.min(Math.round(+e.games), Math.round(+e.botWins) || 0)) }; } return out; };
 const cleanAcc = (a) => {
   if (!a || typeof a !== 'object') return null;
   const out = {};
   for (const k of Object.keys(ACC0())) { const v = a[k]; out[k] = v && typeof v === 'object' ? Object.fromEntries(Object.keys(ACC0()[k]).map((f) => [f, finite(+v[f]) ? Math.max(0, +v[f]) : 0])) : ACC0()[k]; }
   out.skills = {};
   if (a.skills && typeof a.skills === 'object') for (const id of Object.keys(a.skills)) if (SPELLS[id]) { const s = a.skills[id]; out.skills[id] = Object.fromEntries(Object.keys(SKACC()).map((f) => [f, finite(+s[f]) ? Math.max(0, +s[f]) : 0])); }
+  out.lessons = cleanLessons(a.lessons);
   out.maps = {};
   if (a.maps && typeof a.maps === 'object') for (const id of Object.keys(a.maps)) if (MAPS[id]) out.maps[id] = { s: finite(+a.maps[id].s) ? +a.maps[id].s : 0, n: finite(+a.maps[id].n) ? +a.maps[id].n : 0 };
   return out;
@@ -130,7 +135,8 @@ export function cleanBrain(raw) {
   }
   if (raw.human && typeof raw.human === 'object') {
     const h = raw.human;
-    b.human = { updates: Math.max(0, Math.round(+h.updates) || 0), obs: Math.max(0, Math.round(+h.obs) || 0), firstAt: Math.max(0, +h.firstAt || 0), lastAt: Math.max(0, +h.lastAt || 0), acc: cleanAcc(h.acc) };
+    b.human = { updates: Math.max(0, Math.round(+h.updates) || 0), obs: Math.max(0, Math.round(+h.obs) || 0), firstAt: Math.max(0, +h.firstAt || 0), lastAt: Math.max(0, +h.lastAt || 0), acc: cleanAcc(h.acc), vs: cleanVs(h.vs) };
+    if (!b.human.acc && h.lessons) { b.human.acc = newAcc(); b.human.acc.lessons = cleanLessons(h.lessons); } // the committed file keeps the outplay counts
   }
   b.updatedAt = Math.max(0, +raw.updatedAt || 0);
   return b;
@@ -211,9 +217,9 @@ export function heatGoal(mapId, rng = Math.random, brain = active) {
 // ---------------------------------------------------------------- what is measured from people
 const ACC0 = () => ({ dist: { s: 0, n: 0 }, strafe: { flips: 0, secs: 0 }, crouch: { t: 0, secs: 0 }, jump: { n: 0, secs: 0 }, stop: { t: 0, secs: 0 }, hits: { n: 0, heads: 0 }, react: { s: 0, n: 0 } });
 const SKACC = () => ({ casts: 0, expo: 0, dS: 0, dN: 0, hpS: 0, hpN: 0 });
-const newAcc = () => ({ ...ACC0(), skills: {}, maps: {} });
+const newAcc = () => ({ ...ACC0(), skills: {}, maps: {}, lessons: {} });
 const DECAY = 0.6; // after each learning step the sums keep this share, so the newest matches count most but history is not lost
-const decayAcc = (a) => { for (const k of Object.keys(a)) { if (k === 'skills' || k === 'maps') for (const o of Object.values(a[k])) for (const f of Object.keys(o)) o[f] *= DECAY; else for (const f of Object.keys(a[k])) a[k][f] *= DECAY; } };
+const decayAcc = (a) => { for (const k of Object.keys(a)) { if (k === 'lessons') { for (const f of Object.keys(a.lessons)) a.lessons[f] *= DECAY; } else if (k === 'skills' || k === 'maps') for (const o of Object.values(a[k])) for (const f of Object.keys(o)) o[f] *= DECAY; else for (const f of Object.keys(a[k])) a[k][f] *= DECAY; } };
 
 /** Turns frames (live rooms or replays) into the sums. A frame: { mapId, live, sample, dt, t, players:[{id,team,x,y,z,vx,vz,crouch,alive,human,hp,maxHp,loadout}], events }. */
 export class Observer {
@@ -222,8 +228,10 @@ export class Observer {
   feed(f, st) {
     const byId = new Map(f.players.map((p) => [p.id, p]));
     const hs = (id) => st.h.get(id) || (st.h.set(id, { vis: false, sawAt: 0, lostAt: -9, shot: false, fresh: false, lat: 0, air: false, nd: null, hpf: 1 }), st.h.get(id));
+    if (f.live && f.sample) for (const p of f.players) if (!p.human && p.alive) { const b = botState(st, p.id); b.spd = 0.6 * b.spd + 0.4 * Math.hypot(p.vx || 0, p.vz || 0); }
     for (const e of f.events || []) {
       const who = byId.get(e.id ?? e.a);
+      if (e.k === 'spell' && who && !who.human && SPELLS[e.s]) botState(st, who.id).cast[e.s] = f.t; // what the bots cast (for "died with it ready")
       if (e.k === 'shot' && who && who.human) {
         const s = hs(who.id);
         if (s.vis && !s.shot && s.fresh) { const r = f.t - s.sawAt; if (r >= 0.05 && r <= 2) { this.acc.react.s += r; this.acc.react.n++; } }
@@ -239,6 +247,7 @@ export class Observer {
       } else if (e.k === 'kill' && MAPS[f.mapId]) {
         const a = byId.get(e.a), v = byId.get(e.v);
         if ((a && a.human) || (v && v.human)) heatAdd(this.brain, f.mapId, 'kills', e.x, e.z, 1);
+        if (a && v && a.team !== v.team) this.outplay(f, st, a, v, e);
       }
     }
     if (!f.live || !f.sample) return;
@@ -276,8 +285,70 @@ export class Observer {
       heatAdd(this.brain, f.mapId, 'fights', h.x, h.z, 1);
     }
   }
+  /** One kill between a person and a bot: how the person beat the bot (or what the bot did to the person). Counts go into acc.lessons. */
+  outplay(f, st, a, v, e) {
+    const L = this.acc.lessons || (this.acc.lessons = {}), inc = (k) => { L[k] = (L[k] || 0) + 1; };
+    if (!a.human && v.human) { inc('botWins'); return; }
+    if (!(a.human && !v.human)) return;
+    const bs = botState(st, v.id), d = Math.hypot(a.x - v.x, a.z - v.z);
+    inc('deaths');
+    if (bs.spd < 0.8) inc('still'); // it was standing when it died
+    if (e.head) inc('head');
+    if (d > BOT_FAR * 1.15) inc('far'); else if (d < BOT_NEAR * 0.6) inc('near');
+    if (Array.isArray(v.loadout)) for (const id of v.loadout) {
+      if (!DEF_SKILLS.includes(id) || !SPELLS[id]) continue;
+      inc(`h:${id}`);
+      const last = bs.cast[id];
+      if (last === undefined || f.t - last >= SPELLS[id].cd) inc(`u:${id}`); // died with the skill ready
+    }
+  }
 }
 
+// ---------------------------------------------------------------- outplay lessons: what people did to beat the bots
+const MIN_DEATHS = 8;
+const LESSON_RULES = [
+  { id: 'still', thr: 0.3, text: (r) => `${pct(r)} of bot deaths came while the bot was standing still`, moves: [['strafeMin', -1], ['strafeMax', -1], ['stopRate', -1]] },
+  { id: 'head', thr: 0.3, text: (r) => `${pct(r)} of bot deaths were headshots`, moves: [['crouchRate', 1], ['jumpRate', 1]] },
+  { id: 'far', thr: 0.35, text: (r) => `${pct(r)} of bots died far from the person who beat them`, moves: [['farMul', -1]] },
+  { id: 'near', thr: 0.25, text: (r) => `${pct(r)} of bots died right on top of the person`, moves: [['nearMul', 1]] },
+];
+const DEF_MOVES = { heal: ['heal.hp', 1], shield: ['shield.win', 1], decoy: ['decoy.win', 1], dash: ['dash.rate', 1], blink: ['blink.rate', 1], smoke: ['smoke.rate', 1] };
+const pct = (r) => `${Math.round(r * 100)}%`;
+/** The lessons the counts hold, for the report: [{ id, text, count, of, rate, moves:[paramId...] }] (only the ones strong enough to teach). */
+export function lessonReport(L) {
+  const out = [];
+  if (!L || !(L.deaths >= MIN_DEATHS)) return out;
+  for (const r of LESSON_RULES) { const rate = (L[r.id] || 0) / L.deaths; if (rate > r.thr) out.push({ id: r.id, text: r.text(rate), count: Math.round(L[r.id] || 0), of: Math.round(L.deaths), rate, moves: r.moves.map((m) => m[0]) }); }
+  for (const id of DEF_SKILLS) {
+    const h = L[`h:${id}`] || 0, u = L[`u:${id}`] || 0;
+    if (h >= 5 && u / h > 0.4) out.push({ id: `u:${id}`, text: `bots died with ${SPELLS[id] ? SPELLS[id].name : id} ready in ${pct(u / h)} of the deaths that had it`, count: Math.round(u), of: Math.round(h), rate: u / h, moves: [DEF_MOVES[id][0], `${id}.use`] });
+  }
+  return out;
+}
+/** What the lessons ask of the numbers, as [[paramId, target, confidence]]. Targets are measured from the shipped numbers, so repeating a lesson converges instead of drifting. */
+export function lessonTargets(L, baseParams) {
+  const out = [];
+  if (!L || !(L.deaths >= MIN_DEATHS)) return out;
+  const conf = Math.min(1, L.deaths / 40) * 0.5;
+  const push = (id, dir, strength) => { const p = PARAM[id]; if (p) out.push([id, Math.max(p.min, Math.min(p.max, (baseParams[id] ?? p.def) + dir * strength * (p.max - p.min))), conf]); };
+  for (const r of LESSON_RULES) { const rate = (L[r.id] || 0) / L.deaths; if (rate > r.thr) for (const [id, dir] of r.moves) push(id, dir, 0.3 * Math.min(1, (rate - r.thr) / (1 - r.thr))); }
+  for (const id of DEF_SKILLS) {
+    const h = L[`h:${id}`] || 0, u = L[`u:${id}`] || 0;
+    if (h >= 5 && u / h > 0.4) { const s = 0.3 * Math.min(1, (u / h - 0.4) / 0.6); push(DEF_MOVES[id][0], DEF_MOVES[id][1], s); push(`${id}.use`, 1, s); }
+  }
+  return out;
+}
+/** Did the bots win this match against people? true / false, or null when it is not a people-against-bots team match. */
+export function botsWon(players, winner, ffa) {
+  if (ffa || (winner !== 0 && winner !== 1)) return null;
+  const humans = new Set(players.filter((p) => !p.b && !p.isBot).map((p) => p.tm ?? p.team)), bots = new Set(players.filter((p) => p.b || p.isBot).map((p) => p.tm ?? p.team));
+  if (!humans.size || !bots.size) return null;
+  if (humans.has(winner) && bots.has(winner)) return null; // mixed sides: not a clean result
+  return bots.has(winner);
+}
+
+const DEF_SKILLS = ['heal', 'shield', 'smoke', 'decoy', 'dash', 'blink'];
+const botState = (st, id) => { const m = st.b || (st.b = new Map()); return m.get(id) || (m.set(id, { spd: 3, cast: {} }), m.get(id)); };
 const SKILL_USE_MAP = (frac) => 0.25 + 1.5 * frac; // using a skill about every other time it is ready -> 1 (as stock)
 /** What the sums say people do, as { id: [target, samples, needed] } for the global numbers, and per-map distance targets. */
 export function targetsFrom(acc) {
@@ -357,12 +428,17 @@ export function createBotLearner({ store = null, shipped = null, now = Date.now 
         if (fresh.length || sample) dirty = true;
         if (sample) sinceUpdate++;
       }
-      if (room.phase === 'matchEnd' && st.phase !== 'matchEnd') { st.h.clear(); learner.update(); learner.save(); }
+      if (room.phase === 'matchEnd' && st.phase !== 'matchEnd') {
+        st.h.clear();
+        const won = botsWon(room.players.filter((p) => !p.tk).map((p) => ({ team: p.team, isBot: p.isBot })), room.winner, room.ffa);
+        if (won !== null) learner.noteResult(room.botLevel, won);
+        learner.update(); learner.save();
+      }
       else if (sinceUpdate * humans.length >= UPDATE_EVERY_OBS / 3) { learner.update(); learner.save(); }
       st.phase = room.phase;
     },
     /** Learn from a saved match (an unpacked replay: { meta, frames }). Velocity and crouch come from the positions and flags;
-     *  replays do not record loadouts, so skill-use rates are not learned from them (skill ranges are). Returns the samples used. */
+     *  Newer replays carry each player's skill bar (so skill-use rates and "died with it ready" are learned); older ones do not (skill ranges still are). Returns the samples used. */
     studyReplay(rep) {
       const frames = rep && Array.isArray(rep.frames) ? rep.frames : [];
       const hz = (rep.meta && rep.meta.hz) || 10, mapId = rep.meta && rep.meta.map;
@@ -375,12 +451,20 @@ export function createBotLearner({ store = null, shipped = null, now = Date.now 
           const o = prev.get(q.id);
           const vx = o ? (q.x - o.x) * hz : 0, vz = o ? (q.z - o.z) * hz : 0;
           prev.set(q.id, { x: q.x, z: q.z });
-          return { id: q.id, team: q.tm, x: q.x, y: q.y, z: q.z, vx, vz, crouch: !!((q.sf || 0) & 16), alive: !!q.a, human: !q.b, hp: q.hp, maxHp: q.mh, loadout: null };
+          return { id: q.id, team: q.tm, x: q.x, y: q.y, z: q.z, vx, vz, crouch: !!((q.sf || 0) & 16), alive: !!q.a, human: !q.b, hp: q.hp, maxHp: q.mh, loadout: typeof q.lo === 'string' && q.lo ? q.lo.split(',').filter((id) => SPELLS[id]) : null };
         });
         if (!players.some((p) => p.human)) return 0;
         obs.feed({ mapId, live, sample: live, dt: 1 / hz, t: fi / hz, events: fr.ev || [], players }, st);
       }
+      const m = rep.meta || {}, won = Array.isArray(m.players) ? botsWon(m.players, m.winner, m.ffa) : null;
+      if (won !== null) learner.noteResult(m.lv, won);
       return obs.obs - before;
+    },
+    /** The bots' result against people in one match, per bot level (shown next to the simulated win rate by train-bots --calibrate). */
+    noteResult(level, won) {
+      const l = LEVELS.includes(level) ? level : 'normal', e = active.human.vs[l] || (active.human.vs[l] = { games: 0, botWins: 0 });
+      e.games++; if (won) e.botWins++;
+      dirty = true;
     },
     /** One slow learning step from what has been measured. Returns how many numbers moved. */
     update() {
@@ -394,6 +478,12 @@ export function createBotLearner({ store = null, shipped = null, now = Date.now 
           const was = active.params[id], next = ema(id, was, target, Math.min(1, n / need));
           if (next !== was) { active.params[id] = next; moved++; }
           active.n[id] = (active.n[id] || 0) + Math.round(n);
+        }
+        // outplay lessons: how people beat the bots (standing still, headshots, dying with a defence ready ...)
+        for (const [id, target, conf] of lessonTargets(acc.lessons, base.params)) {
+          if (locked.has(id)) continue;
+          const was = active.params[id], next = ema(id, was, target, conf);
+          if (next !== was) { active.params[id] = next; moved++; }
         }
         // the one-way pull towards places people fight: grows with how much heat there is
         if (!locked.has('heatPull')) {
@@ -463,7 +553,7 @@ export function createBotLearner({ store = null, shipped = null, now = Date.now 
           const m = active.maps[id];
           return [id, { g: heatSize(id), cell: HEAT_CELL, size: MAPS[id].size, fights: m ? m.heat.fights : null, kills: m ? m.heat.kills : null, n: m ? m.n : { fights: 0, kills: 0, dist: 0 }, params: m ? m.params : {} }];
         })),
-        levelMix: active.levelMix, paused: active.paused, updates: active.human.updates, obs: active.human.obs + obs.obs, firstAt: active.human.firstAt, updatedAt: active.updatedAt, humanData: active.human.updates > 0,
+        lessons: lessonReport(obs.acc.lessons), vs: active.human.vs, levelMix: active.levelMix, paused: active.paused, updates: active.human.updates, obs: active.human.obs + obs.obs, firstAt: active.human.firstAt, updatedAt: active.updatedAt, humanData: active.human.updates > 0,
       };
     },
     /** The brain as the file in the repository (data/botbrain.json): compact, without the raw sums. */
@@ -475,7 +565,7 @@ export function createBotLearner({ store = null, shipped = null, now = Date.now 
 /** The repository file's text for a brain (arrays of numbers on one line each). */
 export function brainText(brain) {
   const o = cleanBrain(brain);
-  const out = { v: BRAIN_VERSION, params: o.params, n: o.n, locks: o.locks, levelMix: o.levelMix, human: { updates: o.human.updates, obs: o.human.obs, firstAt: o.human.firstAt, lastAt: o.human.lastAt }, updatedAt: o.updatedAt, maps: {} };
+  const out = { v: BRAIN_VERSION, params: o.params, n: o.n, locks: o.locks, levelMix: o.levelMix, human: { updates: o.human.updates, obs: o.human.obs, firstAt: o.human.firstAt, lastAt: o.human.lastAt, vs: o.human.vs, lessons: o.human.acc ? o.human.acc.lessons : {} }, updatedAt: o.updatedAt, maps: {} };
   for (const id of Object.keys(o.maps).sort()) { const m = o.maps[id]; if (m.heat.fights.some((v) => v) || m.heat.kills.some((v) => v) || Object.keys(m.params).length) out.maps[id] = m; }
   return JSON.stringify(out, null, 1).replace(/\[\s*([-\d.,\s]*?)\s*\]/g, (_, s) => '[' + s.replace(/\s+/g, '') + ']') + '\n';
 }

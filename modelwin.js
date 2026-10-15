@@ -142,7 +142,8 @@ export class Stage {
 /** The motions the view can play: id, label, loop length in seconds (the frame slider covers one loop). */
 export const CLIPS = [
   ['idle', 'Idle', 4], ['walk', 'Walk', 2], ['run', 'Run', 1.2], ['crouch', 'Crouch', 3], ['crouchwalk', 'Crouch walk', 2], ['jump', 'Jump', 1.8],
-  ['land', 'Landing', 1.6], ['shoot', 'Shoot', 0.7], ['ready', 'Skill ready', 3.2], ['death', 'Death', 4.4],
+  ['land', 'Landing', 1.6], ['shoot', 'Shoot', 0.7], ['burst', 'Burst fire', 1.6], ['ready', 'Skill ready', 3.2], ['death', 'Death', 4.4],
+  ['backpedal', 'Walk backwards', 2], ['strafe', 'Strafe left', 2], ['strafer', 'Strafe right', 2], ['crouchstrafe', 'Crouch strafe', 2], ['hurt', 'Getting hit', 1.6], ['hurtback', 'Hit from behind', 1.6],
 ];
 export const newPv = (clip = 'idle') => ({ clip, ready: false, paused: false, frame: 0, rate: 1, clock: 0, last: 0, dirty: true, jumpAt: -9, shootAt: -9 });
 const clipInfo = (id) => CLIPS.find((c) => c[0] === id) || CLIPS[0];
@@ -154,6 +155,13 @@ export function clipAt(pv, t) {
     case 'run': o.speed = pv.speed ?? 7; break;
     case 'crouch': o.crouch = true; break;
     case 'crouchwalk': o.crouch = true; o.speed = pv.speed ?? 2.6; break;
+    case 'backpedal': o.speed = -(Math.abs(pv.speed ?? 3.5)); break;
+    case 'strafe': o.speed = 0; o.side = pv.speed ?? 5; break;
+    case 'strafer': o.speed = 0; o.side = -(pv.speed ?? 5); break;
+    case 'crouchstrafe': o.crouch = true; o.speed = 0; o.side = pv.speed ?? 2.6; break;
+    case 'hurt': { const k = t % 1.6; o.hurtAt = t - k; o.hurtFrom = 1; o.hurtSide = 0.4; break; }
+    case 'hurtback': { const k = t % 1.6; o.hurtAt = t - k; o.hurtFrom = -1; o.hurtSide = -0.4; break; }
+    case 'burst': { const k = t % 1.6, last = k < 0.9 ? Math.floor(k / 0.18) * 0.18 : 0.72; o.recoilAt = t - k + last; flash = k < 0.9 && k - last < 0.05; break; } // five shots 0.18 s apart, then a rest
     case 'jump': { const k = t % 1.8; o.y = k < 0.75 ? 1.1 * Math.sin(Math.PI * k / 0.75) : 0; break; }
     case 'land': { const k = t % 1.6; o.y = k < 0.45 ? 0.5 * Math.sin(Math.PI * k / 0.45) : 0; break; }
     case 'shoot': { const k = t % 0.7; o.recoilAt = t - k; flash = k < 0.05; break; }
@@ -173,11 +181,11 @@ export function driveClip(kn, pv, flashMesh) {
   if (!pv.paused) { poseKnight(kn, t, o); kn.userData.settledFor = -1; return; }
   if (kn.userData.settledFor === pv.stamp) return;
   kn.userData.anim.grip = o.ready ? 1 : 0; // the hold being looked at is settled at once, not blended from the other one
-  const s = kn.userData.st, dt = 1 / 60, mult = o.crouch ? 1.15 : 1, since = o.recoilAt === undefined ? undefined : t - o.recoilAt;
+  const s = kn.userData.st, dt = 1 / 60, mult = o.crouch ? 1.15 : 1, since = o.recoilAt === undefined ? undefined : t - o.recoilAt, hsince = o.hurtAt === undefined ? undefined : t - o.hurtAt;
   for (let i = 0; i < 28; i++) {
     const T = 1000 + i * dt;
     if (o.speed) s.phase = t * o.speed * 1.5 * mult - o.speed * dt * 1.5 * mult; // the walk cycle's phase at this moment (poseKnight adds one step of it)
-    poseKnight(kn, T, { ...o, recoilAt: since === undefined ? undefined : T - since });
+    poseKnight(kn, T, { ...o, recoilAt: since === undefined ? undefined : T - since, hurtAt: hsince === undefined ? undefined : T - hsince });
   }
   kn.userData.settledFor = pv.stamp;
 }

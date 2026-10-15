@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { PARAMS, PARAM, defaultParams, clampParam, ema, cleanBrain, emptyBrain, resolveParams, createBotLearner, brainText, commitBrain, targetsFrom, heatGoal, heatAdd, applyBrain, active, LEVEL_MIX } from '../botlearn.js';
+import { PARAMS, PARAM, defaultParams, clampParam, ema, cleanBrain, emptyBrain, resolveParams, createBotLearner, brainText, commitBrain, targetsFrom, heatGoal, heatAdd, applyBrain, active, LEVEL_MIX, lessonReport, botsWon } from '../botlearn.js';
 import { playMatch, trainingSession } from '../botsim.js';
 import { Room } from '../game.js';
 import { SPELLS } from '../sim.js';
@@ -61,6 +61,48 @@ for (const p of PARAMS) wild.params[p.id] = p.max;
 const r = await playMatch({ mode: 2, map: 'hubplaza', level: 'normal', brains: [wild, emptyBrain()], rounds: 1, time: 20, maxSeconds: 120 });
 assert.ok(r.finished && r.teams.length === 2);
 const ts = await trainingSession({ a: wild, b: emptyBrain(), matches: 2, rounds: 1, time: 15 }); assert.equal(ts.rows.length, 2);
+
+// replays now remember each player's skill bar (and a change of bar); old replays without it still load and still teach
+{
+  const { ReplayRecorder, packReplay, unpackReplay } = await import('../replays.js');
+  const rec = new ReplayRecorder({ every: 1 });
+  const bar = { 1: ['dash', 'heal', 'shield'], 2: ['smoke', 'decoy', 'dash'] };
+  for (let i = 0; i < 6; i++) {
+    if (i === 4) bar[2] = ['blink', 'decoy', 'dash']; // a bot's bar changes at respawn
+    rec.push({ ph: 'live', ev: [], p: [{ id: 1, tm: 0, n: 'a', b: 0, md: 'striker', x: i, y: 0, z: 0 }, { id: 2, tm: 1, n: 'bot', b: 1, md: 'striker', x: 5, y: 0, z: 0 }] }, (id) => bar[id]);
+  }
+  const back = unpackReplay(packReplay({ map: 'hubplaza' }, rec.frames, rec.roster));
+  assert.equal(back.frames[0].p[0].lo, 'dash,heal,shield'); assert.equal(back.frames[5].p[1].lo, 'blink,decoy,dash'); assert.equal(back.frames[3].p[1].lo, 'smoke,decoy,dash');
+  const oldRec = new ReplayRecorder({ every: 1 });
+  oldRec.push({ ph: 'live', ev: [], p: [{ id: 1, tm: 0, n: 'a', b: 0, x: 0, y: 0, z: 0 }] });
+  const old = unpackReplay(packReplay({ map: 'hubplaza' }, oldRec.frames, oldRec.roster)); assert.equal(old.frames[0].p[0].lo, undefined, 'old replays have no bars');
+}
+// skill-use rates now come out of replays (when the bar is there), and how people beat the bots becomes lessons
+{
+  const mk = (withBars) => {
+    const fr = [];
+    for (let i = 0; i < 400; i++) {
+      const ev = [];
+      if (i % 20 === 5) ev.push({ k: 'spell', id: 1, s: 'dash', x: 0, y: 0, z: 0 }); // the person dashes now and then
+      if (i % 25 === 24) ev.push({ k: 'kill', a: 1, v: 2, head: 1, x: 0, y: 0, z: -3 }); // ...and keeps killing the bot, standing still, by headshot, up close
+      fr.push({ ph: 'live', ev, p: [{ id: 1, tm: 0, b: 0, x: 0, y: 0, z: 0, hp: 100, mh: 100, a: 1, sf: 0, ...(withBars ? { lo: 'dash,heal,shield' } : {}) }, { id: 2, tm: 1, b: 1, x: 0, y: 0, z: -3, hp: 100, mh: 100, a: 1, sf: 0, ...(withBars ? { lo: 'heal,shield,smoke' } : {}) }] });
+    }
+    return { meta: { map: 'hubplaza', hz: 10, lv: 'hard', winner: 0, players: [{ tm: 0, b: 0 }, { tm: 1, b: 1 }] }, frames: fr };
+  };
+  const La = createBotLearner(); assert.ok(La.studyReplay(mk(true)) > 0);
+  const acc = La.obs.acc;
+  assert.ok(acc.skills.dash && acc.skills.dash.casts > 0 && acc.skills.dash.expo > 0, 'skill exposure and casts come from the bars');
+  assert.ok(acc.lessons.deaths >= 10 && acc.lessons.still === acc.lessons.deaths && acc.lessons.head === acc.lessons.deaths, 'bot deaths are classified');
+  assert.ok(acc.lessons['u:heal'] > 0, 'died with a defence ready is counted');
+  const rep = lessonReport(acc.lessons).map((l) => l.id); assert.ok(rep.includes('still') && rep.includes('head') && rep.includes('u:heal'));
+  const before = { ...La.brain.params }; for (let i = 0; i < 4; i++) { Object.assign(La.obs.acc.lessons, { deaths: 20, still: 20, head: 20, 'h:heal': 20, 'u:heal': 20 }); La.update(); }
+  assert.ok(La.brain.params.strafeMin < before.strafeMin || La.brain.params.crouchRate > before.crouchRate, 'lessons move the numbers');
+  assert.deepEqual(La.brain.human.vs.hard, { games: 1, botWins: 0 }, 'the bots lost this match against a person');
+  assert.equal(La.describe().vs.hard.games, 1); assert.ok(Array.isArray(La.describe().lessons));
+  const Lb = createBotLearner(); assert.ok(Lb.studyReplay(mk(false)) > 0, 'a replay without bars still teaches'); assert.equal(Lb.obs.acc.skills.dash.expo, 0, 'no bar, no exposure');
+  assert.equal(botsWon([{ tm: 0, b: 0 }, { tm: 1, b: 1 }], 1, 0), true); assert.equal(botsWon([{ tm: 0, b: 0 }], 0, 0), null); assert.equal(botsWon([{ tm: 0, b: 0 }, { tm: 1, b: 1 }], 0, 1), null);
+  const rt = cleanBrain(JSON.parse(brainText(La.brain))); assert.equal(rt.human.vs.hard.games, 1); assert.ok(rt.human.acc.lessons.deaths > 0, 'the committed file keeps the counts');
+}
 
 // "Commit learned bots": branch, file, pull request
 const calls = [];
