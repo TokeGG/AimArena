@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.29.7",
+  "date": "2026-10-15",
+  "at": "2026-10-15T20:00:00Z",
+  "title": "Seven new maps and THE GATE",
+  "changes": [
+   "THE GATE: both teams start behind a closed gate. A few seconds after the round goes live the gates rise, and everyone fights in the open between four big pillars. Shots cannot pass a closed gate and bots wait for it.",
+   "Four more open team maps for 2v2 and 3v3: Sunken Forum (a raised dais ringed by pillars), Skybridge (rooftops and a long catwalk at night), Frostfield (islands of ice cover under the stars) and Smelter (a catwalk over a lava pit).",
+   "Two new free-for-all maps: Frozen Lake and Overgrown Ruins, both wide open.",
+   "New looks for the arenas: carved forum stone, rooftop steel, glacier ice, foundry basalt, plaza plaster and mossy ruins."
+  ]
+ },
+ {
   "version": "0.29.6",
   "date": "2026-10-15",
   "at": "2026-10-15T15:00:00Z",

@@ -6,6 +6,7 @@ import {
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
   HEAD_Y, CROUCH_HEAD_Y,
   ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, spawnHeight, ffaSpawn, ffaSpawnCount,
+  setGateTime, hasGates, gatesOpen, gatesOpenAt,
 } from './sim.js';
 import { useNav, navNodeAt, navFieldFrom, navField, navReachable, navWaypoint, G as navGrid } from './nav.js'; // bot navigation
 import { paramsFor, heatGoal } from './botlearn.js'; // the bot brain (numbers bots play with; learned from real matches)
@@ -148,6 +149,8 @@ export class Room {
     this.decoys = [];
     this.phase = 'countdown';
     this.phaseT = ROUND_START_FREEZE + 2;
+    this.gateT = -1; // gate clock: seconds since the round went live (-1 = gates closed), see gate.js
+    this.gateClosed = false; // this map has gates and they are not all open yet (bots wait)
     this.roundT = this.ffa ? this.ffaTime : this.roundTime;
     this.scores = [0, 0];
     this.round = 1;
@@ -289,6 +292,15 @@ export class Room {
     }
   }
 
+  /** rayWalls as the shooter saw the gates: a shot is judged against the gate clock of the moment on its screen (`vt`, like the enemies it is rewound to). */
+  rayWallsAt(vt, ox, oy, oz, dx, dy, dz, maxT) {
+    if (!hasGates() || this.gateT < 0 || !(vt > 0)) return rayWalls(ox, oy, oz, dx, dy, dz, maxT);
+    setGateTime(this.gateT - clamp(this.tick - vt, 0, MAX_REWIND) * DT);
+    const t = rayWalls(ox, oy, oz, dx, dy, dz, maxT);
+    setGateTime(this.gateT);
+    return t;
+  }
+
   /** Rewind limit for a shot: what this player's measured round trip could really explain (plus a margin). */
   clampVt(p, vt) {
     if (!(vt > 0)) return vt;
@@ -314,6 +326,7 @@ export class Room {
   // -------------------------------------------------------------- rounds
   resetRound() {
     useMap(this.mapId);
+    this.gateT = -1; setGateTime(-1); // the gates close again while everybody is back at the spawns
     for (const p of this.players) {
       let sp;
       if (this.ffa) {
@@ -421,7 +434,6 @@ export class Room {
   // -------------------------------------------------------------- tick
   step() {
     useMap(this.mapId);
-    useNav(this.mapId);
     this.tick++;
     this.time += DT;
     const dt = DT;
@@ -458,6 +470,12 @@ export class Room {
         }
       }
     }
+
+    // the gate clock runs from the moment the round goes live (and on through the round's end, so a gate never shuts on anybody)
+    if (this.phase !== 'countdown') this.gateT = this.gateT < 0 ? 0 : this.gateT + dt;
+    setGateTime(this.gateT);
+    this.gateClosed = hasGates() && !gatesOpen(this.gateT);
+    useNav(this.mapId, hasGates() && !this.gateClosed);
 
     for (const p of this.players) {
       p.fireCd = Math.max(0, p.fireCd - dt);
@@ -581,7 +599,7 @@ export class Room {
     p.fireCd = FIRE_INTERVAL;
     const [dx, dy, dz] = lookDir(inp.yaw, inp.pitch);
     const ox = p.x, oy = p.y + eyeH(p), oz = p.z;
-    const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, RANGE), RANGE);
+    const tWall = Math.min(this.rayWallsAt(inp.vt, ox, oy, oz, dx, dy, dz, RANGE), RANGE);
     const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt);
     let t = best ? best.t : tWall;
     if (!best && dy < 0) t = Math.min(t, -oy / dy);
@@ -710,7 +728,7 @@ export class Room {
     p.overT = 0;
     const [dx, dy, dz] = lookDir(inp.yaw, inp.pitch);
     const ox = p.x, oy = p.y + eyeH(p), oz = p.z;
-    const tWall = Math.min(rayWalls(ox, oy, oz, dx, dy, dz, RANGE), RANGE);
+    const tWall = Math.min(this.rayWallsAt(inp.vt, ox, oy, oz, dx, dy, dz, RANGE), RANGE);
     const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt);
     p.ms.shots++;
     if (best && !best.decoy) { p.ms.hits++; if (best.head) p.ms.heads++; }
@@ -967,7 +985,7 @@ export class Room {
     return {
       t: 's', ...(this.paused ? { pz: 1 } : {}), n: this.tick, ph: this.phase, pt: r2(this.phaseT), rt: Math.round(this.roundT * 10) / 10,
       rv: this.phase === 'matchEnd' ? this.humans().filter((h) => h.rematch).length : 0, rh: this.humans().length,
-      sc: this.scores, rd: this.round, lw: this.lastWinner, w: this.winner, mode: this.mode, ffa: this.ffa ? 1 : 0, kt: this.ffaKills, wr: this.winRounds,
+      ...(this.gateT >= 0 && hasGates() ? { gt: r2(Math.min(this.gateT, gatesOpenAt() + 0.5)) } : {}), sc: this.scores, rd: this.round, lw: this.lastWinner, w: this.winner, mode: this.mode, ffa: this.ffa ? 1 : 0, kt: this.ffaKills, wr: this.winRounds,
       ...(this.phase === 'matchEnd' ? { rc: this.players.map((p) => ({ id: p.id, sh: p.ms.shots, hi: p.ms.hits, hd: p.ms.heads, dm: Math.round(p.ms.dmg), cs: p.ms.casts, bs: p.ms.best })) } : {}),
       p: this.players.map((p) => ({
         ...(p.pf ? { pf: p.pf } : {}), id: p.id, tm: p.team, n: p.name, b: p.isBot || p.tk ? 1 : 0, md: p.model, lk: encodeLook(p.look),
@@ -1153,18 +1171,26 @@ function botThink(room, p, dt) {
       if (Math.hypot(ai.heat.x - p.x, ai.heat.z - p.z) < 3) { ai.heat = null; ai.heatT = 3; } else { gx = ai.heat.x; gy = 0; gz = ai.heat.z; }
     }
     const tc = navNodeAt(gx, gy, gz);
-    if (!ai.field || tc !== ai.navCell || room.time - ai.navAt > navRefresh()) {
+    if (!ai.field || tc !== ai.navCell || ai.navGate !== room.gateClosed || room.time - ai.navAt > navRefresh()) {
+      ai.navGate = room.gateClosed; // (the route changes when the gates open)
       ai.field = navFieldFrom(tc, Infinity, navNodeAt(p.x, p.y, p.z)); // (only as far as this bot needs it)
       ai.navCell = tc;
       ai.navAt = room.time;
     }
     const wp = navWaypoint(ai.field, p.x, p.y, p.z, 10, HAZARDS);
-    let heading = wp ? Math.atan2(-(wp.x - p.x), -(wp.z - p.z)) : wantYaw;
-    if (ai.avoidT > 0) { heading += ai.avoidDir * 1.2; ai.avoidT -= dt; }
-    inp.yaw = p.yaw + angDiff(heading, p.yaw) * Math.min(1, 10 * dt);
-    inp.pitch = p.pitch * 0.9;
-    inp.mz = 1;
-    ai.bursting = false;
+    if (!wp && room.gateClosed) { // no way to the enemy while the gates are shut: wait where we are, looking the way we face
+      inp.pitch = p.pitch * 0.9;
+      inp.mz = 0;
+      ai.bursting = false;
+      ai.stuckT = 0;
+    } else {
+      let heading = wp ? Math.atan2(-(wp.x - p.x), -(wp.z - p.z)) : wantYaw;
+      if (ai.avoidT > 0) { heading += ai.avoidDir * 1.2; ai.avoidT -= dt; }
+      inp.yaw = p.yaw + angDiff(heading, p.yaw) * Math.min(1, 10 * dt);
+      inp.pitch = p.pitch * 0.9;
+      inp.mz = 1;
+      ai.bursting = false;
+    }
   }
 
   // hop over low walls that block the way (a low wall stops a ray at knee height but not at head height)
