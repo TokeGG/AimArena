@@ -85,6 +85,8 @@ export class RigAnimator {
     slope = 0;
     bobOld = 0;
     hov = 0;
+    /** Kinetic foot targets (left x y z, right x y z: metres): where the planted feet are moved to from where the walk puts them. */
+    footOff = new Float32Array(6);
     constructor(bones, opts = {}, adjust = null) {
         this.bones = RIG_BONES.map((n) => bones[n]);
         this.rest = this.bones.map((b) => b.position.clone());
@@ -170,9 +172,9 @@ export class RigAnimator {
         for (let i = 0; i < 2; i++) {
             const leg = this.legs[i], side = i === 0 ? 1 : -1;
             footAt(p.phase + Math.PI / 2 + i * Math.PI, S, H, share, ft);
-            const lift = ft.lift + slope * ft.s + turnH * Math.max(0, Math.sin(face.turnPh + i * Math.PI));
-            g.tx[i] = leg.tx0 + ft.s * ux + side * stag;
-            g.tl[i] = leg.tl0 + ft.s * ul + side * wide;
+            const lift = ft.lift + slope * ft.s + turnH * Math.max(0, Math.sin(face.turnPh + i * Math.PI)) + this.footOff[i * 3 + 1];
+            g.tx[i] = leg.tx0 + ft.s * ux + side * stag + this.footOff[i * 3 + 2];
+            g.tl[i] = leg.tl0 + ft.s * ul + side * wide + this.footOff[i * 3];
             g.lift[i] = lift;
             g.st[i] = ft.stance;
             g.u[i] = ft.u;

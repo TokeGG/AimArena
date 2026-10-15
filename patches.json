@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.29.12",
+  "date": "2026-10-15",
+  "at": "2026-10-15T23:30:00Z",
+  "title": "Hands that hold the pistol",
+  "changes": [
+   "Soldiers now have fingers. Every hand wraps the pistol grip: the trigger finger lies along the frame, the other fingers close round the front, and the thumb rests along the slide. Your own hands in first person do the same.",
+   "Arms move more like a real person's: the shoulder, back and elbow now work together when a hand reaches, instead of one stiff arm stretching out."
+  ]
+ },
+ {
   "version": "0.29.11",
   "date": "2026-10-15",
   "at": "2026-10-15T23:00:00Z",

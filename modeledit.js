@@ -1,13 +1,13 @@
 // Editing helpers for the Models and Animations pages: undo / redo history, the change list (what differs from the saved numbers, each with a revert),
 // copy / paste / mirror / "apply to all bodies", and the check of an uploaded rigged model. Plain data in, plain data out (no 3D here).
-import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, HAND_FIELDS, FX_INFO } from './rigfx.js';
+import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, HAND_FIELDS, FX_INFO, IK_FIELDS, FOOT_FIELDS, FINGER_FIELDS, KIN_FIELDS } from './rigfx.js';
 import { unpackModel } from './modelpack.js';
 import { slotInfo } from './clipdata.js';
 
 export const BODY_IDS = ['urban', 'tactical', 'raider', 'shadow'];
 export const BODY_NAMES = { urban: 'Urban Enforcer', tactical: 'Tactical Enforcer', raider: 'Raider', shadow: 'Shadow Attacker' };
 /** What each section of a body's numbers is called (the pistol and animation numbers are shared by all bodies). */
-export const SECTION_NAMES = { bones: 'Body parts', pose: 'Pose', style: 'Style', hold: 'Gun hold', grip: 'Grip offset', ready: 'Skill-ready body parts and grip' };
+export const SECTION_NAMES = { bones: 'Body parts', pose: 'Pose', style: 'Style', hold: 'Gun hold', grip: 'Grip offset', ik: 'Hand and foot targets (IK)', fingers: 'Fingers', kin: 'Kinetic options', ready: 'Skill-ready body parts, grip, targets and fingers' };
 export const STATES = [['rest', 'One-handed hold'], ['ready', 'Skill ready (two hands)']];
 export const SECTIONS = Object.keys(SECTION_NAMES);
 const BONES = BONE_GROUPS.flatMap(([, l]) => l);
@@ -55,6 +55,9 @@ export function describe(path) {
 }
 function describe0(p, who) {
   const [sec, a, b] = p;
+  if (sec === 'ik') { const hand = { r: 'Right hand', l: 'Left hand', fr: 'Right foot', fl: 'Left foot' }[a] || a; return { who, what: `${hand} target: ${((IK_FIELDS[b] || FOOT_FIELDS[b]) || [b])[0]}` }; }
+  if (sec === 'fingers') return { who, what: `${a === 'r' ? 'Right' : 'Left'} hand: ${(FINGER_FIELDS[b] || [b])[0]}` };
+  if (sec === 'kin') return { who, what: `Kinetic: ${(KIN_FIELDS[a] || [a])[0]}` };
   if (sec === 'bones') return { who, what: `${BONE_LABEL[a] || a}: ${(BONE_FIELDS[b] || [b])[0]}` };
   if (sec === 'pose') return { who, what: `Pose: ${(POSE_FIELDS[a] || [a])[0]}` };
   if (sec === 'style') return { who, what: `Style: ${(STYLE_FIELDS[a] || [a])[0]}` };
@@ -96,6 +99,8 @@ export function mirrorPart(anim, id, bone) {
   const v = { ...s.bones[bone] }; for (const k of ['ry', 'rz', 'tw', 'px']) if (v[k] !== undefined) v[k] = -v[k];
   (s.bones ||= {})[twin] = v; return true;
 }
+/** Give the other hand this hand's finger numbers, in both holds. */
+export function mirrorFingers(anim, id, from = 'r') { const s = bodyStore(anim, id), to = from === 'r' ? 'l' : 'r'; let n = 0; for (const st of [s, s.ready]) if (st && st.fingers && st.fingers[from]) { st.fingers[to] = clone(st.fingers[from]); n++; } return n; }
 /** Mirror every limb pair: left → right (or right → left). */
 export function mirrorAll(anim, id, from = 'l') {
   const s = bodyStore(anim, id); let n = 0;
@@ -120,7 +125,7 @@ export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id);
 /** Copy one state's body-part and grip numbers (this body) and the pistol's numbers onto the other state: only when asked for. */
 export function copyState(anim, id, from, to) {
   const s = bodyStore(anim, id), src = from === 'ready' ? s.ready || {} : s, dst = to === 'ready' ? (s.ready ||= {}) : s;
-  for (const k of ['bones', 'grip']) { if (src[k]) dst[k] = clone(src[k]); else delete dst[k]; }
+  for (const k of ['bones', 'grip', 'ik', 'fingers']) { if (src[k]) dst[k] = clone(src[k]); else delete dst[k]; }
   const g = from === 'ready' ? 'gunReady' : 'gun', h = to === 'ready' ? 'gunReady' : 'gun';
   if (anim[g]) anim[h] = clone(anim[g]); else delete anim[h];
 }

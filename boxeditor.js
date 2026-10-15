@@ -3,6 +3,9 @@
 import * as THREE from 'three';
 import { BONE_LABEL, BONE_FIELDS, HOLD_FIELDS, BONE_GROUPS, GUN_FIELDS, GRIP_FIELDS } from '/rigfx.js';
 import { buildKnight } from '/knight.js';
+import { makeKinEdit, makeFingerEdit, fingerPanel, KIN_ITEMS, KIN_LABEL, IK_HANDS, POLE_ITEMS, FOOT_ITEMS, BODY_ITEMS } from '/kinedit.js';
+import { FINGER_FIELDS, FINGER_DEFAULT, IK_FIELDS, KIN_FIELDS } from '/rigfx.js';
+import { GRIP_PRESETS, FINGER_KEYS } from '/rigkin.js';
 
 const JOINT_LIMITS = [
   [/^forearm_/, { rx: [-150, 5], ry: [-10, 10], rz: [-10, 10], tw: [-85, 85] }],
@@ -33,10 +36,11 @@ function measure(key) {
       let k = 0; for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j;
       if (sw.getComponent(i, k) < 0.5) continue;
       const idx = si.getComponent(i, k), bone = m.skeleton.bones[idx];
-      if (!bone || !BONES.includes(bone.name)) continue;
+      const own = bone && /^(thumb|index|middle|ring|pinky)_\d_([lr])$/.exec(bone.name), bname = own ? 'hand_' + own[2] : bone && bone.name;
+      if (!bone || !BONES.includes(bname)) continue;
       const mi = (inv[idx] ||= new THREE.Matrix4().copy(bone.matrixWorld).invert());
       m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld).applyMatrix4(mi);
-      (out[bone.name] ||= new THREE.Box3()).expandByPoint(v);
+      (out[bname] ||= new THREE.Box3()).expandByPoint(v);
     }
   });
   return (restBoxes[key] = out);
@@ -45,7 +49,7 @@ function measure(key) {
 const GUN_ITEMS = { pistol: 'Pistol in the hand', grip: 'Grip (this body)', flash: 'Muzzle flash point' };
 export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urban', ready = () => false, state = () => 'rest' }) {
   const raycaster = new THREE.Raycaster();
-  const st = { on: true, speed: 1, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
+  const st = { on: true, ik: true, axes: 'screen', speed: 1, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
   const panel = el('div', 'bxpanel'); const arrows = el('div', 'bxarrows'); const bar = el('div', 'dmapbar');
   // what a picked item's numbers are stored in: a body part (this body's `bones`), the pistol (shared by all bodies), the grip offset (this body) or the flash point (in the pistol's numbers)
   // each state (the one-handed hold, the skill-ready two-handed hold) keeps its own body-part, grip and pistol numbers: an edit goes to the state being edited and to no other
@@ -56,6 +60,11 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
       : sel === 'flash' ? { tbl: GUN_FIELDS, map: { px: 'fx', py: 'fy', pz: 'fz' }, st: gunB }
         : { tbl: BONE_FIELDS, map: {}, st: (mk) => (mk ? ((bucket(true).bones ||= {})[sel] ||= {}) : bucket(false).bones?.[sel] || {}) });
   const isGun = (sel) => !!GUN_ITEMS[sel];
+  const kin = makeKinEdit({ anim, bucket, getKn: () => st.kn, ready, onEdit: (f) => onEdit(f) });
+  const fing = makeFingerEdit({ bucket, getKn: () => st.kn, ready, onEdit: (f) => { setTimeout(readout, 0); onEdit(f); } });
+  /** In IK mode the hands, feet, head, chest, the elbow hints and the pistol-and-hand handle are IK handles: moving them solves the limbs. */
+  const isKin = (sel) => !!sel && (sel === 'gunmove' || sel in POLE_ITEMS || (st.ik && (sel in IK_HANDS || sel in FOOT_ITEMS || sel in BODY_ITEMS)));
+  const isFingerItem = (sel) => typeof sel === 'string' && /^(thumb|index|middle|ring|pinky)_[rl]$/.test(sel);
   const get = (bone, key) => { const sp = spec(bone), k = sp.map[key] || key, f = sp.tbl[k]; if (!f) return key === 'size' ? 1 : 0; const v = sp.st(false)[k]; return v !== undefined ? v : f[4]; };
   const put = (bone, key, v, final) => {
     setTimeout(readout, 0);
@@ -81,6 +90,9 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   /** A line with the picked part's numbers and their human limits. */
   const readout = () => {
     const sel = st.sel; if (!sel) { rd.textContent = ''; return; }
+    if (isKin(sel) && ((sel in FOOT_ITEMS) || (sel in BODY_ITEMS))) { rd.textContent = KIN_LABEL[sel] + ': drag it, or use the arrows; the legs and back follow.'; return; }
+    if (isFingerItem(sel)) { const h = sel.slice(-1), n = fing.nums(h); rd.textContent = `${h === 'r' ? 'Right' : 'Left'} hand fingers: ` + Object.keys(FINGER_FIELDS).map((k) => `${k} ${n[k].toFixed(2)}`).join('  '); return; }
+    if (isKin(sel) && !(sel in FOOT_ITEMS) && !(sel in BODY_ITEMS)) { const h = sel === 'gunmove' ? 'r' : sel.slice(-1), o = kin.get(h); rd.textContent = o ? `${KIN_LABEL[sel]}: ` + Object.keys(IK_FIELDS).filter((k) => o[k] !== undefined).map((k) => `${k} ${k[0] === 'r' ? o[k].toFixed(0) + '°' : o[k].toFixed(3)}`).join('  ') + (o.lk === 0 ? '  (free of the pistol)' : '') : `${KIN_LABEL[sel]}: still driven by the older arm numbers (move it to turn it into a target)`; return; }
     if (isGun(sel)) { const sp = spec(sel); rd.textContent = Object.entries(sp.tbl).filter(([k]) => (sel === 'flash' ? k[0] === 'f' : sel === 'pistol' ? k[0] !== 'f' && k[0] !== 'v' : true)).map(([k, f]) => `${k} ${(sp.st(false)[k] ?? f[4]).toFixed(3)}`).join('  '); return; }
     if (sel === 'weapon') { const ks = ready() ? ['rx', 'rz', 're', 'lx', 'lz', 'le'] : ['r1x', 'r1z', 'r1e']; rd.textContent = (ready() ? 'Two hands: ' : 'One hand: ') + ks.map((k) => `${k} ${hget(k).toFixed(2)}`).join('  '); return; }
     const parts = [];
@@ -94,7 +106,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   function attach(kn) {
     clear(); st.kn = kn; if (!kn || !st.on) return;
     const boxes = measure(key); if (!boxes) return;
-    const bones = kn.userData.bones; const selBone = st.sel && st.sel !== 'weapon' && !isGun(st.sel) ? st.sel : null; const selGun = isGun(st.sel) ? st.sel : null;
+    const bones = kn.userData.bones; const selBone = st.sel && st.sel !== 'weapon' && !isGun(st.sel) && !isKin(st.sel) && !isFingerItem(st.sel) ? st.sel : null; const selGun = isGun(st.sel) ? st.sel : null;
     for (const name of BONES) {
       const host = bones[name], box = boxes[name]; if (!host || !box || box.isEmpty() || (selBone && selBone !== name) || selGun) continue;
       const on = selBone === name; const size = box.getSize(new THREE.Vector3()).max(new THREE.Vector3(0.04, 0.04, 0.04));
@@ -123,10 +135,18 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
       const fl = pistol.userData.flash; if (fl) { const d = dot('flash', fl.position, 0xff8a1a); pistol.add(d); st.holders.push(d); st.objs.push(d); }
       if (palm) { const d = dot('grip', new THREE.Vector3(), 0x6aa8ff); d.scale.setScalar(1 / Math.max(0.2, kn.userData.scale)); palm.add(d); st.holders.push(d); st.objs.push(d); }
     }
-    for (const name of BONES) { // a dot on every joint: click one to pick that bone and turn the limb about that point
+    const dotAt = (name, host, r, color, op = 0.9) => { const on2 = selBone === name || st.sel === name; const d = new THREE.Mesh(new THREE.SphereGeometry(on2 ? r * 1.4 : r, 14, 10), new THREE.MeshBasicMaterial({ color: on2 ? 0xffd24a : color, depthTest: false, transparent: true, opacity: op })); d.name = 'joint:' + name; d.renderOrder = 1001; d.userData = { role: 'joint', bone: name }; host.add(d); st.holders.push(d); st.objs.push(d); return d; };
+    for (const name of BONES) { // a dot on every joint: click one to pick that bone and turn the limb about that point (in IK mode the hands, feet, head and chest are IK handles instead)
       if (!bones[name]) continue; const on = selBone === name;
+      if (st.ik && (name in IK_HANDS || name in FOOT_ITEMS || name in BODY_ITEMS)) { dotAt(name, bones[name], 0.03, 0x4dff88, 0.95); continue; }
       const dot = new THREE.Mesh(new THREE.SphereGeometry(on ? 0.05 : 0.034, 14, 10), new THREE.MeshBasicMaterial({ color: on ? 0xffd24a : 0xffffff, depthTest: false, transparent: true, opacity: on ? 1 : 0.85 }));
       dot.name = 'joint:' + name; dot.renderOrder = 1001; dot.userData = { role: 'joint', bone: name }; bones[name].add(dot); st.holders.push(dot); st.objs.push(dot);
+    }
+    if (!selGun) { // the elbow hints and the pistol-and-hand handle, and the fingertips
+      const kk = kn.userData.kin; // the elbow hint sits where the elbow is asked to point (relative to the shoulder joint, in the chest's frame)
+      if (kk && kk.K.ok) for (const h of ['r', 'l']) { const arm = h === 'r' ? kk.K.r : kk.K.l, sp = kk.specs[ready() ? 'ready' : 'rest'][h], d = dotAt('pole_' + h, bones.chest, 0.022, 0x4dd9ff); d.position.copy(arm.anchor(new THREE.Vector3())).add(sp.pole); }
+      if (pistol && !selBone) { const d = dotAt('gunmove', pistol, 0.028 / Math.max(0.2, kn.userData.scale), 0xff5cf0); d.position.set(0, 0.07, -0.02); }
+      for (const h of ['r', 'l']) for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) { const b = bones[`${f}_3_${h}`]; if (!b) continue; const d = dotAt(`${f}_${h}`, b, 0.009, 0xffb3ff, 0.9); d.position.set(0, -0.02, 0); }
     }
   }
   const sprite = (text, color) => {
@@ -160,7 +180,8 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   /** Called every frame: the arrows follow the picked joint and face the screen. */
   function update() {
     const bone = st.sel && st.sel !== 'weapon' ? st.sel : null;
-    const host = st.on && bone && st.kn ? (st.kn.userData.bones[bone] || (bone === 'flash' ? st.kn.userData.pistol?.userData.flash : bone === 'pistol' ? st.kn.userData.pistol : bone === 'grip' ? st.kn.userData.rig.armR : null)) : null;
+    const pk = bone && st.kn && (bone in POLE_ITEMS || bone === 'gunmove' || isFingerItem(bone)) ? st.objs.find((o) => o.userData.role === 'joint' && o.userData.bone === bone) || null : null;
+    const host = st.on && bone && st.kn ? (pk || st.kn.userData.bones[bone] || (bone === 'flash' ? st.kn.userData.pistol?.userData.flash : bone === 'pistol' ? st.kn.userData.pistol : bone === 'grip' ? st.kn.userData.rig.armR : null)) : null;
     const key = host ? st.mode + '|' + bone : '';
     if (st.gizmo && st.gkey !== key) { st.gizmo.removeFromParent(); st.gizmo = null; st.gpick = []; }
     if (!host) return;
@@ -195,7 +216,14 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   // (the camera basis), whatever way the part is turned. The stored numbers live in the item's own local frame, so each move is converted into it first.
   const camAxes = () => { stage.camera.updateMatrixWorld(true); const m = stage.camera.matrixWorld; return { r: new THREE.Vector3().setFromMatrixColumn(m, 0).normalize(), u: new THREE.Vector3().setFromMatrixColumn(m, 1).normalize(), z: new THREE.Vector3().setFromMatrixColumn(m, 2).normalize() }; };
   /** The world direction a slide arrow stands for, from the camera. */
-  const axisFor = (dir) => { const c = camAxes(); return { right: c.r, left: c.r.clone().negate(), up: c.u, down: c.u.clone().negate(), out: c.z, in: c.z.clone().negate() }[dir] || null; };
+  const axisFor = (dir) => { const c = st.axes === 'body' && st.kn ? bodyAxes() : camAxes(); return { right: c.r, left: c.r.clone().negate(), up: c.u, down: c.u.clone().negate(), out: c.z, in: c.z.clone().negate() }[dir] || null; };
+  /** The soldier's own axes in the preview's world (right / up / forward-towards-you stand in for the screen's): used by the Body axes option. */
+  const bodyAxes = () => { const kn = st.kn; kn.updateWorldMatrix(true, true); const q = kn.userData.bones.chest.getWorldQuaternion(new THREE.Quaternion()); return { r: new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize().negate(), u: new THREE.Vector3(0, 1, 0).applyQuaternion(q).normalize(), z: new THREE.Vector3(0, 0, -1).applyQuaternion(q).normalize().negate() }; };
+  function kinMove(sel, dw) {
+    if (sel === 'gunmove') kin.moveGun(dw); else if (sel in IK_HANDS) kin.moveHand(IK_HANDS[sel], dw); else if (sel in POLE_ITEMS) kin.movePole(POLE_ITEMS[sel], dw); else if (sel in FOOT_ITEMS) kin.footMove(FOOT_ITEMS[sel], dw); else if (sel in BODY_ITEMS) kin.bendBody(sel, dw);
+    setTimeout(readout, 0); onEdit(false);
+  }
+  function kinTurn(sel, axisW, ang) { if (sel === 'gunmove') kin.turnGun(axisW, ang); else if (sel in IK_HANDS) kin.turnHand(IK_HANDS[sel], axisW, ang); setTimeout(readout, 0); onEdit(false); }
   const toLocal = (obj, v) => { obj.updateWorldMatrix(true, false); const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(); return v.clone().applyMatrix4(inv).sub(new THREE.Vector3().applyMatrix4(inv)); };
   /** The change to the item's stored {px,py,pz} that moves it by `dw` (metres, world) on screen. */
   function storedDelta(sel, dw) {
@@ -207,6 +235,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     return toLocal(b.parent, dw).applyQuaternion(kn.userData.anim.parentQ[i]); // the animator's offsets are in the character's rest frame, measured on the parent
   }
   function moveWorld(sel, dw, final) {
+    if (isKin(sel)) return kinMove(sel, dw);
     const d = storedDelta(sel, dw); if (!d) return;
     for (const [k, v] of [['px', d.x], ['py', d.y], ['pz', d.z]]) if (Math.abs(v) > 1e-9) put(sel, k, get(sel, k) + v, final);
   }
@@ -256,7 +285,9 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   }
   /** One step of an arrow on the picked item: `k` is the speed factor (1 = a gentle step). Used by the held arrows and by the checks. */
   function step(sel, dir, k, mode = st.mode) {
-    const unit = isGun(sel) ? 0.0025 : 0.006, cur = (key) => get(sel, key);
+    const unit = isGun(sel) || isKin(sel) ? 0.0025 : 0.006, cur = (key) => get(sel, key);
+    if (isKin(sel) && (dir === 'bigger' || dir === 'smaller')) return;
+    if (isKin(sel) && mode !== 'slide') { if (sel === 'gunmove' || sel in IK_HANDS) { const t = turnAxis(dir, sel === 'gunmove' ? barrelWorld() : tipDir(sel)); if (t) kinTurn(sel, t[0], t[1] * (1.1 * k) * Math.PI / 180); } return; }
     if (dir === 'bigger') return put(sel, 'size', cur('size') * (1 + 0.012 * k));
     if (dir === 'smaller') return put(sel, 'size', cur('size') / (1 + 0.012 * k));
     if (mode === 'slide') { const ax = axisFor(dir); if (ax) moveWorld(sel, ax.multiplyScalar(unit * k)); return; }
@@ -279,11 +310,29 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   }
   const holdBtn = (label, tip, dir) => { const b = el('button', 'dsmall', label); b.title = tip; b.addEventListener('pointerdown', (e) => { e.preventDefault(); holdPart(dir); }); return b; };
 
+  // ------------------------------------------------ IK options and the fingers panel
+  const fbox = el('div', 'bxfing'); fbox.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-top:1px solid #2c2638';
+  const fstate = { hand: 'r' };
+  function kinExtras() {
+    fbox.replaceChildren(); panel.appendChild(fbox);
+    const row = (...c) => { const d = el('div', 'mw2-row'); d.append(...c); fbox.appendChild(d); return d; };
+    const sl = (label, tip, min, max, step, get, set) => { const w = el('label', 'dchk'); w.title = tip; const r = el('input'); r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = get(); r.style.width = '110px'; const n = el('small', 'dim', Number(get()).toFixed(2)); r.oninput = () => { set(Number(r.value)); n.textContent = Number(r.value).toFixed(2); }; r.onchange = () => onEdit(true); w.append(label + ' ', r, n); return w; };
+    if (st.ik) {
+      const kopt = (k) => (anim.kin && anim.kin[k] !== undefined ? anim.kin[k] : KIN_FIELDS[k][4]);
+      row(el('b', 'bxlab', 'Kinetic'), ...['torso', 'shrug', 'head'].map((k) => sl(KIN_FIELDS[k][0], KIN_FIELDS[k][5], KIN_FIELDS[k][1], KIN_FIELDS[k][2], KIN_FIELDS[k][3], () => kopt(k), (v) => { (anim.kin ||= {})[k] = v; onEdit(false); })));
+      const sel = st.sel, h = sel === 'gunmove' ? 'r' : sel && (sel in IK_HANDS || sel in POLE_ITEMS) ? sel.slice(-1) : null;
+      if (h === 'l' && ready()) { const lk = el('label', 'dchk'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !kin.get('l') || kin.get('l').lk !== 0; lk.title = 'On: the left hand stays on the pistol grip when the pistol moves. Off: it hangs on the body.'; cb.onchange = () => { kin.setLock(cb.checked); onEdit(true); paint(); }; lk.append(cb, ' Left hand follows the pistol'); row(lk); }
+      if (h) { const rs = el('button', 'dsmall', '↺ Back to the older arm numbers'); rs.title = 'Drops this hand’s IK target: the arm is driven by the gun hold numbers again'; rs.onclick = () => { kin.reset(h); onEdit(true); paint(); }; row(rs); }
+    }
+    fbox.appendChild(fingerPanel(el, fing, fstate, onEdit, kinExtras));
+  }
   // ------------------------------------------------ the toolbar
   function paint() {
     bar.replaceChildren(); arrows.replaceChildren(); panel.replaceChildren(bar, arrows, rd); readout();
     const on = el('button', st.on ? 'on' : '', '▢ Boxes'); on.title = 'Shows a box round each part. Click a box to pick it, then move it with the arrows.'; on.onclick = () => { st.on = !st.on; if (!st.on) st.sel = null; attach(st.kn); paint(); }; bar.appendChild(on);
+    const ikb = el('button', st.ik ? 'on' : '', st.ik ? '⛓ IK' : '🦴 FK'); ikb.title = st.ik ? 'IK: drag a hand, foot, the head or the pistol and the arms, legs and back follow like a person. Click for FK (turn single bones).' : 'FK: turn single bones. Click for IK (drag hands, feet, head and the pistol and the limbs follow).'; ikb.onclick = () => { st.ik = !st.ik; if (isKin(st.sel) || (!st.ik && (st.sel in IK_HANDS || st.sel in FOOT_ITEMS || st.sel in BODY_ITEMS))) st.sel = null; attach(st.kn); paint(); }; bar.appendChild(ikb);
     const pick = el('select'); pick.title = 'The part to move: pick it here or click its box on the model.'; pick.appendChild(new Option('Pick a part…', ''));
+    { const og = document.createElement('optgroup'); og.label = 'IK handles (limbs follow)'; for (const id of ['gunmove', 'hand_r', 'hand_l', 'pole_r', 'pole_l', 'foot_r', 'foot_l', 'head', 'chest']) og.appendChild(new Option(KIN_LABEL[id], id)); pick.appendChild(og); }
     pick.appendChild(new Option('Gun hold (both arms)', 'weapon'));
     { const og = document.createElement('optgroup'); og.label = 'Pistol'; for (const [id, name] of Object.entries(GUN_ITEMS)) og.appendChild(new Option(name, id)); pick.appendChild(og); }
     for (const [g, list] of BONE_GROUPS) { const og = document.createElement('optgroup'); og.label = g; for (const b of list) og.appendChild(new Option(BONE_LABEL[b] || b, b)); pick.appendChild(og); }
@@ -291,12 +340,15 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     for (const [id, label, tip] of [['slide', 'Slide', 'The arrows move the part sideways, up and down, in and out.'], ['turn', 'Turn', 'The arrows turn the part left and right and tilt it up and down.'], ['twist', 'Twist', 'The arrows roll the part about its own length.']]) {
       const b = el('button', st.mode === id ? 'on' : '', label); b.title = tip; b.onclick = () => { st.mode = id; paint(); }; bar.appendChild(b);
     }
+    const ax = el('button', st.axes === 'body' ? 'on' : '', st.axes === 'body' ? 'Body axes' : 'Screen axes'); ax.title = 'What the arrows and Slide mean: the screen (right / up / towards you as you see them) or the soldier\'s own sides (his left, up, forward).'; ax.onclick = () => { st.axes = st.axes === 'body' ? 'screen' : 'body'; paint(); }; bar.appendChild(ax);
     const spd = el('select'); spd.title = 'How fast a held arrow goes'; for (const [v, l] of [[0.35, 'Slow'], [1, 'Normal'], [2.5, 'Fast']]) spd.appendChild(new Option(`Speed: ${l}`, String(v))); spd.value = String(st.speed); spd.onchange = () => { st.speed = Number(spd.value); }; bar.appendChild(spd);
     const lim = el('label', 'dchk'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = st.limits; cb.onchange = () => { st.limits = cb.checked; };
     lim.title = 'On: a part stops where a human joint does (the elbow bends one way, a knee does not fold forwards). Off: no stops.'; lim.append(cb, ' Human limits'); bar.appendChild(lim);
-    const reset = el('button', 'dsmall', '↺ Reset part'); reset.title = 'Puts back this part’s numbers of the state being edited'; reset.onclick = () => { if (st.sel === 'weapon') { if (anim.hold) for (const k of Object.keys(anim.hold)) if (ready() ? !k.startsWith('r1') : k.startsWith('r1')) delete anim.hold[k]; } else if (st.sel === 'pistol') { const g = gunB(false); for (const k of Object.keys(g)) if (k[0] !== 'f' && k[0] !== 'v') delete g[k]; } else if (st.sel === 'flash') { const g = gunB(false); for (const k of ['fx', 'fy', 'fz']) delete g[k]; } else if (st.sel === 'grip') { delete bucket(false).grip; } else if (st.sel && bucket(false).bones) delete bucket(false).bones[st.sel]; onEdit(true); }; bar.appendChild(reset);
-    if (!st.sel) { arrows.appendChild(el('small', 'dim', 'Click the box round a part on the model (or a white joint dot), or pick one above. Then hold an arrow to move it, or drag its box. Pull a corner to resize.')); return; }
-    arrows.appendChild(el('b', 'bxlab', st.sel === 'weapon' ? (ready() ? 'Gun hold (two hands)' : 'Gun hold (one hand)') : GUN_ITEMS[st.sel] || BONE_LABEL[st.sel] || st.sel));
+    const reset = el('button', 'dsmall', '↺ Reset part'); reset.title = 'Puts back this part’s numbers of the state being edited'; reset.onclick = () => { if (isFingerItem(st.sel)) fing.reset(st.sel.slice(-1)); else if (isKin(st.sel) && !(st.sel in BODY_ITEMS)) { const it = st.sel; if (it === 'gunmove' || it === 'hand_r' || it === 'pole_r') kin.reset('r'); else if (it === 'hand_l' || it === 'pole_l') kin.reset('l'); else if (it === 'foot_r') kin.reset('fr'); else if (it === 'foot_l') kin.reset('fl'); } else if (st.sel in BODY_ITEMS && st.ik) { for (const n of ['spine', 'chest', 'neck', 'head']) if (bucket(false).bones) delete bucket(false).bones[n]; } else if (st.sel === 'weapon') { if (anim.hold) for (const k of Object.keys(anim.hold)) if (ready() ? !k.startsWith('r1') : k.startsWith('r1')) delete anim.hold[k]; } else if (st.sel === 'pistol') { const g = gunB(false); for (const k of Object.keys(g)) if (k[0] !== 'f' && k[0] !== 'v') delete g[k]; } else if (st.sel === 'flash') { const g = gunB(false); for (const k of ['fx', 'fy', 'fz']) delete g[k]; } else if (st.sel === 'grip') { delete bucket(false).grip; } else if (st.sel && bucket(false).bones) delete bucket(false).bones[st.sel]; onEdit(true); }; bar.appendChild(reset);
+    kinExtras();
+    if (!st.sel) { arrows.appendChild(el('small', 'dim', 'Click the box round a part on the model (or a dot), or pick one above. In IK, drag a green hand, foot, head or chest dot, the blue elbow dot or the pink pistol dot and the limbs follow; drag a pale pink fingertip to curl that finger. Hold an arrow to nudge. Pull a corner to resize.')); return; }
+    if (isFingerItem(st.sel)) { arrows.appendChild(el('b', 'bxlab', `${st.sel.slice(-1) === 'r' ? 'Right' : 'Left'} ${st.sel.slice(0, -2)}`)); arrows.appendChild(el('small', 'dim', 'Drag the fingertip towards the palm to curl it; the numbers are below.')); return; }
+    arrows.appendChild(el('b', 'bxlab', st.sel === 'weapon' ? (ready() ? 'Gun hold (two hands)' : 'Gun hold (one hand)') : (isKin(st.sel) ? KIN_LABEL[st.sel] : null) || GUN_ITEMS[st.sel] || BONE_LABEL[st.sel] || (isFingerItem(st.sel) ? `${st.sel.slice(-1) === 'r' ? 'Right' : 'Left'} ${st.sel.slice(0, -2)} (drag the tip)` : st.sel)));
     if (st.sel === 'flash') st.mode = 'slide';
     const slide = st.mode === 'slide', twist = st.mode === 'twist', w = st.sel === 'weapon';
     const verb = w ? [ready() ? 'Hands together' : 'Arm in', ready() ? 'Hands apart' : 'Arm out', 'Raise', 'Lower'] : slide ? ['Slide right', 'Slide left', 'Up', 'Down'] : twist ? ['Roll', 'Roll back'] : ['Turn right', 'Turn left', 'Tilt up', 'Tilt down'];
@@ -305,7 +357,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     if (slide || w) arrows.append(holdBtn('⤒ In', w ? 'Bend the elbows more (hold)' : 'Move it away from you, into the screen (hold)', 'in'), holdBtn('⤓ Out', w ? 'Straighten the elbows (hold)' : 'Move it towards you, out of the screen (hold)', 'out'));
     if (!w && st.sel !== 'flash') arrows.append(holdBtn('＋', 'Bigger (hold)', 'bigger'), holdBtn('－', 'Smaller (hold)', 'smaller'));
   }
-  function select(s) { st.sel = s; attach(st.kn); paint(); }
+  function select(s) { if (isKin(s) && s !== st.sel) st.mode = 'slide'; st.sel = s; attach(st.kn); paint(); }
 
   // ------------------------------------------------ mouse on the model (capture phase: before the orbit controls)
   let part = null, accum = { x: 0, y: 0 }, travel = 0, dragging = false;
@@ -313,6 +365,10 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   const move = (e) => {
     if (!part) return; const dx = e.clientX - part.x, dy = e.clientY - part.y; part.x = e.clientX; part.y = e.clientY; travel += Math.abs(dx) + Math.abs(dy);
     accum = { x: accum.x + dx, y: accum.y + dy }; const s = 1;
+    if (isFingerItem(part.bone)) { // a fingertip follows the pointer: the finger curls (the thumb also swings across the palm)
+      const r = stage.canvas.getBoundingClientRect(), proj = (w) => { const p = w.clone().project(stage.camera); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; };
+      fing.dragTip(part.bone.slice(-1), part.bone.slice(0, -2), [e.clientX, e.clientY], proj, false); return;
+    }
     if (part.mode === 'size') {
       const ratio = part.c ? Math.max(0.2, Math.min(5, Math.hypot(e.clientX - part.c.x, e.clientY - part.c.y) / part.d0)) : 1; put(part.bone, 'size', part.start.size * ratio);
     } else if (part.mode === 'weapon') { /* unused */ }
@@ -322,13 +378,14 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
       const right = new THREE.Vector3().setFromMatrixColumn(stage.camera.matrixWorld, 0), upv = new THREE.Vector3().setFromMatrixColumn(stage.camera.matrixWorld, 1);
       moveWorld(part.bone, right.multiplyScalar(dx * k).addScaledVector(upv, -dy * k));
     }
+    else if (isKin(part.bone)) { if (part.bone === 'gunmove' || part.bone in IK_HANDS) { const c = camAxes(); kinTurn(part.bone, c.u, dx * 0.01); kinTurn(part.bone, c.r, dy * 0.01); } }
     else if (part.bone === 'pistol' || part.bone === 'grip') { rotateGun(part.bone, camAxes().u, dx * 0.01); rotateGun(part.bone, camAxes().r, dy * 0.01); }
     else { const c = camAxes(); turnBone(part.bone, c.u, dx * 0.01); turnBone(part.bone, c.r, dy * 0.01); }
   };
   let press = null; // where the pointer went down when it did not grab the picked part: it is the camera that moves unless it is a click (under 4 px)
   const up = (e) => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); stage.controls.enabled = true;
-    if (part) { part = null; onEdit(true); }
+    if (part) { const fb = isFingerItem(part.bone) ? part.bone : null; part = null; onEdit(true); if (fb && st.sel !== fb) select(fb); }
     else if (press) { const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y); if (moved < 4) { if (press.bone) { if (press.bone !== st.sel) select(press.bone); } else if (st.sel) select(null); } } // a drag orbits the camera and never changes what is picked
     press = null; dragging = false;
   };
@@ -337,7 +394,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
     const gz = pickGizmo(e); if (gz) { e.stopPropagation(); holdPart(gz); return; }
     const hit = pickBox(e); travel = 0; accum = { x: 0, y: 0 };
     const hb = hit ? hit.object.userData.bone : null;
-    if (!hit || hb !== st.sel) { dragging = 'bg'; press = { x: e.clientX, y: e.clientY, bone: hb }; addEventListener('pointerup', up, { once: true }); return; } // the camera's drag goes on; a click picks (or un-picks) when it is let go
+    if (!hit || (hb !== st.sel && !isFingerItem(hb))) { dragging = 'bg'; press = { x: e.clientX, y: e.clientY, bone: hb }; addEventListener('pointerup', up, { once: true }); return; } // the camera's drag goes on; a click picks (or un-picks) when it is let go
     e.stopPropagation(); e.preventDefault(); stage.controls.enabled = false; stage.controls.autoRotate = false;
     const { bone, role } = hit.object.userData;
     const start = {}; for (const k of Object.keys(BONE_FIELDS)) start[k] = get(bone, k);
@@ -351,5 +408,11 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   const onKey = (e) => { if (e.key === 'Escape' && st.sel && panel.isConnected) { e.stopImmediatePropagation(); e.preventDefault(); select(null); } };
   addEventListener('keydown', onKey, true);
   paint();
-  return { panel, attach, update, select, refresh: paint, setLimits(on) { st.limits = !!on; }, moveWorld, rotateGun, step, axisFor, camAxes, barrelWorld, selected: () => st.sel, dispose() { stopHold(); clear(); removeEventListener('keydown', onKey, true); } };
+  /** Where a handle is on the page (pixels), for the checks and the tour. */
+  function screenOf(sel) {
+    const kn = st.kn; if (!kn) return null; kn.updateWorldMatrix(true, true);
+    const dot = st.objs.find((o) => o.userData.role === 'joint' && o.userData.bone === sel); if (!dot) return null;
+    const p = dot.getWorldPosition(new THREE.Vector3()).project(stage.camera), r = stage.canvas.getBoundingClientRect(); return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+  }
+  return { panel, attach, update, screenOf, kin, fing, isKin, select, refresh: paint, setLimits(on) { st.limits = !!on; }, moveWorld, rotateGun, step, axisFor, camAxes, barrelWorld, selected: () => st.sel, dispose() { stopHold(); clear(); removeEventListener('keydown', onKey, true); } };
 }

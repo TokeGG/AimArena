@@ -6,11 +6,12 @@ import * as THREE from 'three';
 import { GUN_FIELDS, HAND_FIELDS } from './rigfx.js';
 import { makeFpScene } from './viewmodel.js';
 import { holdButton } from './modelwin.js';
+import { makeFingerEdit, fingerPanel } from './kinedit.js';
 
-const ITEMS = { pistol: 'Pistol (in your hands)', flash: 'Muzzle flash point', handR: 'Right hand and arm', handL: 'Left hand and arm' };
+const ITEMS = { whole: 'Whole viewmodel (pistol and hands)', pistol: 'Pistol (in your hands)', flash: 'Muzzle flash point', handR: 'Right hand and arm', handL: 'Left hand and arm' };
 const RAD = Math.PI / 180;
 
-export function makeFpEditor({ el, root, state, onEdit, look = null }) {
+export function makeFpEditor({ el, root, state, onEdit, look = null, bodyRoot = null }) {
   const wrap = el('div', 'mw2'); const st = { sel: null, mode: 'slide', speed: 1, close: false };
   const bar = el('div', 'mw2-tools'), panes = el('div', 'mw2-panes'), move = el('div', 'mw2-move'); wrap.append(bar, panes, move);
   const mkPane = (tag) => { const pane = el('div', 'mw2-pane'), cv = el('canvas'); cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;border:0;border-radius:0;cursor:pointer'; pane.append(cv, el('div', 'mw2-tag', tag)); const col = el('div', 'mw2-col'); col.appendChild(pane); panes.appendChild(col); return { pane, cv }; };
@@ -18,12 +19,18 @@ export function makeFpEditor({ el, root, state, onEdit, look = null }) {
   const vmL = makeFpScene(L.cv, look), vmR = makeFpScene(R.cv, look);
   const box = new THREE.Box3Helper(new THREE.Box3(), 0xffd24a); box.visible = false; vmL.scene.add(box);
   const hold = (n) => root[n] || {};
+  // the finger numbers belong to the body being edited and to the hold (one-handed, skill ready), like in the third person view
+  const bodyStore = () => bodyRoot || root, fbucket = (mk) => (state() === 'ready' ? (mk ? (bodyStore().ready ||= {}) : bodyStore().ready || {}) : bodyStore());
+  let rebuildT = 0;
+  const fing = makeFingerEdit({ bucket: fbucket, getKn: () => (vmL.right && vmL.right.userData.kn) || null, ready: () => state() === 'ready', onEdit: (f) => { onEdit(f); clearTimeout(rebuildT); rebuildT = setTimeout(() => { vmL.handKey = ''; vmR.handKey = ''; }, f ? 0 : 150); } }); // the arms are built from the saved numbers: build them again after a finger edit
+  const fstate = { hand: 'r' }; const fhost = el('div'); fhost.style.cssText = 'padding:6px 8px;border-top:1px solid #2c2638'; wrap.appendChild(fhost);
+  const paintFingers = () => { fhost.replaceChildren(fingerPanel(el, fing, fstate, onEdit, paintFingers)); };
   const slotName = (item) => (item === 'handR' ? 'handR' : 'handL') + (state() === 'ready' ? 'Ready' : '');
   const store = (item, mk) => { const n = item === 'pistol' || item === 'flash' ? (state() === 'ready' ? 'gunReady' : 'gun') : slotName(item); return mk ? (root[n] ||= {}) : hold(n); };
   const table = (item) => (item === 'pistol' || item === 'flash' ? GUN_FIELDS : HAND_FIELDS);
   const get = (item, k) => { const f = table(item)[k]; const v = store(item, false)[k]; return v !== undefined ? v : f[4]; };
   const put = (item, k, v, final) => { const f = table(item)[k]; if (!f) return; store(item, true)[k] = Math.round(Math.min(f[2], Math.max(f[1], v)) * 10000) / 10000; onEdit(final); readout(); };
-  const objOf = (vm, item) => (item === 'pistol' ? vm.rifle : item === 'flash' ? vm.rifle.userData.flash : item === 'handR' ? vm.right : vm.left);
+  const objOf = (vm, item) => (item === 'whole' ? vm.gun : item === 'pistol' ? vm.rifle : item === 'flash' ? vm.rifle.userData.flash : item === 'handR' ? vm.right : vm.left);
 
   // ---- camera basis (the camera is the player's eye: it does not move)
   const camAxes = () => { vmL.camera.updateMatrixWorld(true); const m = vmL.camera.matrixWorld; return { r: new THREE.Vector3().setFromMatrixColumn(m, 0).normalize(), u: new THREE.Vector3().setFromMatrixColumn(m, 1).normalize(), z: new THREE.Vector3().setFromMatrixColumn(m, 2).normalize() }; };
@@ -32,6 +39,7 @@ export function makeFpEditor({ el, root, state, onEdit, look = null }) {
   const prep = () => { vmL.update(); vmL.gun.updateMatrixWorld(true); };
 
   function moveWorld(item, dw, final) {
+    if (item === 'whole') { moveWorld('pistol', dw, final); moveWorld('handR', dw, final); if (state() === 'ready') moveWorld('handL', dw, final); return; } // the pistol and both hands move together, keeping how they sit on each other
     prep(); const vm = vmL;
     if (item === 'pistol') { const l = toLocal(vm.rifle, dw); put(item, 'vpx', get(item, 'vpx') + l.x, final); put(item, 'vpy', get(item, 'vpy') + l.y, final); put(item, 'vpz', get(item, 'vpz') + l.z, final); }
     else if (item === 'flash') { const l = toLocal(vm.rifle, dw); put(item, 'fx', get(item, 'fx') + l.x, final); put(item, 'fy', get(item, 'fy') + l.y, final); put(item, 'fz', get(item, 'fz') - l.z, final); }
@@ -62,7 +70,7 @@ export function makeFpEditor({ el, root, state, onEdit, look = null }) {
     if (!item) return;
     if (dir === 'bigger' || dir === 'smaller') { const key = item === 'pistol' ? 'vsize' : item === 'handR' || item === 'handL' ? 'size' : null; if (key) put(item, key, get(item, key) * (dir === 'bigger' ? 1 + 0.012 * k : 1 / (1 + 0.012 * k)), final); return; }
     if (mode === 'slide') { const a = axisFor(dir); if (a) moveWorld(item, a.multiplyScalar((item === 'flash' ? 0.0008 : 0.0016) * k * st.speed), final); return; }
-    if (item === 'flash') return;
+    if (item === 'flash' || item === 'whole') return;
     const t = turnAxis(dir); if (t) rotateWorld(item, t[0], t[1] * 1.1 * k * st.speed * RAD, final);
   }
   const holdBtn = (label, tip, dir) => holdButton(label, tip, (k) => stepItem(st.sel, dir, k), () => onEdit(true));
@@ -71,6 +79,7 @@ export function makeFpEditor({ el, root, state, onEdit, look = null }) {
   const rd = el('small', 'dim bxread');
   function readout() {
     const it = st.sel; if (!it) { rd.textContent = ''; return; }
+    if (it === 'whole') { rd.textContent = 'Moving the pistol and both hands together (their numbers all change by the same amount).'; return; }
     const keys = it === 'pistol' ? ['vsize', 'vpx', 'vpy', 'vpz', 'vrx', 'vry', 'vrz'] : it === 'flash' ? ['fx', 'fy', 'fz'] : Object.keys(HAND_FIELDS);
     rd.textContent = `${state() === 'ready' ? 'Skill ready' : 'One-handed'}: ` + keys.map((k) => `${k} ${get(it, k).toFixed(3)}`).join('  ');
   }
@@ -82,15 +91,16 @@ export function makeFpEditor({ el, root, state, onEdit, look = null }) {
     for (const [id, label, tip] of [['slide', 'Slide', 'The arrows move the part sideways, up and down, in and out (as you see it).'], ['turn', 'Turn', 'The arrows turn the part left and right and tilt it up and down (as you see it).'], ['twist', 'Roll', 'The arrows roll the part about your line of sight.']]) { const b = el('button', 'dsmall' + (st.mode === id ? ' on' : ''), label); b.title = tip; b.onclick = () => { st.mode = id; paint(); }; bar.appendChild(b); }
     const spd = el('select'); spd.title = 'How fast a held arrow goes'; for (const [v, l] of [[0.35, 'Slow'], [1, 'Normal'], [2.5, 'Fast']]) spd.appendChild(new Option(`Speed: ${l}`, String(v))); spd.value = String(st.speed); spd.onchange = () => { st.speed = Number(spd.value); }; bar.appendChild(spd);
     const cu = el('button', 'dsmall' + (st.close ? ' on' : ''), '🔍 Close-up'); cu.title = 'A camera right up to the pistol and hands (the game view is the default)'; cu.onclick = () => { st.close = !st.close; vmL.setCloseUp(st.close); vmR.setCloseUp(st.close); paint(); }; bar.appendChild(cu);
+    const camSel = el('select'); camSel.title = 'Where to look from: your own eyes, or round the pistol and hands (to see how the fingers sit)'; for (const [v, l] of [['', 'View…'], ['game', 'As you play'], ['close', 'Close-up'], ['right', 'From the right'], ['left', 'From the left'], ['above', 'From above'], ['below', 'From below']]) camSel.appendChild(new Option(l, v)); camSel.value = st.view || ''; camSel.onchange = () => { st.view = camSel.value; if (camSel.value) { vmL.setView(camSel.value); vmR.setView(camSel.value); } }; bar.appendChild(camSel);
     const reset = el('button', 'dsmall', '↺ Reset part'); reset.title = 'Puts back this part’s numbers for the hold being edited'; reset.onclick = () => { if (!st.sel) return; const s = store(st.sel, false); const keys = st.sel === 'pistol' ? Object.keys(s).filter((k) => k[0] === 'v') : st.sel === 'flash' ? ['fx', 'fy', 'fz'] : Object.keys(s); for (const k of keys) delete s[k]; onEdit(true); readout(); }; bar.appendChild(reset);
-    if (!st.sel) { move.appendChild(el('small', 'dim', 'Click the pistol, a hand or the muzzle flash in the picture (or pick one above). Then hold an arrow to move it, or drag it. Esc or a click on empty space lets go.')); return; }
+    if (!st.sel) { move.appendChild(el('small', 'dim', 'Click the pistol, a hand or the muzzle flash in the picture (or pick one above). Then hold an arrow to move it, or drag it (the arm bends to follow a hand). Hold Alt and drag to move the pistol and hands together. Esc or a click on empty space lets go.')); return; }
     move.appendChild(el('b', 'mw2-lab', ITEMS[st.sel]));
     const row = el('div', 'mw2-row'); move.appendChild(row);
     const slide = st.mode === 'slide', twist = st.mode === 'twist';
     row.append(holdBtn('◀', 'Left (hold)', twist ? 'rollL' : 'left'), holdBtn('▶', 'Right (hold)', twist ? 'rollR' : 'right'));
     if (!twist) row.append(holdBtn('▲', 'Up (hold)', 'up'), holdBtn('▼', 'Down (hold)', 'down'));
     if (slide) row.append(holdBtn('⤒ In', 'Away from you, into the screen (hold)', 'in'), holdBtn('⤓ Out', 'Towards you (hold)', 'out'));
-    if (st.sel !== 'flash') row.append(holdBtn('＋', 'Bigger (hold)', 'bigger'), holdBtn('－', 'Smaller (hold)', 'smaller'));
+    if (st.sel !== 'flash' && st.sel !== 'whole') row.append(holdBtn('＋', 'Bigger (hold)', 'bigger'), holdBtn('－', 'Smaller (hold)', 'smaller'));
     move.appendChild(rd); readout();
   }
   function select(it) { st.sel = it; paint(); }
@@ -107,14 +117,15 @@ export function makeFpEditor({ el, root, state, onEdit, look = null }) {
   let press = null;
   L.cv.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return; const hit = pickAt(e);
-    press = { x: e.clientX, y: e.clientY, last: { x: e.clientX, y: e.clientY }, hit, drag: !!hit && hit === st.sel };
+    if (e.altKey && hit && hit !== 'flash' && st.sel !== 'whole') select('whole'); // hold Alt and drag any part to move the pistol and both hands as one
+    press = { x: e.clientX, y: e.clientY, last: { x: e.clientX, y: e.clientY }, hit, drag: !!hit && (hit === st.sel || st.sel === 'whole') };
     L.cv.setPointerCapture(e.pointerId); e.preventDefault();
   });
   L.cv.addEventListener('pointermove', (e) => {
     if (!press || !press.drag) return; const dx = e.clientX - press.last.x, dy = e.clientY - press.last.y; press.last = { x: e.clientX, y: e.clientY };
     if (!dx && !dy) return; const c = camAxes(), r = L.cv.getBoundingClientRect();
     if (st.mode === 'slide') { const o = objOf(vmL, st.sel).getWorldPosition(new THREE.Vector3()), dist = o.distanceTo(vmL.camera.position), k = (2 * Math.tan(vmL.camera.fov * RAD / 2) * dist) / Math.max(1, r.height); moveWorld(st.sel, c.r.clone().multiplyScalar(dx * k).addScaledVector(c.u, -dy * k)); }
-    else if (st.sel !== 'flash') { rotateWorld(st.sel, c.u, dx * 0.012); rotateWorld(st.sel, c.r, dy * 0.012); }
+    else if (st.sel !== 'flash' && st.sel !== 'whole') { rotateWorld(st.sel, c.u, dx * 0.012); rotateWorld(st.sel, c.r, dy * 0.012); }
   });
   const end = (e) => {
     if (!press) return; const p = press; press = null;
@@ -135,9 +146,9 @@ export function makeFpEditor({ el, root, state, onEdit, look = null }) {
     const o = st.sel ? objOf(vmL, st.sel) : null; box.visible = !!o && o.visible !== false; if (box.visible) box.box.setFromObject(o);
   };
   raf = requestAnimationFrame(loop);
-  paint();
+  paint(); paintFingers();
   return {
-    root: wrap, select, refresh() { paint(); }, selected: () => st.sel, muzzle, setCloseUp(on) { st.close = on; vmL.setCloseUp(on); vmR.setCloseUp(on); paint(); }, stepItem, moveWorld, rotateWorld, camAxes, axisFor, vmL, vmR, objOf, get,
+    root: wrap, select, refresh() { paint(); paintFingers(); }, selected: () => st.sel, muzzle, setView(v) { st.view = v; vmL.setView(v); vmR.setView(v); }, setCloseUp(on) { st.close = on; vmL.setCloseUp(on); vmR.setCloseUp(on); paint(); }, stepItem, moveWorld, rotateWorld, camAxes, axisFor, vmL, vmR, objOf, get,
     dispose() { dead = true; cancelAnimationFrame(raf); ro.disconnect(); removeEventListener('keydown', onKey, true); vmL.dispose(); vmR.dispose(); },
   };
 }

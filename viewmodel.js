@@ -74,6 +74,7 @@ export function makeHands(look, sleeve, teamColor) {
 export function applyViewHand(hand, k = 0, base = [0, 0, 0]) {
   const u = hand.userData, s = u.side > 0 ? 'r' : 'l', n = (key) => handNum(s, key, k);
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(n('rx') * Math.PI / 180, n('ry') * Math.PI / 180, n('rz') * Math.PI / 180)), size = n('size');
+  if (u.kn) { hand.quaternion.identity(); hand.scale.setScalar(size); hand.position.set(base[0], base[1], base[2]); return; } // the real arms: the numbers move the hand through IK (fphands.js), so only the size and the slide-in offset are applied here
   hand.quaternion.copy(q); hand.scale.setScalar(size);
   // keep the palm anchor where it would be without the turn and the scale, then add the move
   const a = u.anchor.clone();
@@ -110,6 +111,11 @@ export function makeFpScene(canvas, getLook = null) {
   };
   /** 'game' = the camera at the player's eye as in a match, 'close' = a camera right up to the gun and hands (to see how the fingers sit). */
   vm.setCloseUp = (on) => { vm.close = !!on; camera.fov = on ? 38 : VM.FOV; camera.position.set(on ? 0.13 : 0, on ? -0.1 : 0, on ? -0.14 : 0); camera.lookAt(on ? 0.09 : 0, on ? -0.2 : 0, -0.5); camera.updateProjectionMatrix(); };
+  /** A camera for looking at how the hands hold the pistol: 'game', 'close' (behind the gun), or from the 'right', 'left', 'above' or 'below' of it. */
+  vm.setView = (name) => {
+    const V = { game: [0, 0, 0, 0, 0, -1, VM.FOV], close: [0.13, -0.1, -0.14, 0.09, -0.2, -0.5, 38], right: [0.8, -0.3, -0.5, 0.15, -0.3, -0.5, 30], left: [-0.5, -0.3, -0.5, 0.15, -0.3, -0.5, 30], above: [0.15, 0.25, -0.5, 0.15, -0.26, -0.46, 40], below: [0.15, -0.8, -0.5, 0.15, -0.26, -0.46, 40] }[name] || [0, 0, 0, 0, 0, -1, VM.FOV];
+    vm.view = name; camera.fov = V[6]; camera.position.set(V[0], V[1], V[2]); camera.up.set(0, name === 'above' ? 0 : 1, name === 'above' ? -1 : 0); camera.lookAt(V[3], V[4], V[5]); camera.updateProjectionMatrix();
+  };
   vm.resize = (w, h) => { if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   vm.render = () => { vm.update(); gun.updateMatrixWorld(true); renderer.render(scene, camera); };
   vm.dispose = () => { vm.dead = true; try { renderer.dispose(); } catch { /* gone */ } };
