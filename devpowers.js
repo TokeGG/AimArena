@@ -10,6 +10,7 @@ export const DEV_POWERS = [
   { id: 'maps', label: 'Maps', hint: 'The map editor and custom maps: create, save, delete, edit built-in map walls', on: true },
   { id: 'mapimport', label: 'Import map models', hint: 'Upload a .glb 3D model in the map editor and turn it into a playable custom map', on: true },
   { id: 'models', label: 'Models, animations and sounds', hint: 'Upload and choose the player body, gun, sounds and the Warrior animation numbers', on: true },
+  { id: 'clips', label: 'Animation clips', hint: 'Upload Mixamo / glb animation clips and choose which one plays for each state (idle, walk, strafe, jump, hit, death ...)', on: true },
   { id: 'cinema', label: 'Cinematic view and recording', hint: 'Record clips (F9) and use the clips window while watching a match', on: true },
   { id: 'botmatch', label: 'Start bot battles', hint: 'Bots against bots on any map, watched live', on: true },
   { id: 'notes', label: 'Send notes and requests', hint: 'Write notes about skills and requests for changes to the owner (Requests page)', on: true },

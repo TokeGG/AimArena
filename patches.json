@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.29.11",
+  "date": "2026-10-15",
+  "at": "2026-10-15T23:00:00Z",
+  "title": "Animation support",
+  "changes": [
+   "Soldiers can now play full-body animation clips for standing, walking, running, strafing, jumping, getting hit and falling. Nothing changes until clips are added; the built-in motion is used for anything without one."
+  ]
+ },
+ {
   "version": "0.29.10",
   "date": "2026-10-15",
   "at": "2026-10-15T22:00:00Z",

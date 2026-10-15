@@ -64,6 +64,7 @@ export function checkTexture(buf) {
 export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
 
 import { cleanRig, FX_INFO, migrateAnim } from './rigfx.js';
+import { cleanClipSlots } from './clipdata.js';
 import { cleanWallPiece, MAX_PIECES, LEGACY_MAPS } from './maps.js';
 export function cleanAnim(rawIn) {
   const out = {};
@@ -81,6 +82,7 @@ export function cleanAnim(rawIn) {
     if (Object.keys(fx).length) out.fx = fx;
   }
   Object.assign(out, cleanRig(raw));
+  { const cs = cleanClipSlots(raw.clips); if (Object.keys(cs).length) out.clips = cs; } // which uploaded clip plays in which slot (the server drops slots whose clip is gone)
   if (had || moved) out.v2 = 1; // the skill-ready numbers are their own from here on (see rigfx.js migrateAnim)
   if (raw.looks && typeof raw.looks === 'object') {
     const looks = {};

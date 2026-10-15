@@ -2,6 +2,7 @@
 // copy / paste / mirror / "apply to all bodies", and the check of an uploaded rigged model. Plain data in, plain data out (no 3D here).
 import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, HAND_FIELDS, FX_INFO } from './rigfx.js';
 import { unpackModel } from './modelpack.js';
+import { slotInfo } from './clipdata.js';
 
 export const BODY_IDS = ['urban', 'tactical', 'raider', 'shadow'];
 export const BODY_NAMES = { urban: 'Urban Enforcer', tactical: 'Tactical Enforcer', raider: 'Raider', shadow: 'Shadow Attacker' };
@@ -60,6 +61,7 @@ function describe0(p, who) {
   if (sec === 'hold') return { who, what: `Gun hold: ${(HOLD_FIELDS[a] || [a])[0]}` };
   if (sec === 'grip') return { who, what: `Grip: ${(GRIP_FIELDS[a] || [a])[0]}` };
   if (sec === 'gun') return { who: 'Pistol', what: (GUN_FIELDS[a] || [a])[0] };
+  if (sec === 'clips') return { who: 'Clips', what: `${(slotInfo(a) || { label: a }).label}: ${b}` };
   if (sec === 'fx') return { who: 'Animations', what: `${(FX_INFO[a] || { title: a }).title}: ${((FX_INFO[a] || { fields: {} }).fields[b] || { label: b }).label}` };
   return { who: 'Other', what: p.join(' / ') };
 }

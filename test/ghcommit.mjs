@@ -54,6 +54,6 @@ const down = await commitFiles({ env, fetchFn: async () => { throw new Error('co
 const s = { spellTune: { dash: { cd: 5, icon: '/uploads/pack/fire-pack/ball.webp' } }, numsTune: {}, rulesTune: { x: 1 }, mapEdits: {}, customMaps: { c_ab12cd: { id: 'c_ab12cd', name: 'M', walls: [] } }, mapOff: {}, hud: null, packs: async () => [{ pack: 'fire-pack', slug: 'ball', name: 'Ball', packName: 'Fire', data: Buffer.alloc(50) }], brainText: '{"v":1}' };
 const built = await buildFiles(COMMIT_KINDS.map((k) => k.id), s);
 assert.equal(checkFiles(built), '', 'everything built passes the whitelist');
-assert.deepEqual(built.map((b) => b.path).sort(), ['data/botbrain.json', 'data/live/hud.json', 'data/live/maps.json', 'data/live/rules.json', 'data/live/skillicons.json', 'data/live/tuning.json', 'data/maps/c_ab12cd.json', 'icons/packs/fire-pack/ball.webp', 'icons/packs/fire-pack/pack.json']);
+assert.deepEqual(built.map((b) => b.path).sort(), ['data/botbrain.json', 'data/live/clips.json', 'data/live/hud.json', 'data/live/maps.json', 'data/live/rules.json', 'data/live/skillicons.json', 'data/live/tuning.json', 'data/maps/c_ab12cd.json', 'icons/packs/fire-pack/ball.webp', 'icons/packs/fire-pack/pack.json']);
 assert.deepEqual(JSON.parse(built.find((b) => b.path === 'data/live/skillicons.json').data), { dash: '/uploads/pack/fire-pack/ball.webp' });
 console.log('ghcommit: ok');
