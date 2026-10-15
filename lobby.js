@@ -13,13 +13,15 @@ export class Lobby {
     this.now = now;
     this.rooms = [];
     this.tickets = [];
+    this.last = {}; // the map each kind of new room used last, so a random pick rotates
   }
 
   waited(t) { return (this.now() - t.since) / 1000; }
   band(t) { return Math.min(1200, BAND_START + BAND_GROW * this.waited(t)); }
 
   fits(room, t) {
-    if (room.mode !== t.mode || room.mapId !== t.map || room.ranked !== t.ranked) return false;
+    if (room.mode !== t.mode || room.ranked !== t.ranked) return false;
+    if (t.offer ? !t.offer.includes(room.mapId) : room.mapId !== t.map) return false;
     if (room.emptyT > 10 || room.private) return false;
     const open = room.openSlots();
     if (t.team === 0 || t.team === 1) { if (open[t.team] < 1) return false; } else if (open[0] + open[1] < 1) return false;
@@ -48,7 +50,24 @@ export class Lobby {
     return best;
   }
 
+  /** Random map for Quick Play and ranked: one of the maps on offer, never the one the last new room of this mode used. */
+  rotate(offer, key) {
+    const pool = offer.length > 1 ? offer.filter((id) => id !== this.last[key]) : offer;
+    const map = pool[Math.floor(Math.random() * pool.length)];
+    this.last[key] = map;
+    return map;
+  }
+
+  /** The map two searching tickets can share (a "random" ticket takes the other one's map), or null. */
+  common(t, o) {
+    if (t.offer && o.offer) { const both = t.offer.filter((id) => o.offer.includes(id)); return both.length ? this.rotate(both, t.mode + 'm') : null; }
+    if (t.offer) return t.offer.includes(o.map) ? o.map : null;
+    if (o.offer) return o.offer.includes(t.map) ? t.map : null;
+    return t.map === o.map ? t.map : null;
+  }
+
   make(t) {
+    if (t.offer) t.map = this.rotate(t.offer, t.mode + (t.ranked ? 'r' : 'q'));
     const room = this.createRoom(t.mode, t.map, t.ranked, t.bots);
     this.rooms.push(room);
     return room;
@@ -83,9 +102,11 @@ export class Lobby {
       const room = this.findRoom(t);
       if (room && this._place(t, room)) { this.cancel(t); continue; }
       // pair with another searching player in the same bucket and compatible rating band
-      const mate = this.tickets.find((o) => o !== t && o.mode === t.mode && o.map === t.map &&
+      const mate = this.tickets.find((o) => o !== t && o.mode === t.mode && this.common(t, o) !== null &&
         Math.abs(o.rating - t.rating) <= Math.min(this.band(t), this.band(o)));
       if (mate) {
+        const shared = this.common(t, mate);
+        t.map = shared; mate.map = shared; delete t.offer; delete mate.offer; // both play the map they agreed on
         const fresh = this.make(t);
         if (this._place(t, fresh)) {
           this.cancel(t);
@@ -107,6 +128,6 @@ export class Lobby {
 
   /** For queue progress messages. */
   queueInfo(t) {
-    return { waited: Math.floor(this.waited(t)), searching: this.tickets.filter((o) => o.mode === t.mode && o.map === t.map).length };
+    return { waited: Math.floor(this.waited(t)), searching: this.tickets.filter((o) => o.mode === t.mode && this.common(t, o) !== null).length };
   }
 }

@@ -1066,6 +1066,8 @@ async function handleJoin(ws, m) {
   const offer = allowed.filter((id) => mapAllowed(id, modeKey, qKey)); // the owner can switch maps off per mode and queue
   const wantMap = typeof m.map === 'string' ? mapIdOf(m.map) : '';
   const map = isRange ? 'range' : offer.includes(wantMap) ? wantMap : (offer[0] || allowed[0]);
+  // "random" (the default): Quick Play and ranked rotate through every map that is on for this mode, never a custom one
+  const pool = offer.filter((id) => !(MAPS[id] && MAPS[id].custom));
   const bots = !ranked && BOT_LEVEL_IDS.includes(m.bots) ? m.bots : 'normal';
   const team = !ffa && (m.team === 0 || m.team === 1) ? m.team : -1;
   let user = null;
@@ -1097,6 +1099,7 @@ async function handleJoin(ws, m) {
 
   const ticket = {
     mode, map, ranked, team, rating, since: 0, bots,
+    offer: !isRange && m.queue !== 'custom' && m.map === 'random' && pool.length ? pool : null,
     place(room) {
       const w = user ? wearFor(user) : null;
       const p = room.addHuman(ws, name, loadout, model, { team, look, uid: user ? user.username : null, rating, pf: w && (w.i || w.t || w.nc || w.ns) ? [w.i, w.t, w.tc, w.nc, w.ns] : null });
@@ -1105,7 +1108,7 @@ async function handleJoin(ws, m) {
       ws.player = p; ws.room = room; ws.ticket = null;
       if (user && social.enabled) social.setPresence(user.username, 'match', describeRoom(room));
       send(ws, {
-        t: 'welcome', id: p.id, team: p.team, mode, map, ranked, loadout: p.loadout, model: p.model, look: p.look, name,
+        t: 'welcome', id: p.id, team: p.team, mode, map: room.mapId, ranked, loadout: p.loadout, model: p.model, look: p.look, name,
         rating: user ? rating : null, rank: user ? rankFor(rating) : null, range: !!room.range, custom: room.custom || null, level, xp: user ? user.xp || 0 : 0,
       });
       return true;

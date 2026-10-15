@@ -53,6 +53,7 @@ const isFfaMode = () => cfg.mode === 'ffa';
 let menuMapHook = null; // set once the 3D scene exists; swaps the menu background to the map being picked
 const chosenMap = () => (isFfaMode() ? cfg.ffaMap : cfg.map);
 if (![-1, 0, 1].includes(cfg.team)) cfg.team = -1;
+cfg.rnd = store.get('maprnd', true) !== false; // Quick Play and ranked rotate through the maps (like MMO Arena); a map you pick turns it off
 const TEAM_COLOR_CSS = ['#3b82ff', '#ff5436'];
 // Free-for-all: everyone else is an enemy; give each player their own colour so they can be told apart.
 const FFA_COLORS = [0xff5436, 0xffb020, 0xb36bff, 0x35d0a0, 0xff6fb5, 0x9be04a, 0x4fd8e8, 0xe8e8e8];
@@ -747,17 +748,23 @@ function renderMenu() {
   { const vs = $('volsel'); const want = [0, 0.25, 0.5, 0.75, 1].reduce((a, v) => (Math.abs(v - cfg.volume) < Math.abs(a - cfg.volume) ? v : a), 1); vs.value = String(want); }
   { const ms = $('mapsel'), ids = isFfaMode() ? FFA_MAP_IDS : TEAM_MAP_IDS;
     ms.innerHTML = '';
+    { const o = document.createElement('option'); o.value = 'random'; o.textContent = 'Random (rotates)'; ms.appendChild(o); }
     for (const id of ids) { const o = document.createElement('option'); o.value = id; o.textContent = MAPS[id].name; ms.appendChild(o); }
-    ms.value = chosenMap(); }
+    ms.value = cfg.rnd ? 'random' : chosenMap(); }
 
   const mp = $('mappick');
   mp.innerHTML = '';
+  { const b = document.createElement('button');
+    b.className = 'mapcard' + (cfg.rnd ? ' on' : '');
+    b.innerHTML = '<div class="sw" style="background:linear-gradient(110deg,#3a4a66,#6a4a7a 55%,#c9a24a)"></div><div class="tx"><b>Random</b><small>a different map each time</small></div>';
+    b.onclick = () => { cfg.rnd = true; store.set('maprnd', true); renderMenu(); closeSub(); };
+    mp.appendChild(b); }
   for (const id of isFfaMode() ? FFA_MAP_IDS : TEAM_MAP_IDS) {
     const m = MAPS[id], t = m.theme;
     const b = document.createElement('button');
-    b.className = 'mapcard' + (chosenMap() === id ? ' on' : '');
+    b.className = 'mapcard' + (!cfg.rnd && chosenMap() === id ? ' on' : '');
     b.innerHTML = `<div class="sw" style="background:linear-gradient(110deg, ${hex(t.haze)}, ${t.floor} 55%, ${hex(t.accent)})"></div><div class="tx"><b>${esc(m.name)}</b><small>${esc(m.tagline)} &middot; ${m.size * 2}m wide</small></div>`;
-    b.onclick = () => { if (isFfaMode()) cfg.ffaMap = id; else cfg.map = id; renderMenu(); closeSub(); };
+    b.onclick = () => { if (isFfaMode()) cfg.ffaMap = id; else cfg.map = id; cfg.rnd = false; store.set('maprnd', false); renderMenu(); closeSub(); };
     mp.appendChild(b);
   }
 
@@ -765,7 +772,7 @@ function renderMenu() {
   renderCharSum();
   if (menuMapHook) menuMapHook();
   { const cm = MAPS[chosenMap()], ct = cm.theme;
-    $('mapname').textContent = cm.name;
+    $('mapname').textContent = cfg.rnd ? 'Random' : cm.name;
     $('mapsw').style.background = `linear-gradient(110deg, ${hex(ct.haze)}, ${ct.floor} 55%, ${hex(ct.accent)})`;
     const left = SLOT_COUNT - cfg.loadout.length, sb = $('skillsum');
     sb.classList.toggle('warn', left > 0);
@@ -780,7 +787,7 @@ $('botlvl').onchange = (e) => { cfg.bots = e.target.value; store.set('bots', cfg
 $('m2').onclick = () => { cfg.mode = 2; renderMenu(); };
 $('m3').onclick = () => { cfg.mode = 3; renderMenu(); };
 $('mffa').onclick = () => { cfg.mode = 'ffa'; renderMenu(); };
-$('mapsel').onchange = (e) => { if (isFfaMode()) cfg.ffaMap = e.target.value; else cfg.map = e.target.value; renderMenu(); };
+$('mapsel').onchange = (e) => { cfg.rnd = e.target.value === 'random'; store.set('maprnd', cfg.rnd); if (!cfg.rnd) { if (isFfaMode()) cfg.ffaMap = e.target.value; else cfg.map = e.target.value; } renderMenu(); };
 $('teamsel').onchange = (e) => { cfg.team = Number(e.target.value); renderMenu(); };
 $('gfxsel').onchange = (e) => { $(e.target.value === 'high' ? 'qh' : 'ql').click(); };
 $('volsel').onchange = (e) => { const v = $('vol'); v.value = e.target.value; v.dispatchEvent(new Event('input', { bubbles: true })); renderMenu(); };
@@ -1349,7 +1356,7 @@ function connect(queue) {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
     const cu = queue === 'custom' ? cust : null;
-    ws.send(JSON.stringify({ t: 'join', name: cfg.name, mode: queue === 'range' ? 'range' : cu ? cu.mode : cfg.mode, map: cu ? cu.map : chosenMap(), queue, team: cfg.team, bots: cu ? cu.bots : cfg.bots,
+    ws.send(JSON.stringify({ t: 'join', name: cfg.name, mode: queue === 'range' ? 'range' : cu ? cu.mode : cfg.mode, map: cu ? cu.map : (cfg.rnd && queue !== 'range' ? 'random' : chosenMap()), queue, team: cfg.team, bots: cu ? cu.bots : cfg.bots,
       custom: cu ? { rounds: cu.rounds, time: cu.mode === 'ffa' ? cu.ffaTime : cu.time, kills: cu.kills, skills: cu.skills, hs: cu.hs, inf: cu.inf } : undefined, loadout: cfg.loadout, model: cfg.look.model, look: effLook(), token }));
     setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
   };

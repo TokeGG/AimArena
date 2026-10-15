@@ -56,4 +56,30 @@ assert.ok(hi.player, 'eventually placed (new room)');
 const cc = mk({ ranked: true, map: 'highline' });
 lobby.enter(cc); lobby.cancel(cc);
 assert.ok(!lobby.tickets.includes(cc));
+// random map (Quick Play rotation): new rooms rotate through the offer and never repeat the last one; a waiting room is joined first
+{
+  const L = new Lobby((mode, map, ranked) => new Room(mode, map, { ranked }), () => clock);
+  const offer = ['hubplaza', 'cellblock', 'highline', 'dust2'];
+  const seen = [];
+  for (let i = 0; i < 12; i++) {
+    const t = mk({ offer, map: 'random', mode: 3 });
+    L.enter(t);
+    const r = L.rooms.find((x) => x.humans().some((p) => p === t.player));
+    seen.push(r.mapId);
+    for (const x of L.rooms) x.private = true; // full/closed: the next player needs a new room
+  }
+  for (let i = 1; i < seen.length; i++) assert.notEqual(seen[i], seen[i - 1], 'never the same map twice in a row');
+  assert.ok(new Set(seen).size >= 3, 'rotation visits several maps');
+  const L2 = new Lobby((mode, map, ranked) => new Room(mode, map, { ranked }), () => clock);
+  const p1 = mk({ offer, map: 'random' }), p2 = mk({ offer, map: 'random' });
+  L2.enter(p1); L2.enter(p2);
+  assert.equal(L2.rooms.length, 1, 'a second random player joins the open room');
+  const p3 = mk({ offer: ['cellblock'], map: 'random' });
+  L2.enter(p3);
+  assert.equal(L2.rooms.length === 1 ? L2.rooms[0].mapId : 'cellblock', 'cellblock');
+  // ranked: two random searchers meet on one map
+  const r1 = mk({ ranked: true, offer, map: 'random', mode: 3 }), r2 = mk({ ranked: true, offer, map: 'random', mode: 3 });
+  L2.enter(r1); L2.enter(r2);
+  assert.ok(r1.player && r2.player && L2.rooms.some((x) => x.humans().includes(r1.player) && x.humans().includes(r2.player)));
+}
 console.log('lobby: ok');
