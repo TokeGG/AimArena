@@ -277,6 +277,7 @@ export function registerCustomMap(def) {
   if (look.style) map.style = look.style;
   if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
   if (look.hidden) map.hidden = true;
+  if (look.textures) map.textures = look.textures;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
   delete map.range;
@@ -320,6 +321,9 @@ export function applyMapOff(raw) { MAP_OFF = cleanMapOff(raw); relist(); return 
 if (typeof location !== 'undefined' && typeof fetch === 'function') fetch('/api/tuning').then((r) => r.json()).then((j) => { if (j && j.mapoff) applyMapOff(j.mapoff); }).catch(() => {});
 /** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
 export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone', 'dust', 'duststeel', 'dustcobble'];
+/** Slots a custom map can put its own uploaded tileable picture on (dev panel, Maps > Textures). Each is an /uploads/t<id>.<ext> address. */
+export const TEXTURE_SLOTS = ['wall', 'sand', 'floor'];
+export const TEXTURE_URL = /^\/uploads\/t[0-9a-f]{10}\.(png|webp|jpg)$/;
 export const CUSTOM_COLORS = ['haze', 'gold', 'accent', 'torch', 'stone', 'sand', 'floor']; // stone / sand / floor tint the style's textures (see world.js)
 /** The optional look of a custom map from a saved or posted definition: { style?, colors?: {key: '#rrggbb'}, hidden? }. */
 export function cleanLook(raw) {
@@ -330,6 +334,11 @@ export function cleanLook(raw) {
     const c = {};
     for (const k of CUSTOM_COLORS) if (typeof raw.colors[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.colors[k])) c[k] = raw.colors[k].toLowerCase();
     if (Object.keys(c).length) out.colors = c;
+  }
+  if (raw.textures && typeof raw.textures === 'object') {
+    const t = {};
+    for (const k of TEXTURE_SLOTS) if (typeof raw.textures[k] === 'string' && TEXTURE_URL.test(raw.textures[k])) t[k] = raw.textures[k];
+    if (Object.keys(t).length) out.textures = t;
   }
   if (raw.hidden === true) out.hidden = true;
   return out;

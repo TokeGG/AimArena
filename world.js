@@ -61,6 +61,16 @@ function applyTheme(t, mapId) {
   if (own && own.stone) { MARBLE.color.set(own.stone); MARBLE_DARK.color.set(own.stone); }
   if (own && own.sand) { SAND.color.set(own.sand); SAND_DARK.color.set(own.sand); }
   floorTint = own && own.floor ? own.floor : null;
+  const ownTex = MAPS[mapId] && MAPS[mapId].textures; // a custom map's own uploaded pictures replace the style's textures (wall, sand); the floor one is read where the floor is made
+  if (ownTex) {
+    const put = (url, mats) => new THREE.TextureLoader().load(url, (t) => {
+      if (gen !== dressGen) { t.dispose(); return; }
+      t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; texList.push(t);
+      for (const mt of mats) { mt.map = t; mt.bumpMap = null; mt.needsUpdate = true; }
+    });
+    if (ownTex.wall) put(ownTex.wall, [MARBLE, MARBLE_DARK]);
+    if (ownTex.sand) put(ownTex.sand, [SAND, SAND_DARK]);
+  }
   tintCache.clear(); curMapId = mapId;
   flameMats[0].color.setHex(t.torch);
   flameMats[1].color.setHex(mix(t.torch, 0xffffff, 0.5));
@@ -472,6 +482,8 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
     floorMat.emissiveMap = em; floorMat.emissive = new THREE.Color(0xffffff); floorMat.emissiveIntensity = 0.9;
   }
   { const g = dressGen; if (!SURF.floor.emissive) dressMaterial(floorMat, STYLE, 'floor', reps, () => g === dressGen, (c) => texList.push(c)); }
+  { const fu = MAPS[curMapId] && MAPS[curMapId].textures && MAPS[curMapId].textures.floor, g = dressGen; // a custom map's own floor picture
+    if (fu) new THREE.TextureLoader().load(fu, (t) => { if (g !== dressGen) { t.dispose(); return; } t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(reps, reps); texList.push(t); floorMat.map = t; floorMat.bumpMap = null; floorMat.needsUpdate = true; }); }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, ARENA * 2), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
