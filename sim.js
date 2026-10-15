@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.29.9'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.29.10'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -198,6 +198,7 @@ function wallsNear(x, z) {
 export function spawnPoint(team, slot) {
   const list = curDef.spawns || [{ x: 0, z: 0, yaw: 0 }];
   const s = list[slot % list.length];
+  if (team !== 0 && curDef.spawns2 && curDef.spawns2.length) { const e = curDef.spawns2[slot % curDef.spawns2.length]; return { x: e.x, z: e.z, yaw: e.yaw || 0 }; } // an imported map lists its second team's spawns
   return team === 0 ? { x: s.x, z: s.z, yaw: s.yaw } : { x: -s.x, z: -s.z, yaw: s.yaw + Math.PI };
 }
 
@@ -361,7 +362,7 @@ export function unstick(p) {
 /** Put a buried player on the free spawn nearest to (x, z), standing on whatever floor is there. Returns false when no spawn is free. */
 function toNearestSpawn(p, x, z) {
   const t = curDef.spawns || [];
-  const list = curDef.ffaSpawns || [...t, ...t.map((s) => ({ x: -s.x, z: -s.z }))];
+  const list = curDef.ffaSpawns || [...t, ...(curDef.spawns2 || t.map((s) => ({ x: -s.x, z: -s.z })))];
   const order = list.slice().sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - ((b.x - x) ** 2 + (b.z - z) ** 2));
   for (const s of order) {
     p.x = s.x; p.z = s.z; p.y = spawnHeight(s.x, s.z); p.vx = p.vy = p.vz = 0;

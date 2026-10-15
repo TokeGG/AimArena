@@ -1,0 +1,11 @@
+# Importing a map from a 3D model (.glb)
+
+Dev panel > Maps > "Import map model (.glb)", or drop a .glb on the Maps page. Owner always; devs need the `mapimport` power (on by default, the owner can deny it per dev in Permissions) and `maps`.
+
+Pipeline (all in the browser, `mapconv-worker.js` runs it in a Web Worker): `glbparse.js` reads the file, `mapconv.js` derives the collision pieces (floors with real slopes, walls, crates, bridges, ceilings, window gaps) on an adaptive grid (0.25 / 0.5 / 1 m cells, coarser until the pieces fit under the 8000-piece cap), picks spawn points on floor reachable from the chosen start point, and checks the result against the model (floors, walking, wall points, sight lines; the same checks as `scripts/dust2-verify.mjs`). `mappak.js` writes the arena model as a quantized, scrambled pack (like `models/arenas/dust2.pak`); textures are re-encoded to webp with a canvas in the page (jpeg where the browser cannot encode webp).
+
+Server (`mapstore.js`, route `POST /api/admin/mapimport`): nothing from the browser is trusted. The pack is unscrambled, its checksum and every accessor, index and picture header are re-checked, positions must lie inside the arena, no outside addresses, no animations; pieces go through `cleanWallPiece`; spawns are clamped; text is cleaned. The model is stored in 512 KB chunks (`mappak:<id>:<n>`) and served from `/uploads/map/m<id>.pak` (only ids a map lists). The pieces of an imported map live under `cfg:mapwalls:<id>`, so one Upstash value (1 MB) never holds more than one map.
+
+Limits: model file up to 80 MB and 600,000 triangles (never uploaded); arena 16 to 100 m half-width; arena model pack up to 6 MB (the wizard shows the size before upload; lower "Texture size" to shrink it); 400,000 triangles and 64 materials in the pack; textures up to 2048 px and 1.5 MB each; at most 6 imported maps and 24 custom maps. Imported maps show up under "My maps"; availability per mode uses the usual map switches. The credit text (up to 300 characters) is stored with the map and shown in the map editor.
+
+Not automated: windows in thick walls become gaps only up to 3 m thick; moving parts (doors) stay as drawn; team maps with spawns for both teams cannot be mirror-edited (edit them as listed); models with inconsistent face directions need "Faces are inside out" ticked by hand.
