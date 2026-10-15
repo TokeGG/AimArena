@@ -45,7 +45,7 @@ const mirrorHaz = (list) => {
 // Theme colours of a map (see world.js): sky gradient, stone, trim, lights. The textures come from the map's `style`
 // (kit.js) and may be tinted with `colors` ({ stone, sand, floor }: they multiply the style's textures).
 const THEME = (o) => ({
-  stars: false, floorLine: 'rgba(20,12,4,.55)', floorTint: 'rgba(255,230,190,.06)', torch: 0xffa850, ...o,
+  stars: false, fog: [70, 230], sunDir: [-0.5, 0.42, -0.76], floorLine: 'rgba(20,12,4,.55)', floorTint: 'rgba(255,230,190,.06)', torch: 0xffa850, ...o,
 });
 
 // ---------------------------------------------------------------- Hub Plaza (size 30): medium, a raised hub in the middle
