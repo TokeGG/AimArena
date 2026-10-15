@@ -1335,12 +1335,12 @@ function recordReplay(room, snap, nHumans) {
   if (!replays.enabled) return;
   if (!nHumans) { room.rec = null; return; }
   const rec = room.rec || (room.rec = new ReplayRecorder({ every: 3 }));
-  rec.push(snap);
+  rec.push(snap, (id) => { const q = room.players.find((x) => x.id === id); return q && !q.isDecoy ? q.loadout : null; }); // the skill bars go into the replay too (bot learning reads them)
   if (snap.ph !== 'matchEnd') return;
   room.rec = null;
   if (rec.length < 20) return;
   const meta = { at: Date.now(), startedAt: rec.startedAt, dur: Math.round(rec.length / REPLAY_HZ), map: room.mapId, mapName: MAPS[room.mapId] ? MAPS[room.mapId].name : room.mapId, mode: room.mode, ffa: room.ffa ? 1 : 0, ranked: !!room.ranked, priv: !!room.private, custom: !!room.custom,
-    ver: VERSION, scores: room.scores, winner: room.winner, players: room.players.map((p) => ({ n: p.name, tm: p.team, b: p.isBot ? 1 : 0, k: p.kills, d: p.deaths })) };
+    ver: VERSION, lv: room.botLevel || 'normal', scores: room.scores, winner: room.winner, players: room.players.map((p) => ({ n: p.name, tm: p.team, b: p.isBot ? 1 : 0, k: p.kills, d: p.deaths, ...(Array.isArray(p.loadout) ? { lo: p.loadout.join(',') } : {}) })) };
   replays.save(meta, rec.frames, rec.roster).catch((e) => console.error('replay save failed', e && e.message));
 }
 

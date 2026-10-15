@@ -1,13 +1,15 @@
 // Study real matches: the bots learn from how people played in saved replays. Usage:
 //   node scripts/study-replays.mjs --dir path/to/replays            (.json.gz files, e.g. data/replays or downloads from the Replays tab)
 //   node scripts/study-replays.mjs --server https://your.server --key ADMIN_KEY   (the live server's saved matches)
+//   Prints what people did to beat the bots (outplay lessons) and the bots' results against people per level; newer replays also carry each
+//   player's skill bar, so skill-use rates are learned too (older replays still teach everything else).
 //   add --apply to write data/botbrain.json (otherwise it only prints what would move), --limit N to read only the newest N
 // The server learns on its own during live matches; the owner's "Commit learned bots" button writes the same file from that.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { createBotLearner, brainText, BRAIN_PATH } from '../botlearn.js';
+import { createBotLearner, brainText, lessonReport, BRAIN_PATH } from '../botlearn.js';
 import { unpackReplay } from '../replays.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,5 +41,12 @@ for (const buf of gz) {
 console.log(`Read ${gz.length} replays: ${used} with people in them, ${skipped} skipped (bots only, damaged or on a map that no longer exists).`);
 const before = createBotLearner({ shipped }).brain.params;
 for (const [k, v] of Object.entries(L.brain.params)) if (Math.abs(v - before[k]) > 1e-9) console.log(`  ${k}: ${before[k]} -> ${v}`);
+const lessons = lessonReport(L.obs.acc.lessons);
+console.log(lessons.length ? 'How people beat the bots:' : 'How people beat the bots: not enough bot deaths yet to say.');
+for (const l of lessons) console.log(`  ${l.text} (${l.count} of ${l.of}) -> ${l.moves.join(', ')}`);
+const vs = L.brain.human.vs;
+for (const [lv, e] of Object.entries(vs)) console.log(`  bots at ${lv}: won ${e.botWins} of ${e.games} against people`);
+const withBars = gz.length && used ? 'Skill bars were read where the replay has them.' : '';
+if (withBars) console.log(withBars);
 if (has('apply') && used) { fs.writeFileSync(file, L.exportText()); console.log(`Wrote ${BRAIN_PATH}.`); }
 else console.log(used ? 'Nothing written (add --apply to write data/botbrain.json).' : 'Nothing to learn from.');

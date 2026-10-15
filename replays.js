@@ -11,7 +11,9 @@ export const REPLAY_MAX = 40;
 export const REPLAY_BYTES = 1.5 * 1024 * 1024;
 export const REPLAY_HZ = 10;
 const MAX_FRAMES = 18000; // 30 minutes at 10 Hz
-const STATIC = ['tm', 'n', 'md', 'lk', 'mh', 'b'];
+// 'lo' = the player's skill bar as "a,b,c" (older replays have none; the learner then skips skill-use rates). It is stored like the others: in the
+// roster at first sight and again in the frames that differ from it (a bar that changes at respawn), so thinning frames never loses a change.
+const STATIC = ['tm', 'n', 'md', 'lk', 'mh', 'b', 'lo'];
 const ID_RE = /^[a-z0-9]{8,24}$/;
 export const validReplayId = (id) => ID_RE.test(String(id || ''));
 
@@ -21,13 +23,15 @@ export class ReplayRecorder {
     this.every = every; this.mapId = mapId; this.mode = mode; this.ranked = ranked; this.humans = humans;
     this.n = 0; this.frames = []; this.roster = {}; this.evAcc = []; this.startedAt = Date.now(); this.full = false;
   }
-  push(snap) {
+  /** `loOf(id)` gives a player's current skill bar (array or string), so replays remember loadouts. */
+  push(snap, loOf = null) {
     if (this.full) return;
     if (snap.ev && snap.ev.length) this.evAcc.push(...snap.ev);
     if (this.n++ % this.every !== 0) return;
     if (this.frames.length >= MAX_FRAMES) { this.full = true; return; }
     const out = { ...snap, ev: this.evAcc }; this.evAcc = [];
     out.p = snap.p.map((p) => {
+      if (loOf) { const lo = loOf(p.id); if (lo) p = { ...p, lo: Array.isArray(lo) ? lo.join(',') : String(lo) }; }
       const r = this.roster[p.id] || (this.roster[p.id] = Object.fromEntries(STATIC.map((k) => [k, p[k]])));
       const q = { ...p };
       for (const k of STATIC) if (q[k] === r[k]) delete q[k];

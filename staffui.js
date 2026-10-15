@@ -340,6 +340,12 @@ async function trainingPanel(box, { api, say, MAPS, TEAM_MAP_IDS }) {
     for (const l of r.levels) { const i = input('number', '', '70px'); i.min = 0; i.max = 1.25; i.step = 0.05; i.value = r.levelMix[l]; i.onchange = () => { mix[l] = Number(i.value); }; lr.append($el('span', 'dim', l), i); }
     const sm = $el('button', 'dsmall', 'Save'); sm.onclick = async () => { const x = await api(OP, { op: 'levelmix', mix }); say(x.ok ? 'Saved.' : (x.error || 'Failed.')); if (x.ok) draw(x); };
     lr.appendChild(sm); box.appendChild(lr);
+    // how people beat the bots, and how the bots do against people
+    box.appendChild($el('h4', '', 'How people beat the bots'));
+    if (r.lessons && r.lessons.length) { for (const l of r.lessons) box.appendChild($el('div', 'dsummary', `${l.text} (${l.count} of ${l.of}). The bots lean the other way: ${l.moves.join(', ')}.`)); }
+    else box.appendChild($el('div', 'dim', 'Not enough bot deaths against people yet to say. Lessons show here once about eight have been seen.'));
+    const vsRows = Object.entries(r.vs || {});
+    if (vsRows.length) box.appendChild($el('div', 'dsummary', 'Bots against people: ' + vsRows.map(([lv, e]) => `${lv} won ${e.botWins} of ${e.games}`).join(', ') + '. The training script (--calibrate) puts these next to what the simulator expects.'));
     // the numbers
     box.appendChild($el('h4', '', 'The numbers bots play with'));
     const grp = {};
