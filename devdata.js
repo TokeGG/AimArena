@@ -5,7 +5,8 @@
 export const LIMITS = { modelBytes: 8_000_000, soundBytes: 1_500_000, imageBytes: 200 * 1024, textureBytes: 1_000_000, items: 200, perKind: { model: 40, sound: 80, image: 60, texture: 20 } };
 /** The biggest upload body (base64 in JSON) the server reads for a kind. */
 export const uploadBodyMax = (kind) => Math.ceil((kind === 'model' ? LIMITS.modelBytes : kind === 'sound' ? LIMITS.soundBytes : kind === 'texture' ? LIMITS.textureBytes : LIMITS.imageBytes) * 4 / 3) + 4096;
-export const UPLOAD_URL = /^\/uploads\/i[0-9a-f]{10}\.(png|webp|jpg)$/;
+// a skill's picture: one dropped in on its own (/uploads/i...) or one from an icon pack (/uploads/pack/<pack>/<name>.webp)
+export const UPLOAD_URL = /^\/uploads\/(i[0-9a-f]{10}\.(png|webp|jpg)|pack\/[a-z0-9][a-z0-9-]{1,23}\/[a-z0-9][a-z0-9-]{0,47}\.webp)$/;
 import { SOUND_IDS } from './soundcat.js';
 export const SOUND_EVENTS = SOUND_IDS;
 export const ANIM_KEYS = { stride: [0, 1.4], armSwing: [0, 1], bob: [0, 0.12], gunRaise: [0.4, 1.6], offHand: [0.4, 1.6], lean: [-0.2, 0.4], crouch: [0.5, 1], speed: [0.4, 2.5] };

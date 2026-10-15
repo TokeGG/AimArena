@@ -1,6 +1,6 @@
 [
  {
-  "version": "0.29.1",
+  "version": "0.29.2",
   "date": "2026-10-15",
   "at": "2026-10-15T23:00:00Z",
   "title": "Menu and map editor fixes",
@@ -8,6 +8,15 @@
    "The Esc menu and the pause card now have sliders for mouse sensitivity, brightness, master volume and effects, like MMO Arena.",
    "Maps switched off for 3v3, 2v2 or free-for-all no longer show in that mode's map list.",
    "Map editor: Esc now only clears the selection and no longer closes the window with unsaved work, the Practice Range draws correctly in 3D, the side panel sits next to the map, and grid numbers are easier to read."
+  ]
+ },
+ {
+  "version": "0.29.1",
+  "date": "2026-10-15",
+  "at": "2026-10-15T23:30:00Z",
+  "title": "Custom skill icons",
+  "changes": [
+   "Skills can now show custom icons from icon packs on the skill bar and in the loadout screen."
   ]
  },
  {

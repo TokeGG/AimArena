@@ -10,6 +10,7 @@ import { staffTab, matchTools } from '/staffui.js';
 import { runTour, TOURS, TOUR_CSS, tourSeen } from '/devtour.js';
 import { DEV_POWERS, hasPower, withPower } from '/devpowers.js';
 import { loadAssets, state as assetState } from '/assets.js';
+import { iconPackSection } from '/iconpackui.js';
 let baseIcons = null;
 
 export async function loadTuning(SPELLS, MAPS, ICON) {
@@ -338,6 +339,12 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     }
     if (!mine.length) gal.appendChild($el('div', 'dim', 'Nothing uploaded yet.'));
     detail.appendChild(gal);
+    if (may('tuning') || may('models')) { // icon packs: zip import, 128 x 128 WebP, rename, delete, pick an icon for this skill
+      const holder = $el('div'); detail.appendChild(holder);
+      iconPackSection({ api, say, current: () => draft[id].icon, pick: (u) => { draft[id].icon = u; refreshCount(); paint(); say(`${d.name} now uses that icon. Press "Save for everyone" to publish.`); },
+        changed: (l, gone) => { if (!gone) return; const pre = `/uploads/pack/${gone}/`; for (const k of Object.keys(draft)) { if (String(draft[k].icon).startsWith(pre)) draft[k].icon = baseOf(k).icon; if (String(liveVals[k].icon).startsWith(pre)) liveVals[k].icon = baseOf(k).icon; if (ICON && String(ICON[k]).startsWith(pre)) ICON[k] = baseOf(k).icon; } refreshCount(); paint(); } })
+        .then((el) => { if (holder.isConnected) holder.appendChild(el); }).catch(() => {});
+    }
     const grid = $el('div', 'dicons');
     for (const ch of ICON_PICKS) { const x = $el('button', 'dicon' + (d.icon === ch ? ' on' : ''), ch); x.onclick = () => { d.icon = ch; refreshCount(); paint(); }; grid.appendChild(x); }
     detail.appendChild(grid);
@@ -1074,7 +1081,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   const atabs = $el('div', 'databs'); const abody = $el('div', 'dabody'); admView.append(atabs, abody);
   let permOpen = ''; const permDraft = {}; // which dev is open in Permissions, and unsaved power edits
   const ATABS = [['dashboard', 'Dashboard'], ...(may('players') || may('ratings') ? [['accounts', 'Players']] : []), ['players', 'Online'], ...(may('time') ? [['time', 'Play time']] : []), ...(may('matchctl') || may('watchall') ? [['matches', 'Live matches']] : []), ...(may('replays') ? [['replays', 'Replays']] : []), ...(may('moderate') ? [['moderation', 'Moderation']] : []),
-    ...(isOwner || may('tuning') ? [['proposals', 'Proposals']] : []), ...(may('botmatch') || may('botadmin') || may('botnames') ? [['bots', 'Bots']] : []), ['requests', 'Requests'], ...(may('maintain') || may('hudall') || may('redeploy') ? [['server', 'Server']] : []), ...(isOwner ? [['permissions', 'Permissions']] : []), ['log', 'Log']];
+    ...(isOwner || may('tuning') ? [['proposals', 'Proposals']] : []), ...(may('botmatch') || may('botadmin') || may('botnames') ? [['bots', 'Bots']] : []), ['requests', 'Requests'], ...(may('maintain') || may('hudall') || may('redeploy') || may('commit') ? [['server', 'Server']] : []), ...(isOwner ? [['permissions', 'Permissions']] : []), ['log', 'Log']];
   let atab = 'dashboard', data = null;
   const esc = (v) => String(v ?? '');
   const tbl = (head, rowsData, empty) => {
