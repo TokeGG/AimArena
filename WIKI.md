@@ -205,9 +205,9 @@ Press, then shoot: that shot deals 2x damage (6s to use it).
 | [Frostfield](#map-frostfield) | team | 72 × 72 m | 21 | 0 | Medium and wide open: islands of ice cover under the stars |
 | [Smelter](#map-smelter) | team | 64 × 64 m | 17 | 3 | Medium: a catwalk over a lava pit, hot ground on the flanks |
 | [THE GATE](#map-thegate) | team | 72 × 72 m | 14 | 0 | Gates open, then fight around four pillars |
+| [Dust 2](#map-dust2) | free-for-all | 152 × 152 m | 4651 | 0 | The real Dust2 as a big free-for-all arena |
 | [Frozen Lake](#map-frozenlake) | free-for-all | 88 × 88 m | 13 | 0 | Free-for-all: a wide frozen lake with ice islands |
 | [Overgrown Ruins](#map-overgrown) | free-for-all | 84 × 84 m | 17 | 0 | Free-for-all: mossy ruins with open courts and broken arches |
-| [Dust 2](#map-dust2) | free-for-all | 152 × 152 m | 4651 | 0 | The real Dust2 as a big free-for-all arena |
 | [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
 
 ### Hub Plaza <a id="map-hubplaza"></a>
@@ -290,6 +290,16 @@ Gates open, then fight around four pillars
 - Walls: 2 gate, 4 shield, 4 temple, 4 low
 - Hazards: none
 
+### Dust 2 <a id="map-dust2"></a>
+
+The real Dust2 as a big free-for-all arena
+
+- Id: `dust2`
+- Mode: free-for-all
+- Arena: 152 × 152 m
+- Walls: 3410 cover, 12 low, 702 walkway, 527 ramp
+- Hazards: none
+
 ### Frozen Lake <a id="map-frozenlake"></a>
 
 Free-for-all: a wide frozen lake with ice islands
@@ -308,16 +318,6 @@ Free-for-all: mossy ruins with open courts and broken arches
 - Mode: free-for-all
 - Arena: 84 × 84 m
 - Walls: 1 walkway, 2 ramp, 10 cover, 4 low
-- Hazards: none
-
-### Dust 2 <a id="map-dust2"></a>
-
-The real Dust2 as a big free-for-all arena
-
-- Id: `dust2`
-- Mode: free-for-all
-- Arena: 152 × 152 m
-- Walls: 3410 cover, 12 low, 702 walkway, 527 ramp
 - Hazards: none
 
 ### Practice Range <a id="map-range"></a>
