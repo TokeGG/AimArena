@@ -193,14 +193,21 @@ Press, then shoot: that shot deals 2x damage (6s to use it).
 
 ## Maps
 
-5 built-in maps.
+12 built-in maps.
 
 | Map | Mode | Size | Walls | Hazards | About |
 | --- | --- | --- | --- | --- | --- |
 | [Hub Plaza](#map-hubplaza) | team | 60 × 60 m | 28 | 0 | Medium plaza: fight for the raised hub in the middle |
 | [Cellblock](#map-cellblock) | team | 44 × 44 m | 37 | 0 | Small and tight: narrow corridors, doors and corners |
 | [Highline](#map-highline) | team | 84 × 84 m | 43 | 0 | Large and open: high catwalks, long ramps, long sight lines |
+| [Sunken Forum](#map-forum) | team | 68 × 68 m | 24 | 0 | Medium and open: a raised dais ringed by pillars |
+| [Skybridge](#map-skybridge) | team | 76 × 76 m | 20 | 0 | Large and open: rooftops, a long catwalk and a night skyline |
+| [Frostfield](#map-frostfield) | team | 72 × 72 m | 21 | 0 | Medium and wide open: islands of ice cover under the stars |
+| [Smelter](#map-smelter) | team | 64 × 64 m | 17 | 3 | Medium: a catwalk over a lava pit, hot ground on the flanks |
+| [THE GATE](#map-thegate) | team | 72 × 72 m | 14 | 0 | Gates open, then fight around four pillars |
 | [Dust 2](#map-dust2) | free-for-all | 152 × 152 m | 4651 | 0 | The real Dust2 as a big free-for-all arena |
+| [Frozen Lake](#map-frozenlake) | free-for-all | 88 × 88 m | 13 | 0 | Free-for-all: a wide frozen lake with ice islands |
+| [Overgrown Ruins](#map-overgrown) | free-for-all | 84 × 84 m | 17 | 0 | Free-for-all: mossy ruins with open courts and broken arches |
 | [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
 
 ### Hub Plaza <a id="map-hubplaza"></a>
@@ -233,6 +240,56 @@ Large and open: high catwalks, long ramps, long sight lines
 - Walls: 5 walkway, 2 shield, 22 cover, 6 ramp, 8 low
 - Hazards: none
 
+### Sunken Forum <a id="map-forum"></a>
+
+Medium and open: a raised dais ringed by pillars
+
+- Id: `forum`
+- Mode: team
+- Arena: 68 × 68 m
+- Walls: 3 walkway, 9 cover, 2 shield, 6 ramp, 4 low
+- Hazards: none
+
+### Skybridge <a id="map-skybridge"></a>
+
+Large and open: rooftops, a long catwalk and a night skyline
+
+- Id: `skybridge`
+- Mode: team
+- Arena: 76 × 76 m
+- Walls: 3 walkway, 5 cover, 2 shield, 4 ramp, 6 low
+- Hazards: none
+
+### Frostfield <a id="map-frostfield"></a>
+
+Medium and wide open: islands of ice cover under the stars
+
+- Id: `frostfield`
+- Mode: team
+- Arena: 72 × 72 m
+- Walls: 1 temple, 2 shield, 6 cover, 8 low, 2 walkway, 2 ramp
+- Hazards: none
+
+### Smelter <a id="map-smelter"></a>
+
+Medium: a catwalk over a lava pit, hot ground on the flanks
+
+- Id: `smelter`
+- Mode: team
+- Arena: 64 × 64 m
+- Walls: 3 walkway, 2 shield, 4 ramp, 4 cover, 4 low
+- Hazards: lava, lava, lava
+
+### THE GATE <a id="map-thegate"></a>
+
+Gates open, then fight around four pillars
+
+- Id: `thegate`
+- Mode: team
+- Arena: 72 × 72 m
+- Walls: 2 gate, 4 shield, 4 temple, 4 low
+- Hazards: none
+
 ### Dust 2 <a id="map-dust2"></a>
 
 The real Dust2 as a big free-for-all arena
@@ -241,6 +298,26 @@ The real Dust2 as a big free-for-all arena
 - Mode: free-for-all
 - Arena: 152 × 152 m
 - Walls: 3410 cover, 12 low, 702 walkway, 527 ramp
+- Hazards: none
+
+### Frozen Lake <a id="map-frozenlake"></a>
+
+Free-for-all: a wide frozen lake with ice islands
+
+- Id: `frozenlake`
+- Mode: free-for-all
+- Arena: 88 × 88 m
+- Walls: 1 temple, 4 cover, 4 low, 2 walkway, 2 ramp
+- Hazards: none
+
+### Overgrown Ruins <a id="map-overgrown"></a>
+
+Free-for-all: mossy ruins with open courts and broken arches
+
+- Id: `overgrown`
+- Mode: free-for-all
+- Arena: 84 × 84 m
+- Walls: 1 walkway, 2 ramp, 10 cover, 4 low
 - Hazards: none
 
 ### Practice Range <a id="map-range"></a>

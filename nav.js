@@ -19,7 +19,7 @@ const sigOf = (m) => {
   return s.toFixed(3);
 };
 
-function build(id, m) {
+function build(id, m, open) {
   const half = m.size, N = half * 2, NN = N * N;
   const blocked = new Uint8Array(NN), near = new Uint8Array(NN), up = new Uint8Array(NN), edge = new Uint8Array(NN), h1 = new Float32Array(NN);
   const tall = new Float32Array(NN); // top of the tallest ground piece that blocks a cell (a crate on a deck blocks the deck too)
@@ -37,6 +37,7 @@ function build(id, m) {
   }
   const upper = []; // ramps and walkways: the surfaces a player can walk on above the ground
   for (const w of m.walls) {
+    if (w.gate && open) continue; // an open gate is no obstacle (a closed one is a wall: bots route round it, or wait)
     if (w.y0 && !w.ramp) { if (!w.roof) upper.push(w); continue; } // walkways: the ground under them is free (ceilings are not walked on)
     // a ramp is open at its low end (that is where the climb starts) and a wall on its other sides
     const lo = w.ramp ? 0 : NAV_CLEAR;
@@ -100,16 +101,18 @@ function build(id, m) {
       if (up[c] && dx * dz === 0 && !up[z * N + x]) edge[c] = 1;
     }
   }
-  return { id, sig: sigOf(m), N, half, NN, blocked, near, up, h1, edge, go };
+  return { id, open: !!open, sig: sigOf(m), N, half, NN, blocked, near, up, h1, edge, go };
 }
 
-/** Switch to the given map's grid (cached; rebuilt when its walls were edited). */
-export function useNav(mapId) {
+/** Switch to the given map's grid (cached; rebuilt when its walls were edited). `open`: the map's gates are open (bots may walk through them). */
+export function useNav(mapId, open = false) {
   const m = MAPS[mapId];
   if (!m) return;
-  if (G && G.id === mapId && G.sig === sigOf(m)) return;
-  let g = cache.get(mapId);
-  if (!g || g.sig !== sigOf(m)) { g = build(mapId, m); cache.set(mapId, g); }
+  open = !!open && m.walls.some((w) => w.gate);
+  const key = open ? mapId + '|open' : mapId, sig = sigOf(m);
+  if (G && G.id === mapId && G.open === open && G.sig === sig) return;
+  let g = cache.get(key);
+  if (!g || g.sig !== sig) { g = build(mapId, m, open); cache.set(key, g); }
   G = g;
 }
 useNav(DEFAULT_MAP);
