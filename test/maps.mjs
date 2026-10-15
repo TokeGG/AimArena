@@ -9,7 +9,7 @@ const EYE = 1.6, GAP_MIN = 2.2, CLEAR = 0.6, EPS = 1e-6;
 const KINDS = ['temple', 'shield', 'cover', 'low', 'ramp', 'walkway', 'gate'];
 const HAND_BUILT = (map) => !map.ffa || map.range; // the team maps and the practice yard are drawn by hand (point-symmetric); Dust 2 is derived from a model
 const THEME_KEYS = ['haze', 'sky', 'stars', 'marble', 'marbleDark', 'sand', 'sandDark', 'gold', 'floor', 'floorTint',
-  'floorLine', 'hemi', 'moon', 'moonDisc', 'moonHalo', 'torch', 'ground', 'mountain', 'cloud', 'accent'];
+  'floorLine', 'hemi', 'moon', 'moonDisc', 'moonHalo', 'torch', 'ground', 'mountain', 'cloud', 'accent', 'fog', 'sunDir'];
 const near = (a, b) => Math.abs(a - b) < EPS;
 
 // Distance along a ray to the first wall taller than height y (2D slab test), or Infinity.
