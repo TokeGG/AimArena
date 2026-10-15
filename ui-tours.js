@@ -112,7 +112,7 @@ setTimeout(() => { if (!U.isPlaying() && !seenT().menu && !document.querySelecto
 
 // the first-match tour starts by itself once; the pause menu and the Help window can replay it
 on('helplink2', 'click', openHelp);
-setInterval(() => { if (U.isPlaying() && !tourEl && !seenT().hud && !store.get('tourAutoHud', false) && $('hud') && !$('hud').classList.contains('hidden')) { store.set('tourAutoHud', true); setTimeout(() => { if (U.isPlaying()) startTour(document.body.classList.contains('spec') ? 'watch' : 'hud'); }, 1500); } }, 2000);
+setInterval(() => { if (U.isPlaying() && !tourEl && $('pause') && $('pause').classList.contains('hidden') && !seenT().hud && !store.get('tourAutoHud', false) && $('hud') && !$('hud').classList.contains('hidden')) { store.set('tourAutoHud', true); setTimeout(() => { if (U.isPlaying()) startTour(document.body.classList.contains('spec') ? 'watch' : 'hud'); }, 1500); } }, 2000);
 
 // ---- tooltips: hovering anything with a title (or a skill card) shows MMO's gold-framed tooltip instead of the browser's plain one
 {
