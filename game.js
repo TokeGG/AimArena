@@ -377,10 +377,15 @@ export class Room {
     const n = ffaSpawnCount();
     const cands = [];
     for (let i = 0; i < n; i++) {
-      const f = ffaSpawn(i);
-      let nearest = Infinity;
-      for (const o of this.players) if (o !== p && o.alive) nearest = Math.min(nearest, Math.hypot(o.x - f.x, o.z - f.z));
-      cands.push({ f, score: nearest });
+      const f = ffaSpawn(i), fy = spawnHeight(f.x, f.z) + 1.5;
+      let nearest = Infinity, seen = false;
+      for (const o of this.players) {
+        if (o === p || !o.alive) continue;
+        const d = Math.hypot(o.x - f.x, o.z - f.z);
+        nearest = Math.min(nearest, d);
+        if (!seen && d < 70) { const dy = o.y + 1.2 - fy, d3 = Math.hypot(d, dy); seen = rayWalls(f.x, fy, f.z, (o.x - f.x) / d3, dy / d3, (o.z - f.z) / d3, d3) >= d3 - 0.3; } // an enemy who can see the spot (a long lane) makes it a worse place to come back
+      }
+      cands.push({ f, score: seen ? nearest * 0.35 : nearest });
     }
     cands.sort((a, b) => b.score - a.score);
     const c = pick(cands.slice(0, Math.min(3, cands.length))).f;
@@ -1131,7 +1136,7 @@ function botThink(room, p, dt) {
     }
     const tc = navNodeAt(gx, gy, gz);
     if (!ai.field || tc !== ai.navCell || room.time - ai.navAt > navRefresh()) {
-      ai.field = navFieldFrom(tc);
+      ai.field = navFieldFrom(tc, Infinity, navNodeAt(p.x, p.y, p.z)); // (only as far as this bot needs it)
       ai.navCell = tc;
       ai.navAt = room.time;
     }

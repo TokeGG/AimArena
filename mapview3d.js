@@ -22,6 +22,11 @@ export function mapView3D(getDef, opts = {}) {
   const btn = {};
   for (const [id, label] of modes) { const b = el('button', '', label); btn[id] = b; bar.appendChild(b); }
   const spawnSel = document.createElement('select'); spawnSel.title = 'Where the walk-through starts'; spawnSel.style.display = 'none'; bar.appendChild(spawnSel);
+  // a map with a real model (Dust 2) draws that model; its pieces (what the game collides with) are what you edit, so the model can be hidden
+  let showModel = true; try { showModel = localStorage.getItem('aimarena.editShowModel') !== '0'; } catch { /* private window */ }
+  const modelBtn = el('button', '', ''); modelBtn.style.display = 'none';
+  const setModelBtn = () => { modelBtn.textContent = showModel ? 'Real model: shown' : 'Real model: hidden'; modelBtn.title = showModel ? 'Hide the real model to see the pieces the game collides with' : 'Show the real model again'; modelBtn.classList.toggle('on', showModel); };
+  setModelBtn(); bar.appendChild(modelBtn);
   const hint = el('span', 'dim dview3hint'); bar.appendChild(hint);
   const canvas = el('canvas'); canvas.tabIndex = 0;
   canvas.style.cssText = `position:static;inset:auto;display:block;width:100%;height:${opts.height || 440}px;border:1px solid #3d3352;border-radius:8px;background:#0f0d16;touch-action:none;outline:none`;
@@ -43,7 +48,9 @@ export function mapView3D(getDef, opts = {}) {
     dirty = false; lastBuild = performance.now();
     def = getDef(); if (!def || !MAPS[def.from]) return;
     SZ = MAPS[def.from].size;
-    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns, style: def.style, colors: def.colors }); hideCustomMap(PREVIEW_ID);
+    const hasModel = !!MAPS[def.from].visual;
+    modelBtn.style.display = hasModel ? '' : 'none';
+    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns, style: def.style, colors: def.colors, ...(hasModel && !showModel ? { visual: false } : {}) }); hideCustomMap(PREVIEW_ID);
     if (world) world.dispose();
     world = buildWorld(scene, PREVIEW_ID); world.setQuality(renderer, 'high');
     // keep the world first and the camera / overlay in the scene root (buildWorld adds its own group)
@@ -96,6 +103,7 @@ export function mapView3D(getDef, opts = {}) {
     if (!silent) drawOverlay();
   }
   for (const [id] of modes) btn[id].onclick = () => setMode(id);
+  modelBtn.onclick = () => { showModel = !showModel; try { localStorage.setItem('aimarena.editShowModel', showModel ? '1' : '0'); } catch { /* private window */ } setModelBtn(); dirty = true; lastBuild = 0; };
   spawnSel.onchange = () => setMode('walk');
 
   // walking: simple collision against the walls at body height; ramps lift the eye

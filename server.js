@@ -21,7 +21,7 @@ import { writeZip } from './zipread.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
-import { cleanLook, applyMapOff, mapAllowed, MAP_OFF, mapIdOf, MAX_PIECES } from './maps.js';
+import { cleanLook, applyMapOff, mapAllowed, MAP_OFF, mapIdOf, MAX_PIECES, packWalls, unpackWalls } from './maps.js';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, checkTexture, uploadBodyMax, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
@@ -42,7 +42,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'exelink.js', 'iconpackui.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -134,7 +134,7 @@ function applyMapEdits(raw) {
   const out = {};
   for (const id of Object.keys(MAPS)) {
     if (MAPS[id].custom) continue;
-    const edited = raw && typeof raw === 'object' ? cleanWalls(id, raw[id]) : null;
+    const edited = raw && typeof raw === 'object' ? cleanWalls(id, typeof raw[id] === 'string' ? unpackWalls(raw[id]) : raw[id]) : null;
     const list = edited || BASE_WALLS[id].map((w) => ({ ...w }));
     MAPS[id].walls.length = 0; MAPS[id].walls.push(...list);
     if (edited) out[id] = edited;
@@ -148,12 +148,12 @@ let animCfg = {};
 let mapOffCfg = {}; // the owner's per-map switches (modes and queues), see maps.js applyMapOff
 let customMaps = {}; // id -> { id, name, from, walls }
 const saveAssets = () => store.set('cfg:assets', JSON.stringify({ items: assetItems, active: assetActive, anim: animCfg }));
-const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(customMaps));
+const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(Object.fromEntries(Object.entries(customMaps).map(([id, d]) => [id, { ...d, walls: packWalls(d.walls) }])))); // (pieces are kept as compact text)
 const idKinds = () => new Map(assetItems.map((a) => [a.id, a.kind]));
 const tuneReady = (async () => { try {
   await devReady; await iconPacks.ready;
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
-  const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) registerCustomMap(d); }
+  const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) { if (typeof d.walls === 'string') d.walls = unpackWalls(d.walls); registerCustomMap(d); } }
   const oj = await store.get('cfg:mapoff'); if (oj) mapOffCfg = applyMapOff(JSON.parse(oj));
 } catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj)); } catch { /* defaults */ } })();
 
@@ -372,13 +372,13 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 200, { ok: true, off: mapOffCfg });
   }
   if (route === '/api/admin/maps' && req.method === 'POST') { // dev panel: edit one map's walls (walls: null puts the original back)
-    const mb = await readJson(req, 400_000);
+    const mb = await readJson(req, 1_500_000);
     if (typeof mb.id !== 'string' || !MAPS[mb.id]) return sendJson(res, 400, { ok: false, error: 'Unknown map.' });
     const next = { ...mapEdits };
     if (mb.walls === null) delete next[mb.id];
     else { const w = cleanWalls(mb.id, mb.walls); if (!w) return sendJson(res, 400, { ok: false, error: 'Those walls are not valid (size, height, or too many).' }); next[mb.id] = w; }
     applyMapEdits(next);
-    await store.set('cfg:mapedits', JSON.stringify(mapEdits));
+    await store.set('cfg:mapedits', JSON.stringify(Object.fromEntries(Object.entries(mapEdits).map(([id, w]) => [id, packWalls(w)]))));
     mod.add({ kind: 'maps', who: 'dev panel', detail: `${MAPS[mb.id].name}: ${mb.walls === null ? 'reset to the original' : `${mapEdits[mb.id].length} walls saved`}` });
     return sendJson(res, 200, { ok: true, walls: MAPS[mb.id].walls, edited: !!mapEdits[mb.id] });
   }
@@ -654,7 +654,7 @@ async function handleAdmin(req, res, route) {
     } finally { commitBusy = false; }
   }
   if (route === '/api/admin/custommap' && req.method === 'POST') { // create or save a custom map (id omitted = new)
-    const cb = await readJson(req, 400_000);
+    const cb = await readJson(req, 1_500_000);
     const c = cleanCustomMap(cb, MAPS);
     if (c.error) return sendJson(res, 400, { ok: false, error: c.error });
     let id = typeof cb.id === 'string' && customMaps[cb.id] ? cb.id : '';

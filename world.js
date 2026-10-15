@@ -7,6 +7,7 @@ import { dressMaterial } from './kit.js';
 import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './character.js';
 import { buildWarrior } from './warrior.js';
 import { buildKnight, loadKnight, RIGGED_LOOKS } from './knight.js';
+import { addArenaModel, setShadows, setAnisotropy } from './arenamodel.js';
 export { lookKey, setCharacterDetail };
 
 export const TEAM_COLOR = [0x3b82ff, 0xff5436];
@@ -487,6 +488,8 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, ARENA * 2), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
+  const visual = map.visual || null; // a map with a real model draws that instead of its collision pieces (arenamodel.js)
+  if (visual) floor.position.y = -0.1; // under the model's own floors
   scene.add(floor);
   const decalTex = decalTexture(T0, map);
   texList.push(decalTex);
@@ -494,15 +497,18 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   decal.rotation.x = -Math.PI / 2;
   decal.position.y = 0.012;
   decal.renderOrder = 1;
+  decal.visible = !visual;
   scene.add(decal);
   // ground outside the arena
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: T0.ground, roughness: 1 }));
   outer.rotation.x = -Math.PI / 2;
-  outer.position.y = -0.02;
+  outer.position.y = visual ? -0.2 : -0.02;
   scene.add(outer);
 
-  // gameplay walls
-  for (const w of map.walls) buildWallMesh(scene, w);
+  // gameplay walls (or the real model)
+  let highQuality = false, arenaModel = null;
+  if (visual) arenaModel = addArenaModel(scene, visual, () => highQuality, map.walls, wallTop);
+  else for (const w of map.walls) buildWallMesh(scene, w);
 
   // outer colonnade wall with pilasters and a gold frieze
   const T = 2, H = 9;
@@ -549,8 +555,10 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   const q = ARENA * 0.45;
   const deco = [[q, -edge], [-q, -edge], [q, edge], [-q, edge]];
   if (ARENA >= 40) deco.push([-edge, q], [-edge, -q], [edge, q], [edge, -q]); // big maps: a few more so the walls are not bare
-  for (const [x, z] of deco) if (clear(x, z)) torch(scene, x, z);
-  for (const [x, z] of [[-edge, 0], [edge, 0], [0, -edge], [0, edge]]) if (clear(x, z)) torch(scene, x, z, 1.25, true);
+  if (!visual) {
+    for (const [x, z] of deco) if (clear(x, z)) torch(scene, x, z);
+    for (const [x, z] of [[-edge, 0], [edge, 0], [0, -edge], [0, edge]]) if (clear(x, z)) torch(scene, x, z, 1.25, true);
+  }
 
   // hazards (lava pits): glowing animated disc, dark rim stones and flames
   const lava = [];
@@ -586,14 +594,16 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   }
 
   // distant mountains (hazy silhouettes)
-  const mtnMat = new THREE.MeshStandardMaterial({ color: T0.mountain, roughness: 1, flatShading: true });
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + Math.random() * 0.2;
-    const r = 150 + Math.random() * 30;
-    const h = 45 + Math.random() * 55;
-    const m = new THREE.Mesh(new THREE.ConeGeometry(34 + Math.random() * 30, h, 7), mtnMat);
-    m.position.set(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r);
-    scene.add(m);
+  if (!visual) {
+    const mtnMat = new THREE.MeshStandardMaterial({ color: T0.mountain, roughness: 1, flatShading: true });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + Math.random() * 0.2;
+      const r = 150 + Math.random() * 30;
+      const h = 45 + Math.random() * 55;
+      const m = new THREE.Mesh(new THREE.ConeGeometry(34 + Math.random() * 30, h, 7), mtnMat);
+      m.position.set(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r);
+      scene.add(m);
+    }
   }
   // drifting clouds
   const clouds = [];
@@ -625,14 +635,16 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   /** 'high' = shadows + full resolution, 'low' = no shadows, capped resolution. */
   function setQuality(renderer, q) {
     const high = q === 'high';
+    highQuality = high;
     renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio || 1, 1.5) : 0.75);
     renderer.shadowMap.enabled = high;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     sun.castShadow = high;
     for (const l of torchLights) l.visible = high;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(visual ? 2048 : 1024, visual ? 2048 : 1024);
     const aniso = high ? Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1) : 1;
     for (const t of texList) { t.anisotropy = aniso; t.needsUpdate = true; }
+    if (arenaModel) { setShadows(arenaModel.group, high); setAnisotropy(arenaModel.group, aniso); }
     for (const c of clouds) c.visible = high;
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     scene.traverse((o) => {
@@ -644,7 +656,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   /** Remove this arena from the scene (used when the next match is on another map). */
   function dispose() { parent.remove(scene); flames.length = 0; torchLights.length = 0; for (const t of texList) t.dispose(); texList = []; }
 
-  return { update, setQuality, sun, dispose, map };
+  return { update, setQuality, sun, dispose, map, ready: arenaModel ? arenaModel.ready : Promise.resolve() }; // ready: the arena's model (if the map has one) is in
 }
 
 // ------------------------------------------------------------------ menu showroom

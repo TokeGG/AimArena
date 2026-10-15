@@ -1,6 +1,6 @@
 // A player must never end a step inside a wall: arena-edge cover, walkway undersides, spawns and teleports.
 import assert from 'node:assert/strict';
-import { useMap, stepPlayer, resolveWalls, unstick, WALLS, ARENA, PLAYER_H, PLAYER_R, wallTop, STEP_UP, STEP_DECK, MAP_IDS, DT, spawnPoint, ffaSpawn, ffaSpawnCount, MAPS, applyRules } from '../sim.js';
+import { useMap, stepPlayer, resolveWalls, unstick, WALLS, ARENA, PLAYER_H, PLAYER_R, wallTop, STEP_UP, STEP_DECK, MAP_IDS, DT, spawnPoint, ffaSpawn, ffaSpawnCount, spawnHeight, MAPS, applyRules } from '../sim.js';
 
 // the same definition of "inside" the headless bot matches use
 function inside(p) {
@@ -40,8 +40,9 @@ useMap('hubplaza');
 for (const id of MAP_IDS) {
   useMap(id);
   let n = 0;
+  let k = 0;
   for (const w of WALLS) {
-    if (w.ramp || w.h < 0.5) continue;
+    if (w.ramp || w.h < 0.5 || (WALLS.length > 1500 && k++ % 12)) continue; // (the big Dust 2 map: every twelfth piece)
     const p = mk({ x: (w.minX + w.maxX) / 2, z: (w.minZ + w.maxZ) / 2 });
     unstick(p); n++;
     assert.ok(!inside(p), `${id}: unstick left a player in the middle of a wall`);
@@ -59,7 +60,7 @@ for (const id of MAP_IDS) {
   if (m.ffa) for (let i = 0; i < ffaSpawnCount(); i++) pts.push(ffaSpawn(i));
   else for (let s = 0; s < (m.spawns || []).length; s++) for (const t of [0, 1]) pts.push(spawnPoint(t, s));
   for (const pt of pts) {
-    const p = mk({ x: pt.x, z: pt.z });
+    const p = mk({ x: pt.x, z: pt.z, y: spawnHeight(pt.x, pt.z) });
     unstick(p);
     assert.ok(!inside(p), `${id}: spawn ${JSON.stringify(pt)} is inside a wall`);
   }

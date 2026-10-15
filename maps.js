@@ -204,25 +204,28 @@ const highline = {
   colors: { stone: '#aac4ff', sand: '#b8c8e8', floor: '#9fb0d8' },
 };
 
-// ---------------------------------------------------------------- Dust 2 (size 59, free-for-all)
-// The whole Dust2 layout, rebuilt out of the editor's pieces (scripts/dust2-to-map.mjs): its three levels are the arena floor and two
-// raised decks joined by ramps, the buildings are walls, the crates are cover. Edit it in the map editor like any other map.
-const KIND_OF = ['cover', 'low', 'ramp', 'walkway'], RAMP_OF = ['px', 'nx', 'pz', 'nz'];
+// ---------------------------------------------------------------- Dust 2 (size 76, free-for-all)
+// The real Dust2 (scripts/dust2-build.mjs): what you see is the model of the map, what you collide with is derived from it on a 0.25 m grid as
+// the editor's pieces: floors are flat and sloped ramps (stairs become the slope through their treads), buildings and crates are solid boxes,
+// windows leave a gap, ceilings and lintels are walkways nobody walks on. Edit the pieces in the map editor like any other map.
+const KIND_OF = ['cover', 'low', 'ramp', 'walkway', 'walkway'], RAMP_OF = ['px', 'nx', 'pz', 'nz']; // kind 4 is a ceiling: a walkway that nothing walks on
 const unpackPieces = (text) => text.split('\n').map((line) => {
   const [minX, maxX, minZ, maxZ, h, k, r, y0] = line.split(',').map(Number);
   const kind = KIND_OF[k];
-  return { minX, maxX, minZ, maxZ, h, kind, ...(kind === 'ramp' ? { ramp: RAMP_OF[r], y0 } : kind === 'walkway' ? { y0 } : {}) };
+  return { minX, maxX, minZ, maxZ, h, kind, ...(kind === 'ramp' ? { ramp: RAMP_OF[r], y0 } : kind === 'walkway' ? { y0, ...(k === 4 ? { roof: true } : {}) } : {}) };
 });
 const dust2 = {
   id: 'dust2',
   name: 'Dust 2',
-  tagline: 'The whole Dust2 layout as a big free-for-all arena',
+  tagline: 'The real Dust2 as a big free-for-all arena',
   size: DUST2_SIZE,
   ffa: true,
   ffaSpawns: DUST2_SPAWNS,
   walls: unpackPieces(DUST2_PIECES),
   hazards: [],
   style: 'dust',
+  // the arena you see is the real Dust2 model (arenamodel.js); `walls` are only what the game collides with (the map editor can hide the model to show them)
+  visual: { model: '/models/arenas/dust2.glb' },
   theme: THEME({
     haze: 0x9a8260,
     sky: [[0, '#3a6aa8'], [0.3, '#6aa0d8'], [0.46, '#b8d4ee'], [0.5, '#f4e6c0'], [0.56, '#c8a672'], [1, '#9a8260']],
@@ -277,6 +280,7 @@ export function registerCustomMap(def) {
   const look = cleanLook(def); // optional own style and colours; old maps without them keep the look of `from`
   if (look.style) map.style = look.style;
   if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
+  if (look.visual === false) delete map.visual;
   if (look.hidden) map.hidden = true;
   if (look.textures) map.textures = look.textures;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
@@ -342,13 +346,36 @@ export function cleanLook(raw) {
     if (Object.keys(t).length) out.textures = t;
   }
   if (raw.hidden === true) out.hidden = true;
+  if (raw.visual === false) out.visual = false; // a map made from one with a real model can leave the model out (the editor's view of the pieces)
   return out;
 }
 export function hideCustomMap(id) { UNLISTED.add(id); relist(); }
 
+// ---------------------------------------------------------------- saved pieces, compact
+// Saved maps keep their pieces as text (one line each: minX,maxX,minZ,maxZ,h,kind,ramp,y0,ceiling,tint, trailing zeros left off): a map like Dust 2
+// is thousands of pieces, and the stores it is kept in (a free Upstash database holds 1 MB per value) are small.
+const PACK_KINDS = ['cover', 'low', 'ramp', 'walkway', 'shield', 'temple'];
+/** Pieces (as cleanWallPiece returns them) -> text. */
+export function packWalls(walls) {
+  return walls.map((w) => {
+    const f = [w.minX, w.maxX, w.minZ, w.maxZ, w.h, Math.max(0, PACK_KINDS.indexOf(w.kind)), w.ramp ? RAMP_DIRS.indexOf(w.ramp) : 0, w.y0 || 0, w.roof ? 1 : 0, w.tint ? w.tint.slice(1) : ''];
+    while (f.length > 8 && (f[f.length - 1] === 0 || f[f.length - 1] === '')) f.pop();
+    return f.join(',');
+  }).join('\n');
+}
+/** Text from packWalls -> pieces (not checked: run them through cleanWallPiece like any pieces from outside). */
+export function unpackWalls(text) {
+  if (typeof text !== 'string' || !text) return [];
+  return text.split('\n').map((line) => {
+    const f = line.split(',');
+    const [minX, maxX, minZ, maxZ, h, k, r, y0] = f.slice(0, 8).map(Number), kind = PACK_KINDS[k] || 'cover';
+    return { minX, maxX, minZ, maxZ, h, kind, ...(kind === 'ramp' ? { ramp: RAMP_DIRS[r] || 'px', y0: y0 || 0 } : kind === 'walkway' ? { y0 } : {}), ...(f[8] === '1' && kind === 'walkway' ? { roof: true } : {}), ...(/^[0-9a-fA-F]{6}$/.test(f[9] || '') ? { tint: '#' + f[9].toLowerCase() } : {}) };
+  });
+}
+
 // ---------------------------------------------------------------- wall pieces from the editor (shared by the server, the dev panel and the tests)
-export const MAX_PIECES = 1600; // pieces on one map (the big Dust 2 map needs a lot of small ones)
-export const MAX_PIECE_H = 16; // the tallest piece
+export const MAX_PIECES = 8000; // pieces on one map (the real Dust 2 map is thousands of small ones)
+export const MAX_PIECE_H = 20; // the tallest piece
 export const WALKWAY_MIN = 2.2; // the lowest a walkway's underside may be (a player is 1.8 tall)
 export const RAMP_DIRS = ['px', 'nx', 'pz', 'nz'];
 export const WALL_KINDS_BASIC = ['cover', 'low', 'shield', 'temple', 'walkway', 'ramp'];
@@ -364,14 +391,14 @@ export function cleanWallPiece(w, lim) {
   if (typeof w.tint === 'string' && /^#[0-9a-fA-F]{6}$/.test(w.tint)) out.tint = w.tint.toLowerCase(); // optional own colour of this piece
   const y0 = Number(w.y0) || 0;
   if (RAMP_DIRS.includes(w.ramp)) {
-    if (y0 < 0 || y0 > h - 0.3) return { error: 'A ramp must rise by at least 0.3 m.' };
+    if (y0 < 0 || y0 > h) return { error: 'A ramp cannot end lower than it starts.' }; // y0 = h is a flat ramp: a raised floor you can step onto
     const run = w.ramp === 'px' || w.ramp === 'nx' ? maxX - minX : maxZ - minZ;
     if ((h - y0) / run > 1.0001) return { error: 'A ramp is too steep: it must be at least as long as it is high.' };
     return { wall: { ...out, kind: 'ramp', ramp: w.ramp, y0: +y0.toFixed(2) } };
   }
   if (y0 > 0) {
     if (y0 < WALKWAY_MIN || h - y0 < 0.2) return { error: `A walkway's underside must be at least ${WALKWAY_MIN} m up and it must be at least 0.2 m thick.` };
-    return { wall: { ...out, kind: 'walkway', y0: +y0.toFixed(2) } };
+    return { wall: { ...out, kind: 'walkway', y0: +y0.toFixed(2), ...(w.roof === true ? { roof: true } : {}) } }; // roof: a ceiling or lintel, nothing walks on it (bots ignore it)
   }
   out.kind = ['cover', 'low', 'shield', 'temple'].includes(w.kind) ? w.kind : h < 2 ? 'low' : 'cover';
   return { wall: out };

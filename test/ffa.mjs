@@ -7,7 +7,7 @@ const room = new Room('ffa', 'dust2');
 assert.equal(room.players.length, FFA_PLAYERS);
 assert.equal(new Set(room.players.map((p) => p.team)).size, FFA_PLAYERS);
 useMap('dust2');
-assert.equal(ARENA, 59, 'ARENA must follow the current map');
+assert.equal(ARENA, 76, 'ARENA must follow the current map');
 assert.ok(ffaSpawnCount() >= 12);
 
 let respawns = 0, kills = 0, matchEnds = 0, prev = room.phase;
