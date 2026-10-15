@@ -225,7 +225,7 @@ const dust2 = {
   hazards: [],
   style: 'dust',
   // the arena you see is the real Dust2 model (arenamodel.js); `walls` are only what the game collides with (the map editor can hide the model to show them)
-  visual: { model: '/models/arenas/dust2.glb' },
+  visual: { model: '/models/arenas/dust2.glb?v=2', rev: 2 }, // rev: saved edits and custom copies of the older, blocky Dust 2 (rev missing) do not get the model
   theme: THEME({
     haze: 0x9a8260,
     sky: [[0, '#3a6aa8'], [0.3, '#6aa0d8'], [0.46, '#b8d4ee'], [0.5, '#f4e6c0'], [0.56, '#c8a672'], [1, '#9a8260']],
@@ -280,7 +280,7 @@ export function registerCustomMap(def) {
   const look = cleanLook(def); // optional own style and colours; old maps without them keep the look of `from`
   if (look.style) map.style = look.style;
   if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
-  if (look.visual === false) delete map.visual;
+  if (look.visual === false || (base.visual && def.rev !== base.visual.rev)) delete map.visual; // (a copy made on an older layout keeps its own pieces)
   if (look.hidden) map.hidden = true;
   if (look.textures) map.textures = look.textures;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);

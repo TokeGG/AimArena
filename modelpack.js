@@ -71,7 +71,7 @@ export function unpackModel(pak) {
     return plain.buffer;
 }
 /** The .pak next to a model's declared .glb url. */
-export const packUrl = (glbUrl) => glbUrl.replace(/\.glb$/, '.pak');
+export const packUrl = (glbUrl) => glbUrl.replace(/\.glb(\?.*)?$/, '.pak$1');
 /** Download and unscramble a model. */
 export async function fetchModel(glbUrl) {
     const r = await fetch(packUrl(glbUrl));
