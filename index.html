@@ -707,6 +707,8 @@
   .qs-host .srow input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:#f0c260; border:2px solid #2a1900; cursor:pointer; }
   .qs-host .srow input[type=range]::-moz-range-thumb { width:12px; height:12px; border-radius:50%; background:#f0c260; border:2px solid #2a1900; cursor:pointer; }
   @media (max-width:480px) { .qs-host .srow .sl { flex-basis:96px; } }
+  .pgrid.tiles3 { grid-template-columns:repeat(3,1fr); } .pgrid.tiles3 button { line-height:1.5; font-size:11px; }
+  .mm-more { margin:4px 0 -2px; font:700 11px Georgia,serif; letter-spacing:2px; text-transform:uppercase; color:#8b8372; text-align:left; }
   @keyframes menuFade { from { opacity:0; } } @keyframes menuRise { from { transform:translateY(10px) scale(.98); opacity:0; } }
   :is(#pause, #mmenu) .pausecard { position:relative; width:380px; max-width:94vw; max-height:92vh; overflow:auto; padding:22px 22px 18px; text-align:center; background:linear-gradient(180deg,rgba(40,34,28,.97),rgba(15,13,11,.97)); border:2px solid #6b5a35; border-radius:12px; box-shadow:0 18px 60px rgba(0,0,0,.85), 0 0 0 1px rgba(255,220,150,.08) inset, 0 0 40px rgba(201,162,74,.12); animation:menuRise .18s ease-out; }
   :is(#pause, #mmenu) .pausecard::before { content:''; position:absolute; inset:5px; border:1px solid rgba(201,162,74,.28); border-radius:8px; pointer-events:none; }
@@ -1035,12 +1037,14 @@
 
 <div id="mmenu" class="overlay hidden" style="z-index:35">
   <div class="card pausecard">
-    <h1 class="title">MENU</h1>
+    <h1 class="title">PAUSED</h1>
     <p class="sub">Esc closes this menu</p>
     <div class="pstack">
-      <button type="button" class="primary" data-mm="resume">RESUME</button>
-      <div class="pgrid"><button type="button" data-mm="look">Character / Look</button><button type="button" data-mm="skills">Skills</button><button type="button" data-mm="opts">Options</button><button type="button" data-mm="binds">&#9000; Keybinds</button><button type="button" data-mm="hud">&#9638; HUD editor</button><button type="button" data-mm="help">? Help &amp; tours</button><button type="button" data-mm="patch">Patch notes</button><button type="button" data-mm="prof">Profile</button><button type="button" data-mm="friends" id="mm-friends">Friends</button><button type="button" data-mm="daily">Daily</button></div>
+      <button type="button" class="primary" data-mm="resume">&#10003; DONE</button>
+      <div class="pgrid tiles3"><button type="button" data-mm="binds">&#9000;<br>Controls &amp; keys</button><button type="button" data-mm="hud">&#9638;<br>Edit HUD layout</button><button type="button" data-mm="help">?<br>Help &amp; tours</button></div>
       <div class="qs-host"></div>
+      <div class="mm-more">More</div>
+      <div class="pgrid"><button type="button" data-mm="look">Character / Look</button><button type="button" data-mm="skills">Skills</button><button type="button" data-mm="opts">Options</button><button type="button" data-mm="patch">Patch notes</button><button type="button" data-mm="prof">Profile</button><button type="button" data-mm="friends" id="mm-friends">Friends</button><button type="button" data-mm="daily">Daily</button></div>
       <button type="button" data-mm="games">&#9638; All games</button>
       <button type="button" class="danger" data-mm="out" id="mm-out">Sign out</button>
     </div>
@@ -1052,10 +1056,9 @@
     <p class="sub" id="pausesub">The match keeps running on the server.</p>
     <div class="pstack">
       <button id="resume" class="primary">RESUME</button>
-      <div class="pgrid"><button id="controlsbtn2">&#9000; Keybinds</button><button id="xhbtn2">&#10010; Crosshair</button></div>
-      <button id="hsbtn2">&#10084; Damage numbers &amp; health bars</button>
+      <div class="pgrid tiles3"><button id="controlsbtn2">&#9000;<br>Controls &amp; keys</button><button id="hudbtn2">&#9638;<br>Edit HUD layout</button><button id="helplink2">?<br>Help &amp; tours</button></div>
       <div class="qs-host"></div>
-      <button id="helplink2">? Help &amp; tours</button>
+      <div class="pgrid"><button id="xhbtn2">&#10010; Crosshair</button><button id="hsbtn2">&#10084; Numbers &amp; bars</button></div>
       <button id="reportbtn">&#9873; Report a player</button>
       <button id="leave" class="danger">Leave match</button>
       <button id="gamesbtn2">&#9638; All games</button>

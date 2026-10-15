@@ -2277,6 +2277,7 @@ function openReport() {
   $('repwho').innerHTML = list.map((p) => `<option value="${p.id}">${esc(p.n)}</option>`).join('');
   $('report').classList.remove('hidden');
 }
+$('hudbtn2').onclick = () => $('hudlbtn').click();
 $('reportbtn').onclick = openReport;
 $('endreport').onclick = openReport;
 $('repclose').onclick = () => $('report').classList.add('hidden');

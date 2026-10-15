@@ -5,9 +5,9 @@
   "at": "2026-10-15T23:00:00Z",
   "title": "Menu and map editor fixes",
   "changes": [
-   "The Esc menu and the pause card now have sliders for mouse sensitivity, brightness, master volume and effects, like MMO Arena.",
-   "Maps switched off for 3v3, 2v2 or free-for-all no longer show in that mode's map list.",
-   "Map editor: Esc now only clears the selection and no longer closes the window with unsaved work, the Practice Range draws correctly in 3D, the side panel sits next to the map, and grid numbers are easier to read."
+   "The Esc menu now follows MMO Arena: a Paused card with Done, Controls & keys, Edit HUD layout and Help & tours, quick sliders for sensitivity, brightness, master volume and effects, and the other shortcuts under More. The in-match pause card has the same tiles and sliders.",
+   "Maps switched off for 2v2, 3v3 or free-for-all no longer show in that mode's map list.",
+   "Map editor: Esc no longer closes the window with unsaved work, the Practice Range draws correctly in 3D and its false walled-off warnings are gone, new maps can have a description, and the side panel and grid numbers are tidier."
   ]
  },
  {
