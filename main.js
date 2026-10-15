@@ -4,7 +4,7 @@ import { AMMO_MAX,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
-import { LEGACY_NAMES } from '/maps.js';
+import { LEGACY_NAMES, mapAllowed } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
 import { makeHands, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
@@ -18,7 +18,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.2';
+const CLIENT_VERSION = '0.29.3';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -755,11 +755,11 @@ function renderMenu() {
   $('teamrow').classList.toggle('hidden', isFfaMode());
   $('gfxsel').value = cfg.quality;
   { const vs = $('volsel'); const want = [0, 0.25, 0.5, 0.75, 1].reduce((a, v) => (Math.abs(v - cfg.volume) < Math.abs(a - cfg.volume) ? v : a), 1); vs.value = String(want); }
-  { const ms = $('mapsel'), ids = isFfaMode() ? FFA_MAP_IDS : TEAM_MAP_IDS;
+  { const mk = isFfaMode() ? 'ffa' : cfg.mode === 3 ? 'm3' : 'm2', ms = $('mapsel'), ids = (isFfaMode() ? FFA_MAP_IDS : TEAM_MAP_IDS).filter((id) => mapAllowed(id, mk, 'quick') || mapAllowed(id, mk, 'ranked')); // maps the owner switched off for this mode stay out of the list
     ms.innerHTML = '';
     { const o = document.createElement('option'); o.value = 'random'; o.textContent = 'Random (rotates)'; ms.appendChild(o); }
     for (const id of ids) { const o = document.createElement('option'); o.value = id; o.textContent = MAPS[id].name; ms.appendChild(o); }
-    ms.value = cfg.rnd ? 'random' : chosenMap(); }
+    ms.value = cfg.rnd || ![...ms.options].some((o) => o.value === chosenMap()) ? 'random' : chosenMap(); }
 
   const mp = $('mappick');
   mp.innerHTML = '';
@@ -806,6 +806,22 @@ $('ql').onclick = () => { cfg.quality = 'low'; renderMenu(); applyQuality(); set
 $('sfxvol').oninput = (e) => { sfxLevel = Number(e.target.value); store.set('sfxVol', sfxLevel); if (sfxBus) sfxBus.gain.value = sfxLevel; $('sfxvolv').textContent = `${Math.round(sfxLevel * 100)}%`; if (audio()) SFX.hitBody(); };
 $('vol').oninput = (e) => { setVolume(Number(e.target.value)); store.set('volume', cfg.volume); $('volv').textContent = `${Math.round(cfg.volume * 100)}%`; if (audio()) { SFX.hitBody(); } };
 $('sens').oninput = (e) => { cfg.sens = Number(e.target.value); $('sensv').textContent = cfg.sens.toFixed(2); };
+// quick settings in the Esc and pause cards: the same sliders as Options (MMO Arena's pause card has them); they drive the Options ones
+{
+  const rows = [['Mouse sensitivity', 'sens', 'sensv'], ['Brightness', 'bright', 'brightv'], ['Master volume', 'vol', 'volv'], ['Effects', 'sfxvol', 'sfxvolv']];
+  const synced = [];
+  for (const host of document.querySelectorAll('.qs-host')) for (const [label, src, val] of rows) {
+    const s = $(src), row = document.createElement('div'); row.className = 'srow';
+    const lab = document.createElement('span'); lab.className = 'sl'; lab.textContent = label;
+    const r = document.createElement('input'); r.type = 'range'; r.min = s.min; r.max = s.max; r.step = s.step; r.setAttribute('aria-label', label);
+    const v = document.createElement('span');
+    const pull = () => { r.value = s.value; v.textContent = $(val).textContent; };
+    r.oninput = () => { s.value = r.value; s.dispatchEvent(new Event('input', { bubbles: true })); v.textContent = $(val).textContent; };
+    row.append(lab, r, v); host.appendChild(row); synced.push(pull);
+  }
+  const pullAll = () => synced.forEach((f) => f());
+  for (const id of ['mmenu', 'pause']) new MutationObserver(() => { if (!$(id).classList.contains('hidden')) pullAll(); }).observe($(id), { attributes: true, attributeFilter: ['class'] });
+}
 $('ver').textContent = `v${CLIENT_VERSION}`;
 
 // Tell people when a new version went live (the server restarted on an update), so they know to refresh: checked after a dropped connection
@@ -2300,6 +2316,7 @@ function openReport() {
   $('repwho').innerHTML = list.map((p) => `<option value="${p.id}">${esc(p.n)}</option>`).join('');
   $('report').classList.remove('hidden');
 }
+$('hudbtn2').onclick = () => $('hudlbtn').click();
 $('reportbtn').onclick = openReport;
 $('endreport').onclick = openReport;
 $('repclose').onclick = () => $('report').classList.add('hidden');

@@ -1,12 +1,12 @@
 {
   "name": "aim-arena",
-  "version": "0.29.2",
+  "version": "0.29.3",
   "description": "2v2 / 3v3 arena shooter with abilities (browser + Node, zero npm dependencies)",
   "type": "module",
   "main": "server.js",
   "engines": { "node": ">=18" },
   "scripts": {
     "start": "node server.js",
-    "test": "node test/exelink.mjs && node test/panels.mjs && node test/headless.mjs && node test/lagcomp.mjs && node test/skills.mjs && node test/unstick.mjs && node test/tunables.mjs && node test/anticheat.mjs && node test/visibility.mjs && node test/map.mjs && node test/ramps.mjs && node test/nav.mjs && node test/maps.mjs && node test/ffa.mjs && node test/spectate.mjs && node test/leaderboard.mjs && node test/lobby.mjs && node test/botlevel.mjs && node test/custom.mjs && node test/profile.mjs && node test/auth.mjs && node test/safety.mjs && node test/shared-auth.mjs && node test/social.mjs && node test/patches.mjs && node test/devdata.mjs && node test/wiki.mjs && node test/devpowers.mjs && node test/devtools.mjs && node test/hudlayout.mjs && node test/botlearn.mjs && node test/rigpose.mjs && node test/zipread.mjs && node test/iconpacks.mjs && node test/ghcommit.mjs && node test/packsrv.mjs"
+    "test": "node test/exelink.mjs && node test/panels.mjs && node test/headless.mjs && node test/lagcomp.mjs && node test/skills.mjs && node test/unstick.mjs && node test/tunables.mjs && node test/anticheat.mjs && node test/visibility.mjs && node test/map.mjs && node test/ramps.mjs && node test/nav.mjs && node test/maps.mjs && node test/ffa.mjs && node test/spectate.mjs && node test/leaderboard.mjs && node test/lobby.mjs && node test/botlevel.mjs && node test/custom.mjs && node test/profile.mjs && node test/auth.mjs && node test/safety.mjs && node test/shared-auth.mjs && node test/social.mjs && node test/patches.mjs && node test/devdata.mjs && node test/wiki.mjs && node test/devpowers.mjs && node test/devtools.mjs && node test/hudlayout.mjs && node test/botlearn.mjs && node test/rigpose.mjs && node test/zipread.mjs && node test/iconpacks.mjs && node test/ghcommit.mjs && node test/packsrv.mjs && node test/navreach.mjs && node test/sides.mjs"
   }
 }

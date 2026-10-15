@@ -269,10 +269,11 @@ export const MAX_CUSTOM_MAPS = 24;
 export function registerCustomMap(def) {
   if (!def || typeof def.id !== 'string' || !/^c_[a-z0-9]{4,10}$/.test(def.id)) return false;
   const base = MAPS[LEGACY_MAPS[def.from] || def.from];
-  if (!base || base.custom || base.range) return false;
+  const preview = /^c_prevw\d$/.test(def.id); // the editor's hidden preview ids may stand in for the practice range too (to draw / audit it)
+  if (!base || base.custom || (base.range && !preview)) return false;
   const copy = (o) => JSON.parse(JSON.stringify(o));
   const from = MAPS[def.from] ? def.from : LEGACY_MAPS[def.from];
-  const map = { ...copy({ ...base, theme: undefined, walls: undefined, colors: base.colors }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from, walls: copy(def.walls) };
+  const map = { ...copy({ ...base, theme: undefined, walls: undefined, colors: base.colors }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: typeof def.description === 'string' && def.description.trim() ? def.description.trim().slice(0, 80) : 'Custom map', custom: true, from, walls: copy(def.walls) };
   const look = cleanLook(def); // optional own style and colours; old maps without them keep the look of `from`
   if (look.style) map.style = look.style;
   if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
@@ -280,7 +281,7 @@ export function registerCustomMap(def) {
   if (look.textures) map.textures = look.textures;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
-  delete map.range;
+  if (!preview) delete map.range;
   const known = !!MAPS[def.id];
   MAPS[def.id] = map;
   if (!known) MAP_IDS.push(def.id);
