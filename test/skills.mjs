@@ -377,14 +377,16 @@ try {
     assert.ok(shooter.cd[0] <= 1.05, 'failed grapple should not spend the cooldown');
     // hubplaza wall near the middle: find one and aim at it from 15m away
     const { WALLS } = await import('../sim.js');
-    const w = WALLS.find((x) => x.h >= 3 && x.maxX - x.minX > 2 && Math.abs(x.minZ + x.maxZ) < 40);
-    shooter.x = (w.minX + w.maxX) / 2; shooter.z = w.maxZ + 14; shooter.y = 0; shooter.cd[0] = 0;
-    const d0 = Math.hypot(shooter.x - (w.minX + w.maxX) / 2, shooter.z - w.maxZ);
-    act(room, shooter, [(w.minX + w.maxX) / 2, 1.5, w.maxZ], { q: true });
+    WALLS.push({ minX: -6, maxX: -2, minZ: 22, maxZ: 23, h: 3, kind: 'cover' }); // a test wall with a clear run to it
+    const w = WALLS[WALLS.length - 1];
+    shooter.x = (w.minX + w.maxX) / 2; shooter.z = w.minZ - 14; shooter.y = 0; shooter.cd[0] = 0;
+    const d0 = Math.hypot(shooter.x - (w.minX + w.maxX) / 2, shooter.z - w.minZ);
+    act(room, shooter, [(w.minX + w.maxX) / 2, 1.5, w.minZ], { q: true });
     assert.ok(shooter.cd[0] > 7, 'grapple should be on cooldown after hooking');
-    for (let i = 0; i < 40; i++) act(room, shooter, [(w.minX + w.maxX) / 2, 1.5, w.maxZ], {});
-    const d1 = Math.hypot(shooter.x - (w.minX + w.maxX) / 2, shooter.z - w.maxZ);
+    for (let i = 0; i < 40; i++) act(room, shooter, [(w.minX + w.maxX) / 2, 1.5, w.minZ], {});
+    const d1 = Math.hypot(shooter.x - (w.minX + w.maxX) / 2, shooter.z - w.minZ);
     assert.ok(d1 < d0 - 3, `grapple should pull toward the wall (${d0.toFixed(1)} -> ${d1.toFixed(1)})`);
+    WALLS.pop();
   }
   // Smoke: a zone that does not burn anyone
   {
