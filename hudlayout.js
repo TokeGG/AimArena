@@ -88,8 +88,8 @@ const cleanMap = (m) => { const out = {}; if (m && typeof m === 'object') for (c
 // ------------------------------------------------------------------ nameplate profiles (the drawing code of the plates lives here, so the editor and the game agree)
 export const PLATE_KINDS = ['me', 'ally', 'enemy'];
 const KIND_LABEL = { me: 'You', ally: 'Allies', enemy: 'Enemies' };
-export const PLATE_PARTS = ['icon', 'name', 'title', 'bar'];
-const PART_LABEL = { icon: 'Icon', name: 'Name', title: 'Title', bar: 'Health bar' };
+export const PLATE_PARTS = ['icon', 'name', 'title', 'bar', 'res', 'cast'];
+const PART_LABEL = { icon: 'Icon', name: 'Name', title: 'Title', bar: 'Health bar', res: 'Ammo bar', cast: 'Cast bar' };
 /** The plate is drawn on a CW x CH canvas; its anchor (the bottom middle of the stack) sits at (AX, AY). One canvas pixel is PX metres at scale 1. */
 export const PLATE_CW = 512, PLATE_CH = 192, PLATE_AX = 256, PLATE_AY = 168, PLATE_PX = 2.6 / 384;
 const fld = (path, label, group, kind, extra = {}) => ({ path, label, group, kind, ...extra });
@@ -127,17 +127,24 @@ export const PLATE_FIELDS = [
   fld('bar.bg', 'Dark back', 'Health bar', 'num', { min: 0, max: 1, step: 0.05 }),
   fld('bar.text', 'Text', 'Health bar', 'choice', { choices: [['none', 'Hidden'], ['percent', 'Percent'], ['value', 'Value'], ['both', 'Value and percent']] }),
   fld('bar.textSize', 'Text size', 'Health bar', 'num', { min: 8, max: 30, step: 1, unit: 'px' }),
+  fld('res.show', 'Show the ammo bar', 'Ammo bar', 'bool'),
+  fld('res.h', 'Height', 'Ammo bar', 'num', { min: 2, max: 8, step: 1, unit: 'px' }),
+  fld('res.color', 'Colour', 'Ammo bar', 'color'),
+  fld('cast.show', 'Show the cast bar', 'Cast bar', 'bool'),
+  fld('cast.h', 'Height', 'Cast bar', 'num', { min: 4, max: 12, step: 1, unit: 'px' }),
+  fld('cast.text', 'Skill name on the bar', 'Cast bar', 'bool'),
 ];
 const FIELD_BY_PATH = Object.fromEntries(PLATE_FIELDS.map((f) => [f.path, f]));
 const FIELD_GROUPS = [...new Set(PLATE_FIELDS.map((f) => f.group))];
-const PART_RE = /^parts\.(icon|name|title|bar)\.(dx|dy)$/;
+const PART_RE = /^parts\.(icon|name|title|bar|res|cast)\.(dx|dy)$/;
 export const defaultProfile = () => ({
   show: true, scaleW: 1, scaleH: 1, opacity: 1, anchor: 'head', offsetY: 0, wall: 'auto',
   fade: { on: false, near: 25, far: 70 }, distScale: false,
   name: { show: true, size: 28, weight: 'bold', color: 'team', custom: '#ffffff', outline: 'soft' },
   icon: { show: true, size: 28 }, title: { show: true, size: 16 },
   bar: { show: true, w: 220, h: 12, color: 'team', custom: '#3fbf5f', allyCol: '#4ade80', enemyCol: '#ff5436', border: 'thin', text: 'none', textSize: 12, bg: 0.75 },
-  parts: { icon: { dx: 0, dy: 0 }, name: { dx: 0, dy: 0 }, title: { dx: 0, dy: 0 }, bar: { dx: 0, dy: 0 } },
+  res: { show: true, h: 5, color: '#e2b84a' }, cast: { show: true, h: 9, text: true },
+  parts: { icon: { dx: 0, dy: 0 }, name: { dx: 0, dy: 0 }, title: { dx: 0, dy: 0 }, bar: { dx: 0, dy: 0 }, res: { dx: 0, dy: 0 }, cast: { dx: 0, dy: 0 } },
 });
 const cloneProfile = (p) => JSON.parse(JSON.stringify(p));
 function getPath(o, path) { let c = o; for (const k of path.split('.')) { if (!c || typeof c !== 'object') return undefined; c = c[k]; } return c; }
@@ -239,12 +246,19 @@ export function plateLayout(p, ctx) {
   else parts.name = { x: 0, y: rowTop, w: 0, h: 0, vis: false };
   // the icon is attached to the name: moving the name carries it
   if (showIcon && showName) { parts.icon.x += o.name.dx; parts.icon.y += o.name.dy; }
+  // the ammo bar and the cast bar hang below the health bar (the same width), the cast bar under the ammo bar
+  {
+    const fw = bar.w + fr * 2, bx = (bar.show ? o.bar.dx : 0), by = (bar.show ? o.bar.dy : 0);
+    let yy = by + 3;
+    if (p.res.show) { parts.res = { x: -fw / 2 + bx + o.res.dx, y: yy + o.res.dy, w: fw, h: p.res.h, vis: true }; yy += p.res.h + 2 + o.res.dy; } else parts.res = { x: 0, y: yy, w: 0, h: 0, vis: false };
+    if (p.cast.show) parts.cast = { x: -fw / 2 + bx + o.cast.dx, y: yy + o.cast.dy, w: fw, h: p.cast.h, vis: true }; else parts.cast = { x: 0, y: yy, w: 0, h: 0, vis: false };
+  }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const id of PLATE_PARTS) { const r = parts[id]; if (!r.vis) continue; x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); }
   return { parts, bounds: x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
 }
 /** Which parts move with a part when it is dragged (they hang from it). */
-const DESCENDANTS = { bar: ['title', 'name', 'icon'], title: ['name', 'icon'], name: ['icon'], icon: [] };
+const DESCENDANTS = { bar: ['title', 'name', 'icon', 'res', 'cast'], title: ['name', 'icon'], name: ['icon'], icon: [], res: ['cast'], cast: [] };
 const fontOf = (px, weight) => `${weight === 'normal' ? '600' : weight === 'heavy' ? '900' : '700'} ${px}px system-ui, "Segoe UI Emoji", sans-serif`;
 function nameFill(g, text, cx, color, ns, x0) {
   const st = bound.profStyles ? bound.profStyles().find((x) => x.id === ns) : null;
@@ -284,6 +298,24 @@ export function drawPlate(cv, d) {
       const t = p.bar.text === 'percent' ? `${Math.round(frac * 100)}%` : p.bar.text === 'value' ? String(Math.ceil(d.hp || 0)) : `${Math.ceil(d.hp || 0)} · ${Math.round(frac * 100)}%`;
       g.font = fontOf(ts, 'bold'); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.85)'; g.fillStyle = '#fff';
       const ty = B.y + B.h / 2 + ts * 0.35; g.strokeText(t, B.x + B.w / 2, ty); g.fillText(t, B.x + B.w / 2, ty);
+    }
+  }
+  // the ammo bar (rounds left) and the cast bar (the skill someone is using now, or has armed and not yet fired)
+  const R = L.parts.res;
+  if (R.vis && typeof d.am === 'number' && d.am >= 0) {
+    g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(R.x, R.y, R.w, R.h);
+    g.fillStyle = d.am <= d.amMax * 0.2 ? '#f87171' : p.res.color; g.fillRect(R.x + 1, R.y + 1, (R.w - 2) * clamp(d.am / Math.max(1, d.amMax || 30), 0, 1), Math.max(1, R.h - 2));
+  }
+  const C = L.parts.cast;
+  if (C.vis && d.cast) {
+    const cs = d.cast, pulse = cs.armed ? 0.75 + 0.25 * Math.sin((d.now || 0) * 8) : 1;
+    g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(C.x, C.y, C.w, C.h);
+    g.fillStyle = cs.armed ? `rgba(255,170,60,${pulse})` : '#e2b84a'; g.fillRect(C.x + 1, C.y + 1, (C.w - 2) * clamp(cs.p, 0, 1), Math.max(1, C.h - 2));
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.strokeRect(C.x + 0.5, C.y + 0.5, C.w - 1, C.h - 1);
+    if (p.cast.text && cs.name) {
+      const ts = Math.max(8, C.h - 1);
+      g.font = fontOf(ts, 'bold'); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.9)'; g.fillStyle = '#fff';
+      const label = cs.armed ? `${cs.name} (armed)` : cs.name, ty = C.y + C.h / 2 + ts * 0.35; g.strokeText(label, C.x + C.w / 2, ty, C.w - 6); g.fillText(label, C.x + C.w / 2, ty, C.w - 6);
     }
   }
   // the title
@@ -1388,7 +1420,7 @@ export function openPlateEditor(kindIn) {
     const g = cv.getContext('2d');
     return g;
   }
-  const sampleData = () => ({ name: kind === 'me' ? 'You' : kind === 'ally' ? 'Aldric' : 'Grimjaw', hp: 70, mh: 100, ally: kind !== 'enemy', kind, pf: { i: sample.icon ? '\u{1F525}' : '', t: sample.title ? 'Veteran' : '', tc: '#ffd54a', nc: '#5fd8f0', ns: '' }, prof });
+  const sampleData = () => ({ name: kind === 'me' ? 'You' : kind === 'ally' ? 'Aldric' : 'Grimjaw', hp: 70, mh: 100, am: 21, amMax: 30, cast: { name: 'Polymorph', p: 0.62, armed: false }, ally: kind !== 'enemy', kind, pf: { i: sample.icon ? '\u{1F525}' : '', t: sample.title ? 'Veteran' : '', tc: '#ffd54a', nc: '#5fd8f0', ns: '' }, prof });
   function sx(x) { return ox + x * zoom; }
   function sy(y) { return oy + y * zoom; }
   const feetY = () => 0;
@@ -1463,6 +1495,7 @@ export function openPlateEditor(kindIn) {
       if (!part || !part.vis) { h.style.display = 'none'; continue; }
       const c = h.dataset.c;
       const edgeOk = selP === 'bar'; // the bar has free width and height; text parts are resized by their corners
+      if (selP === 'res' || selP === 'cast') { h.style.display = 'none'; continue; } // these two take their height from the card
       if (!edgeOk && c.length === 1) { h.style.display = 'none'; continue; }
       h.style.display = '';
       let x = part.x + part.w / 2, y = part.y + part.h / 2;
@@ -1495,10 +1528,12 @@ export function openPlateEditor(kindIn) {
     if (id === 'bar') { numField(r1, 'Width', prof.bar.w, 40, 420, 1, (v) => { prof.bar.w = v; commitLayer(); }); numField(r1, 'Height', prof.bar.h, 3, 44, 1, (v) => { prof.bar.h = v; commitLayer(); }); }
     else if (id === 'name') numField(r1, 'Text size', prof.name.size, 10, 60, 1, (v) => { prof.name.size = v; commitLayer(); });
     else if (id === 'title') numField(r1, 'Text size', prof.title.size, 8, 40, 1, (v) => { prof.title.size = v; commitLayer(); });
+    else if (id === 'res') numField(r1, 'Height', prof.res.h, 2, 8, 1, (v) => { prof.res.h = v; commitLayer(); });
+    else if (id === 'cast') numField(r1, 'Height', prof.cast.h, 4, 12, 1, (v) => { prof.cast.h = v; commitLayer(); });
     else numField(r1, 'Size', prof.icon.size, 10, 60, 1, (v) => { prof.icon.size = v; commitLayer(); });
-    const rs = el('button', 'b', 'Reset this part'); rs.addEventListener('click', () => { const d = defaultProfile(); off.dx = 0; off.dy = 0; if (id === 'bar') { prof.bar.w = d.bar.w; prof.bar.h = d.bar.h; } else if (id === 'name') prof.name.size = d.name.size; else if (id === 'title') prof.title.size = d.title.size; else prof.icon.size = d.icon.size; commitLayer(); });
+    const rs = el('button', 'b', 'Reset this part'); rs.addEventListener('click', () => { const d = defaultProfile(); off.dx = 0; off.dy = 0; if (id === 'bar') { prof.bar.w = d.bar.w; prof.bar.h = d.bar.h; } else if (id === 'name') prof.name.size = d.name.size; else if (id === 'title') prof.title.size = d.title.size; else if (id === 'res') prof.res.h = d.res.h; else if (id === 'cast') prof.cast.h = d.cast.h; else prof.icon.size = d.icon.size; commitLayer(); });
     r1.append(rs); card.append(r1);
-    if (id !== 'bar') card.append(el('small', '', id === 'name' ? 'The icon hangs from the name and moves with it.' : id === 'title' ? 'The name hangs from the title and moves with it.' : ''));
+    if (id !== 'bar') card.append(el('small', '', id === 'name' ? 'The icon hangs from the name and moves with it.' : id === 'title' ? 'The name hangs from the title and moves with it.' : id === 'res' ? 'Rounds left in the magazine. It hangs from the health bar.' : id === 'cast' ? 'The skill someone is using right now, or has armed and not fired yet.' : ''));
     else card.append(el('small', '', 'The title and the name hang from the bar: move the bar and they come along.'));
   }
   function numField(parent, label, val, min, max, step, onSet) {
@@ -1519,7 +1554,7 @@ export function openPlateEditor(kindIn) {
   function beginScale(ev) { ev.preventDefault(); ev.stopPropagation(); select('plate'); const p = pt(ev); drag = { kind: 'scale', px: p.x, py: p.y, w0: prof.scaleW, h0: prof.scaleH, b: { ...lay.bounds } }; }
   function beginResize(ev, c) {
     ev.preventDefault(); ev.stopPropagation();
-    const id = selP; if (!id || id === 'plate') return;
+    const id = selP; if (!id || id === 'plate' || id === 'res' || id === 'cast') return;
     const p = pt(ev), r = lay.parts[id];
     drag = { kind: 'resize', id, c, px: p.x, py: p.y, rect: { ...r }, size0: id === 'bar' ? { w: prof.bar.w, h: prof.bar.h } : id === 'name' ? prof.name.size : id === 'title' ? prof.title.size : prof.icon.size };
   }

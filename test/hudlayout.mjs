@@ -35,9 +35,15 @@ assert.ok(L.parts.title.y + L.parts.title.h <= L.parts.bar.y && L.parts.name.y +
 const moved = JSON.parse(JSON.stringify(d)); moved.parts.bar.dy = 10;
 const L2 = m.plateLayout(moved, { nameW: 80, hasIcon: false, hasTitle: true, titleW: 50 });
 assert.equal(L2.parts.name.y - L.parts.name.y, 10, 'moving the bar carries the name');
-const hidden = JSON.parse(JSON.stringify(d)); hidden.bar.show = false; hidden.name.show = false;
+const hidden = JSON.parse(JSON.stringify(d)); hidden.bar.show = false; hidden.name.show = false; hidden.res.show = false; hidden.cast.show = false;
 const L3 = m.plateLayout(hidden, { nameW: 80, hasIcon: false, hasTitle: false });
 assert.equal(L3.bounds, null, 'nothing to draw');
+// the ammo bar and the cast bar hang below the health bar and move with it
+assert.ok(L.parts.res.vis && L.parts.cast.vis && L.parts.res.y >= L.parts.bar.y + L.parts.bar.h && L.parts.cast.y >= L.parts.res.y + L.parts.res.h, 'ammo bar under the health bar, cast bar under that');
+assert.equal(L2.parts.res.y - L.parts.res.y, 10, 'moving the bar carries the ammo bar');
+const noRes = JSON.parse(JSON.stringify(d)); noRes.res.show = false; assert.ok(!m.plateLayout(noRes, {}).parts.res.vis && m.plateLayout(noRes, {}).parts.cast.y < L.parts.cast.y, 'without the ammo bar the cast bar moves up');
+assert.equal(m.sanitizeProfile({ 'res.h': 99, 'cast.h': 1 }).res.h, 8); assert.equal(m.sanitizeProfile({ 'cast.h': 1 }).cast.h, 4);
+assert.deepEqual(m.compactProfile(m.sanitizeProfile({ 'cast.show': false, 'parts.res.dy': 4 })), { 'cast.show': false, 'parts.res.dy': 4 });
 const w = m.plateWorld(Object.assign(JSON.parse(JSON.stringify(d)), { fade: { on: true, near: 20, far: 60 } }), 40);
 assert.ok(w.alpha > 0 && w.alpha < 1, 'fades with distance');
 

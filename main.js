@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {
+import { AMMO_MAX,
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
@@ -373,8 +373,8 @@ let hsVer = 0; // bumps whenever the style changes so cached name plates are red
 }
 const PLATE_W = PLATE_CW, PLATE_H = PLATE_CH; // the plates are drawn by hudlayout.js (profiles for you / allies / enemies, see the nameplate editor)
 /** Paint a name plate onto its canvas with the profile of its kind ('me' | 'ally' | 'enemy'). Used by every player plate and by the style preview. */
-function paintPlate(cv, name, hp, mh, ally, pf, kind) {
-  drawPlate(cv, { name, hp, mh, ally, kind: kind || (ally ? 'ally' : 'enemy'), pf: pfObj(pf) || {} });
+function paintPlate(cv, name, hp, mh, ally, pf, kind, extra) {
+  drawPlate(cv, { name, hp, mh, ally, kind: kind || (ally ? 'ally' : 'enemy'), pf: pfObj(pf) || {}, ...(extra || {}) });
 }
 function applyHudStyle() {
   hsVer++;
@@ -1058,10 +1058,16 @@ function setPreview(look) {
 function drawTag(ent, pd, ally) {
   const label = pd.n;
   const kind = pd.id === myId ? 'me' : ally ? 'ally' : 'enemy';
-  const key = `${label}|${pd.hp}|${pd.mh}|${kind}|${hsVer}|${plateVersion()}|${pd.pf ? pd.pf.join('~') : ''}`;
+  // the cast bar: a skill just used (it fills and fades over half a second) or one the player has armed and not yet fired (held full and pulsing)
+  const now = performance.now() / 1000, ca = castAt.get(pd.id);
+  let cast = null;
+  if (pd.ak && SPELLS[pd.ak]) cast = { name: SPELLS[pd.ak].name, p: 1, armed: true };
+  else if (ca && pd.a && now - ca.t < 0.6 && SPELLS[ca.s]) cast = { name: SPELLS[ca.s].name, p: Math.min(1, (now - ca.t) / 0.15), armed: false };
+  const am = typeof pd.am === 'number' ? pd.am : -1;
+  const key = `${label}|${pd.hp}|${pd.mh}|${kind}|${hsVer}|${plateVersion()}|${pd.pf ? pd.pf.join('~') : ''}|${am}|${cast ? cast.name + (cast.armed ? 'a' + Math.floor(now * 12) : Math.floor((now - ca.t) * 30)) : ''}`;
   if (key === ent.key) return;
   ent.key = key;
-  paintPlate(ent.cv, label, pd.hp, pd.mh, ally, pd.pf, kind);
+  paintPlate(ent.cv, label, pd.hp, pd.mh, ally, pd.pf, kind, { am, amMax: AMMO_MAX, cast, now });
   ent.tex.needsUpdate = true;
 }
 
@@ -1889,6 +1895,7 @@ function onSnapshot(d) {
 function nameOf(id) { const p = latest && latest.byId[id]; return p ? p.n : '?'; }
 
 const shotAt = new Map(); // player id -> when they last fired (the soldier's gun arm kicks with it)
+const castAt = new Map(); // player id -> { t, s }: the skill they last used (the cast bar on their name plate)
 const hurtAt = new Map(); // player id -> { t, from, side } of the last hit on them (the body flinches away from the shot)
 function handleEvent(ev, d) {
   gateSfx(ev, csfx); // the dev's sound for this effect plays and the built-in beeps of this event stay quiet
@@ -1941,6 +1948,7 @@ function handleEvent(ev, d) {
     if (v && a && ev.a !== ev.v) killFx(a.b ? 0 : decodeLook(a.md, a.lk).fx, ev.x ?? v.x, ev.y ?? v.y, ev.z ?? v.z, colorOf(a.tm));
     if (ev.v === myId && ev.a !== myId) startKillCam(ev.a);
   } else if (ev.k === 'spell') {
+    castAt.set(ev.id, { t: performance.now() / 1000, s: ev.s });
     if (ev.s === 'shockwave') {
       addTracer([ev.ox, ev.oy - 0.25, ev.oz], [ev.ex, ev.ey, ev.ez], 0xffb347, 0.3, 0.05);
       ring(ev.ex, ev.ey - 0.9, ev.ez, 0xffb347, 2.2, 0.4);

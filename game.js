@@ -953,6 +953,8 @@ export class Room {
         sf: (p.rootT > 0 ? 1 : 0) | (p.slowT > 0 ? 2 : 0) | (p.burnT > 0 ? 4 : 0) | (p.bleedT > 0 ? 8 : 0) | (p.crouch ? 16 : 0) | (p.polyT > 0 ? 32 : 0) | (p.alive && p.cd.some((c) => c <= 0.05) ? 64 : 0), // 64: a skill is ready (the other hand comes up to hold the pistol)
         bf: (p.bleedBuffT > 0 ? 2 : 0) | (p.overT > 0 ? 4 : 0) | (p.bindBuffT > 0 ? 8 : 0),
         mk: p.markT > 0 ? p.markTeam + 2 : 0, // team that marked this player (+2 so 0 means unmarked)
+        am: this.infAmmo ? -1 : p.ammo, // rounds left (the ammo bar on the name plate); -1 = unlimited
+        ...(p.alive && p.armed >= 0 && p.loadout[p.armed] ? { ak: p.loadout[p.armed] } : {}), // the skill this player has armed and not yet fired (the cast bar)
         k: p.kills, d: p.deaths,
       })),
       zn: this.zones.map((z) => ({ id: z.id, x: r2(z.x), z: r2(z.z), r: z.r, t: r2(z.t), m: z.max, k: z.kind === 'smoke' ? 1 : z.kind === 'trap' ? 2 : z.kind === 'well' ? 3 : 0, tm: z.team })),
@@ -1002,7 +1004,7 @@ export class Room {
       }
       const m = mem.get(sp.id);
       if (m && this.time - m.t < VIS_GRACE) return sp; // just stepped out of sight: keep showing them for a moment
-      return { ...sp, x: m ? m.x : 0, y: m ? m.y : -50, z: m ? m.z : 0, yaw: m ? m.yaw : 0, pit: 0, sf: 0, sh: 0, bf: 0, mk: 0, hid: 1 };
+      return { ...sp, x: m ? m.x : 0, y: m ? m.y : -50, z: m ? m.z : 0, yaw: m ? m.yaw : 0, pit: 0, sf: 0, sh: 0, bf: 0, mk: 0, am: -1, ak: undefined, hid: 1 };
     });
     const zn = snap.zn.filter((z) => {
       if (z.k !== 2 || z.tm === viewer.team) return true; // enemy mines stay hidden until you walk close
