@@ -112,7 +112,9 @@ const mm = await mem.save({ at: 5 }, recr.frames, recr.roster); assert.ok(mm); a
     // nobody but staff sees proposals
     assert.equal((await j('/api/admin/proposals', null, plain)).s === 200, false);
     assert.equal((await j('/api/admin/proposals', null)).s === 200, false);
-    // a dev proposes; saving live needs the savelive power
+    // saving live is on for devs by default; the owner can take it away (then the dev proposes)
+    const cur0 = (await j('/api/admin/devs', null, boss)).grants;
+    assert.equal((await j('/api/admin/dev', { username: 'devy', powers: [...(cur0.devy || []), 'deny:savelive'] }, boss)).ok, true);
     assert.equal((await j('/api/admin/tuning', { tune: { dash: { cd: 4 } } }, dev)).s, 403);
     assert.equal((await j('/api/admin/proposals', { op: 'add', tune: {} }, dev)).ok, false); // empty
     const pr = await j('/api/admin/proposals', { op: 'add', title: 'Faster dash', tune: { dash: { cd: 4 } } }, dev); assert.equal(pr.ok, true);
@@ -122,9 +124,9 @@ const mm = await mem.save({ at: 5 }, recr.frames, recr.roster); assert.ok(mm); a
     const ap = await j('/api/admin/proposals', { op: 'apply', id: pr.proposal.id }, boss); assert.equal(ap.ok, true);
     assert.equal((await j('/api/tuning')).tune.dash.cd, 4);
     assert.equal((await j('/api/admin/proposals', { op: 'apply', id: pr.proposal.id }, boss)).ok, false); // already handled
-    // with the power a dev saves live
+    // give it back and the dev saves live
     const cur = (await j('/api/admin/devs', null, boss)).grants;
-    assert.equal((await j('/api/admin/dev', { username: 'devy', powers: [...(cur.devy || []), 'power:savelive'] }, boss)).ok, true);
+    assert.equal((await j('/api/admin/dev', { username: 'devy', powers: (cur.devy || []).filter((g) => g !== 'deny:savelive') }, boss)).ok, true);
     assert.equal((await j('/api/admin/tuning', { tune: {} }, dev)).ok, true);
     // match tools need the matchctl power and a live match
     assert.equal((await j('/api/admin/match/ctl', { id: 'x', act: 'pause' }, dev)).s, 403);
