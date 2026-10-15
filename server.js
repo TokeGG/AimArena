@@ -662,7 +662,7 @@ async function handleAdmin(req, res, route) {
       if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
       id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`;
     }
-    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...cleanLook(cb) };
+    customMaps[id] = { id, name: c.name, from: c.from, walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...(typeof cb.description === 'string' && cb.description.trim() ? { description: cb.description.trim().slice(0, 80) } : {}), ...cleanLook(cb) };
     registerCustomMap(customMaps[id]); await saveCustomMaps();
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${c.name}" saved (${c.walls.length} pieces)` });
     return sendJson(res, 200, { ok: true, map: customMaps[id] });
