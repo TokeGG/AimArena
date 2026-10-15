@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { RigAnimator, RIG_BONES } from '../rigpose.js';
 import { FX_INFO, fxNum, setFx } from '../rigfx.js';
+import { phaseRate, stepLength, stanceShare, footAt, solveLeg, Facing } from '../rigloco.js';
 
 const bones = {}; const mk = (n, parent, x, y, z) => { const b = new THREE.Bone(); b.name = n; b.position.set(x, y, z); (parent || root).add(b); bones[n] = b; return b; };
 const root = new THREE.Object3D();
@@ -12,22 +13,30 @@ for (const [s, x] of [['l', 0.2], ['r', -0.2]]) {
   const th = mk('thigh_' + s, hips, x * 0.5, -0.05, 0), sn = mk('shin_' + s, th, 0, -0.45, 0); mk('foot_' + s, sn, 0, -0.45, 0);
 }
 root.updateMatrixWorld(true);
+const restPose = Object.values(bones).map((b) => [b, b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
 const hold = { r: { x: -1.45, z: 0.5, e: -0.15 }, l: { x: -1.4, z: -0.8, e: -0.1 }, walk: 0.3, arc: 0.3, elbowArc: 0, rest: { r: { x: -1.45, z: -0.04, e: -0.25 }, walk: 0.3, grace: 0 } };
 const base = { phase: 0, move: 0, casting: false, time: 0, dt: 1 / 60, vf: 0, vs: 0, swing: -1, hand: 0, air: 0, dead: false, recoil: 0 };
 const run = (frames, f) => {
+  for (const [b, p0, q0, s0] of restPose) { b.position.copy(p0); b.quaternion.copy(q0); b.scale.copy(s0); } root.updateMatrixWorld(true); // every run starts from the rest pose (the animator reads its rest from the bones)
   const a = new RigAnimator(bones, { armRest: -0.1, elbow: 0.12, stride: 0.55, style: {} }); a.hold = hold; a.gripForce = 0;
   const mx = new Float32Array(a.cur.length);
   for (let k = 0; k < frames; k++) { const p = { ...base, time: k / 60 }; f(p, k, a); a.update(p); for (let i = 0; i < a.cur.length; i++) { assert.ok(Number.isFinite(a.cur[i]), 'finite'); mx[i] = Math.max(mx[i], Math.abs(a.cur[i])); } }
   return { a, mx, at: (b, ax) => a.cur[RIG_BONES.indexOf(b) * 3 + ax], max: (b, ax) => mx[RIG_BONES.indexOf(b) * 3 + ax] };
 };
-const move = (vf, vs) => (p, k) => { p.vf = vf; p.vs = vs; p.move = 1; p.phase = (k / 60) * Math.hypot(vf, vs) * 1.5; };
+const move = (vf, vs) => (p, k) => { const v = Math.hypot(vf, vs); p.vf = vf; p.vs = vs; p.speed = v; p.move = Math.min(1, v / 7); p.phase = (k / 60) * phaseRate(v, 0); };
 
 setFx({});
-// strafing opens the legs sideways, towards the way you go; with the number at 0 it does not
-const sl = run(180, move(0, 5)), sr = run(180, move(0, -5)), fwd = run(180, move(7, 0));
-assert.ok(sl.max('thigh_l', 2) > 0.25 && sr.max('thigh_r', 2) > 0.25 && fwd.max('thigh_l', 2) < 0.1, 'sidestep reach');
-assert.ok(sl.at('hips', 1) * sr.at('hips', 1) < 0, 'the hips turn with the way you go');
-setFx({ strafe: { legReach: 0 } }); assert.ok(run(180, move(0, 5)).max('thigh_l', 2) < 0.1, 'legReach 0'); setFx({});
+// legs follow the way you go and the waist twists back: hips turn to the strafe (limited), the head stays on the aim; with the number at 0 the legs stay square to the aim
+const sl = run(180, move(0, 5)), sr = run(180, move(0, -5)), fwd = run(180, move(7, 0)), dg = run(180, move(5, 5));
+const ry = (r, b) => r.at(b, 1), twistSum = (r) => ['hips', 'spine', 'chest', 'neck', 'head'].reduce((t, b) => t + ry(r, b), 0);
+assert.ok(Math.abs(ry(sl, "hips")) > 0.7 && Math.abs(ry(sl, "hips")) < 1.2, 'a sidestep turns the legs about 55 degrees');
+assert.ok(ry(sl, 'hips') * ry(sr, 'hips') < 0, 'the legs turn with the way you go');
+assert.ok(Math.abs(ry(dg, "hips")) > 0.55 && Math.abs(ry(dg, "hips")) < 1.0 && Math.abs(ry(fwd, 'hips')) < 0.25, 'a diagonal turns them about half as far, straight ahead not at all');
+for (const r of [sl, sr, dg]) assert.ok(Math.abs(twistSum(r)) < 0.2, 'the head and chest stay on the aim: the twists cancel');
+assert.ok(Math.abs(ry(sl, 'hips') + ry(sl, 'spine') + ry(sl, 'chest')) < Math.abs(ry(sl, 'hips')) * 0.3, 'the chest keeps nearer to the aim than the hips');
+setFx({ locomotion: { legFollow: 0 } }); assert.ok(Math.abs(ry(run(180, move(0, 5)), 'hips')) < 0.25, 'legFollow 0 keeps the legs square'); setFx({});
+// backing up with the legs facing forward (the cycle runs backwards, the legs do not turn round)
+const bb = run(180, move(-5, 0)); assert.ok(Math.abs(ry(bb, 'hips')) < 0.25, 'backing up keeps the legs facing forward');
 // backing up: shorter steps than forward, knees bent
 const bw = run(180, move(-3.5, 0)); assert.ok(bw.max('thigh_l', 0) < fwd.max('thigh_l', 0), 'backing up steps shorter');
 // a hit from the front throws the chest back, from behind pitches it forward; 0 flinch does nothing
