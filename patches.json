@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.29.6",
+  "date": "2026-10-15",
+  "at": "2026-10-15T15:00:00Z",
+  "title": "Dust 2 fix",
+  "changes": [
+   "Fixed Dust 2 moving you to another spot while you walked, which felt like respawning every few seconds."
+  ]
+ },
+ {
   "version": "0.29.5",
   "date": "2026-10-16",
   "at": "2026-10-16T12:00:00Z",

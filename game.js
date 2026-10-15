@@ -376,12 +376,15 @@ export class Room {
   outsideInterior(p) {
     const list = MAPS[this.mapId].ffaSpawns || [];
     if (!list.length) return false;
-    useNav(this.mapId);
-    if (!this._inner || this._inner.id !== this.mapId || this._inner.g !== navGrid) {
-      const s = list[0];
-      this._inner = { id: this.mapId, g: navGrid, f: navFieldFrom(navNodeAt(s.x, spawnHeight(s.x, s.z), s.z)) };
+    // Only clearly outside counts: beyond the box around every spawn (plus a margin of the map's own size), i.e. out on the flat ground past the
+    // map's outer walls. Anything inside that box is left alone, however odd the spot, so nobody is ever teleported out of a legitimate place.
+    if (!this._box || this._box.id !== this.mapId) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const s of list) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); }
+      this._box = { id: this.mapId, x0: x0 - 18, x1: x1 + 18, z0: z0 - 18, z1: z1 + 18 };
     }
-    return !(this._inner.f[navNodeAt(p.x, p.y, p.z)] >= 0);
+    const b = this._box;
+    return p.x < b.x0 || p.x > b.x1 || p.z < b.z0 || p.z > b.z1;
   }
 
   /** FFA: bring a dead player back at the spawn point farthest from living enemies. */
@@ -467,7 +470,9 @@ export class Room {
       p.markT = Math.max(0, p.markT - dt);
       p.polyT = Math.max(0, p.polyT - dt);
 
-      if (this.ffa && !this.range && p.alive && (this.tick + p.id * 7) % 60 === 0 && this.outsideInterior(p)) this.respawn(p); // never left outside the map (a stale spawn, a push, a teleport)
+      if (this.ffa && !this.range && p.alive && (this.tick + p.id * 7) % 60 === 0) { // never left outside the map (a stale spawn, a push, a teleport): only after being outside for several checks in a row, never mid-air
+        if (Math.abs(p.vy) < 0.5 && this.outsideInterior(p)) { p.outN = (p.outN || 0) + 1; if (p.outN >= 6) { p.outN = 0; this.respawn(p); } } else p.outN = 0;
+      }
       if (this.ffa && this.phase === 'live' && !p.alive) {
         p.respawnT -= dt;
         if (p.respawnT <= 0) this.respawn(p);
