@@ -21,6 +21,7 @@ import { writeZip } from './zipread.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
+import { cleanImport, createMapStore, MAX_IMPORTED, IMPORT_BODY_MAX } from './mapstore.js';
 import { cleanLook, applyMapOff, mapAllowed, MAP_OFF, mapIdOf, MAX_PIECES, packWalls, unpackWalls } from './maps.js';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, checkTexture, uploadBodyMax, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
@@ -42,7 +43,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js', 'glbparse.js', 'mapconv.js', 'mappak.js', 'mapimportui.js', 'mapconv-worker.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -149,12 +150,14 @@ let animCfg = {};
 let mapOffCfg = {}; // the owner's per-map switches (modes and queues), see maps.js applyMapOff
 let customMaps = {}; // id -> { id, name, from, walls }
 const saveAssets = () => store.set('cfg:assets', JSON.stringify({ items: assetItems, active: assetActive, anim: animCfg }));
-const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(Object.fromEntries(Object.entries(customMaps).map(([id, d]) => [id, { ...d, walls: packWalls(d.walls) }])))); // (pieces are kept as compact text)
+const mapStore = createMapStore(store);
+// (pieces are kept as compact text; an imported map's pieces and arena model live under their own keys, see mapstore.js)
+const saveCustomMaps = async () => { for (const d of Object.values(customMaps)) if (d.imp) await mapStore.saveWalls(d.id, packWalls(d.walls)); await store.set('cfg:custommaps', JSON.stringify(Object.fromEntries(Object.entries(customMaps).map(([id, d]) => [id, { ...d, walls: d.imp ? '' : packWalls(d.walls) }])))); };
 const idKinds = () => new Map(assetItems.map((a) => [a.id, a.kind]));
 const tuneReady = (async () => { try {
   await devReady; await iconPacks.ready;
   const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
-  const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) { if (typeof d.walls === 'string') d.walls = unpackWalls(d.walls); registerCustomMap(d); } }
+  const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) { if (d.imp && !d.walls) d.walls = await mapStore.loadWalls(d.id); if (typeof d.walls === 'string') d.walls = unpackWalls(d.walls); registerCustomMap(d); } }
   const oj = await store.get('cfg:mapoff'); if (oj) mapOffCfg = applyMapOff(JSON.parse(oj));
 } catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj), true); } catch { /* defaults */ } })();
 
@@ -309,7 +312,7 @@ async function handleAdmin(req, res, route) {
   }
   }
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
-    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(tuning|rules)$/, 'savelive'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
+    const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(tuning|rules)$/, 'savelive'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/mapimport$/, 'mapimport'], [/^\/api\/admin\/mapimport$/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
       [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/playtime$/, 'time'], [/^\/api\/admin\/rename$/, 'rename'], [/^\/api\/admin\/replays?$/, 'replays'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
       [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
     if (/^\/api\/admin\/assets?(\/|$)/.test(route) && !can(sessionDev, 'models') && !(can(sessionDev, 'tuning') && route !== '/api/admin/assets/active')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // skill art needs Skills tuning, models and sounds need Models
@@ -656,22 +659,37 @@ async function handleAdmin(req, res, route) {
   }
   if (route === '/api/admin/custommap' && req.method === 'POST') { // create or save a custom map (id omitted = new)
     const cb = await readJson(req, 1_500_000);
-    const c = cleanCustomMap(cb, MAPS);
+    const old = typeof cb.id === 'string' ? customMaps[cb.id] : null;
+    const c = cleanCustomMap(cb, MAPS, old && old.imp ? old : null);
     if (c.error) return sendJson(res, 400, { ok: false, error: c.error });
     let id = typeof cb.id === 'string' && customMaps[cb.id] ? cb.id : '';
     if (!id) {
       if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
       id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`;
     }
-    customMaps[id] = { id, name: c.name, from: c.from, ...(MAPS[c.from].visual ? { rev: MAPS[c.from].visual.rev } : {}), walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...(typeof cb.description === 'string' && cb.description.trim() ? { description: cb.description.trim().slice(0, 80) } : {}), ...cleanLook(cb) };
+    customMaps[id] = old && old.imp ? { id, name: c.name, from: c.from, imp: true, size: old.size, ffa: old.ffa, model: old.model, mrev: old.mrev, ...(old.credit ? { credit: old.credit } : {}), ...(old.cap ? { cap: old.cap } : {}), walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : { spawns: old.spawns }), ...(old.spawns2 ? { spawns2: old.spawns2 } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...(typeof cb.description === 'string' && cb.description.trim() ? { description: cb.description.trim().slice(0, 80) } : {}), ...cleanLook(cb) } : { id, name: c.name, from: c.from, ...(MAPS[c.from].visual ? { rev: MAPS[c.from].visual.rev } : {}), walls: c.walls, ...(c.spawns ? { spawns: c.spawns } : {}), ...(c.ffaSpawns ? { ffaSpawns: c.ffaSpawns } : {}), ...(typeof cb.description === 'string' && cb.description.trim() ? { description: cb.description.trim().slice(0, 80) } : {}), ...cleanLook(cb) };
     registerCustomMap(customMaps[id]); await saveCustomMaps();
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${c.name}" saved (${c.walls.length} pieces)` });
+    return sendJson(res, 200, { ok: true, map: customMaps[id] });
+  }
+  if (route === '/api/admin/mapimport' && req.method === 'POST') { // a converted 3D model: pieces + spawns + arena model (the browser did the heavy work, everything is checked again here)
+    let ib; try { ib = await readJson(req, IMPORT_BODY_MAX); } catch { return sendJson(res, 400, { ok: false, error: 'That upload is too big or damaged.' }); }
+    const c = cleanImport(ib);
+    if (c.error) return sendJson(res, 400, { ok: false, error: c.error });
+    if (Object.keys(customMaps).length >= MAX_CUSTOM_MAPS) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_CUSTOM_MAPS} custom maps; delete one first.` });
+    if (Object.values(customMaps).filter((d) => d.imp).length >= MAX_IMPORTED) return sendJson(res, 400, { ok: false, error: `Up to ${MAX_IMPORTED} imported maps; delete one first.` });
+    const id = `c_${crypto.randomBytes(4).toString('hex').slice(0, 6)}`, mid = crypto.randomBytes(5).toString('hex');
+    try { await mapStore.savePak(mid, c.pak); } catch { await mapStore.deletePak(mid); return sendJson(res, 500, { ok: false, error: 'The server could not store the arena model.' }); }
+    customMaps[id] = { id, ...c.def, model: `/uploads/map/m${mid}.glb`, mrev: 1 };
+    registerCustomMap(customMaps[id]); await saveCustomMaps();
+    mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `imported map "${c.def.name}" (${c.def.walls.length} pieces, ${Math.round(c.pak.length / 1024)} KB model)` });
     return sendJson(res, 200, { ok: true, map: customMaps[id] });
   }
   if (route === '/api/admin/custommap/delete' && req.method === 'POST') {
     const db = await readJson(req);
     if (!customMaps[db.id]) return sendJson(res, 404, { ok: false, error: 'No such custom map.' });
     const gone = customMaps[db.id]; delete customMaps[db.id]; hideCustomMap(db.id); await saveCustomMaps();
+    if (gone.imp) { await mapStore.deleteWalls(gone.id); const mm = /m([0-9a-f]{10})\.glb$/.exec(gone.model || ''); if (mm) await mapStore.deletePak(mm[1]); }
     mod.add({ kind: 'maps', who: sessionDev || 'owner', detail: `custom map "${gone.name}" deleted` });
     return sendJson(res, 200, { ok: true });
   }
@@ -973,6 +991,18 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=3600', ...SEC_HEADERS });
       res.end(data);
     }).catch(() => { try { res.writeHead(500, SEC_HEADERS).end('error'); } catch { /* closed */ } });
+    return;
+  }
+  const mp = /^\/uploads\/map\/m([0-9a-f]{10})\.pak(\?.*)?$/.exec(req.url || '');
+  if (mp) { // the arena model of an imported map: only ids a map lists
+    (async () => {
+      await tuneReady;
+      const listed = Object.values(customMaps).some((d) => d.imp && d.model === `/uploads/map/m${mp[1]}.glb`);
+      const data = listed ? await mapStore.loadPak(mp[1]) : null;
+      if (!data) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...SEC_HEADERS });
+      res.end(data);
+    })().catch(() => { try { res.writeHead(500, SEC_HEADERS).end('error'); } catch { /* closed */ } });
     return;
   }
   const up = /^\/uploads\/([it][0-9a-f]{10})\.(png|webp|jpg)(\?.*)?$/.exec(req.url || '');

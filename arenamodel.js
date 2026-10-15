@@ -30,6 +30,16 @@ function load(url) {
  * loaded) and `ready` resolves with it. If the model cannot be loaded the pieces are drawn plain instead. `shadows()` says whether the arena
  * casts shadows.
  */
+/** Seed the cache with a model that is not on the server yet (the importer's preview): `glb` is the unscrambled .glb bytes. */
+export function preloadArenaModel(url, glb) {
+  cache.set(url, new Promise((ok, no) => new GLTFLoader().parse(glb, '', ok, no)).then((g) => { tidy(g.scene); return g.scene; }).catch(() => null));
+}
+function tidy(scene) {
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.metalness = 0; m.roughness = 1; if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = 4; } }
+  });
+}
 export function addArenaModel(parent, visual, shadows = () => false, walls = [], wallTop = null) {
   const group = new THREE.Group();
   group.name = 'arena-model';
@@ -40,7 +50,7 @@ export function addArenaModel(parent, visual, shadows = () => false, walls = [],
     group.add(scene.clone(true));
     let plaster = null;
     scene.traverse((o) => { if (o.isMesh && !plaster && o.material.name === 'material_10') plaster = o.material.map; }); // the model's flat plaster texture
-    addTopCaps(group, walls, plaster);
+    addTopCaps(group, walls, plaster, visual.cap);
     setShadows(group, shadows());
     return group;
   });
@@ -64,7 +74,7 @@ export function setAnisotropy(group, n) {
  * The model is a hollow shell (only the faces next to open space exist), so from above the tops of its buildings are missing. This adds a flat
  * top to every solid piece of the map (a plain plaster colour, pushed back so the model's own faces win where they exist).
  */
-export function addTopCaps(parent, walls, texture = null) {
+export function addTopCaps(parent, walls, texture = null, color = null) {
   const pos = [], uv = [], idx = [];
   for (const w of walls) {
     if (w.ramp || w.y0 || (w.kind !== 'cover' && w.kind !== 'low')) continue;
@@ -80,7 +90,7 @@ export function addTopCaps(parent, walls, texture = null) {
   g.computeVertexNormals();
   const map = texture ? texture.clone() : null;
   if (map) { map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.needsUpdate = true; }
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : 0xc9a577, roughness: 1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : color ? parseInt(color.slice(1), 16) : 0xc9a577, roughness: 1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
   m.name = 'arena-caps';
   parent.add(m);
   return m;
