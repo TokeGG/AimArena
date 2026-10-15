@@ -216,7 +216,10 @@ export function poseKnight(model, time, o = {}) {
   }
   s.px = o.x ?? 0; s.pz = o.z ?? 0; s.py = o.y ?? 0;
   const yaw = o.yaw ?? 0;
-  if (o.speed !== undefined) { s.vx = -Math.sin(yaw) * o.speed; s.vz = -Math.cos(yaw) * o.speed; } // the editor's treadmill: run on the spot
+  if (o.speed !== undefined || o.side !== undefined) { // the editor's treadmill: run on the spot (speed < 0 backs up, side > 0 strafes to the character's left)
+    const sp = o.speed || 0, sd = o.side || 0, fx0 = -Math.sin(yaw), fz0 = -Math.cos(yaw);
+    s.vx = fx0 * sp - fz0 * sd; s.vz = fz0 * sp + fx0 * sd;
+  }
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw); // Aim's forward on the floor
   const vf = s.vx * fx + s.vz * fz, vs = -(s.vx * fz - s.vz * fx); // vs: + = to the character's left
   const spd = Math.hypot(s.vx, s.vz);
@@ -234,8 +237,9 @@ export function poseKnight(model, time, o = {}) {
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   applyState(u, u.anim.grip || 0);
   u.anim.gripForce = o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol
+  const hurt = o.hurtAt !== undefined && o.hurtAt > -1e8 && time >= o.hurtAt ? time - o.hurtAt : -1; // seconds since the last hit on this body
   const recoil = o.recoilAt !== undefined && o.recoilAt > -1e8 ? Math.exp(-Math.max(0, time - o.recoilAt) * 14 * fxNum('shoot', 'settle')) * (time >= o.recoilAt ? 1 : 0) : 0; // 1 at the shot, then settles
-  u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead, recoil });
+  u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, swing: -1, hand: 0, air: s.air, dead: !!o.dead, recoil, hurt, hurtFrom: o.hurtFrom ?? 1, hurtSide: o.hurtSide ?? 0 });
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
   if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 

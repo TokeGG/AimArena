@@ -1889,6 +1889,7 @@ function onSnapshot(d) {
 function nameOf(id) { const p = latest && latest.byId[id]; return p ? p.n : '?'; }
 
 const shotAt = new Map(); // player id -> when they last fired (the soldier's gun arm kicks with it)
+const hurtAt = new Map(); // player id -> { t, from, side } of the last hit on them (the body flinches away from the shot)
 function handleEvent(ev, d) {
   gateSfx(ev, csfx); // the dev's sound for this effect plays and the built-in beeps of this event stay quiet
   const cam = camera.position;
@@ -1903,6 +1904,14 @@ function handleEvent(ev, d) {
     const vol = 0.04 * clamp(1 - dist / 60, 0, 1);
     if (vol > 0.002) SFX.shot(vol / 0.04 * 0.5);
   } else if (ev.k === 'hit') {
+    { // the victim's body flinches: thrown back from a shot in the front, pitched forward from one behind, twisted to the side it came from
+      const vp0 = d.byId[ev.v], ap0 = d.byId[ev.a];
+      if (vp0) {
+        let from = 1, side = 0;
+        if (ap0 && ap0 !== vp0) { const dx = ap0.x - vp0.x, dz = ap0.z - vp0.z, l = Math.hypot(dx, dz) || 1, fx = -Math.sin(vp0.yaw), fz = -Math.cos(vp0.yaw); from = (dx * fx + dz * fz) / l; side = (dx * -fz + dz * fx) / l; }
+        hurtAt.set(ev.v, { t: performance.now() / 1000, from: Math.max(-1, Math.min(1, from * 1.6)), side });
+      }
+    }
     if (ev.a === myId) {
       const h = $('hitm');
       h.classList.toggle('head', !!ev.head);
@@ -2538,7 +2547,7 @@ function render(dt, now) {
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id) });
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ready: !!(pd.sf & 64), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id), hurtAt: hurtAt.has(pd.id) ? hurtAt.get(pd.id).t : undefined, hurtFrom: hurtAt.has(pd.id) ? hurtAt.get(pd.id).from : 1, hurtSide: hurtAt.has(pd.id) ? hurtAt.get(pd.id).side : 0 });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
