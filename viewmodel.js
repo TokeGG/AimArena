@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { handNum } from './rigfx.js';
 import { buildRifle, updateViewGun } from './weapon.js';
+import { buildFpArms } from './fphands.js';
+import { rigKeyFor } from './knight.js';
 
 /** Where the gun group sits in front of the camera and how it is turned (main.js keeps the live copy, the HUD editor moves it on top of these). */
 export const VM = { X0: 0.15, Y0: -0.23, Z0: -0.52, RX0: 0.05, RY0: 0.16, RZ0: -0.04, FOV: 70 };
@@ -57,6 +59,15 @@ export function buildViewHand(side, sleeve, mats = []) {
 }
 
 /**
+ * Both hands for a look: the real arms of the rigged body the player wears (fphands.js) once its model has loaded, else the procedural hands. Returns { right, left, mats, rig }; `rig`
+ * (when real) needs rig.update(k, time) every frame before applyViewHand.
+ */
+export function makeHands(look, sleeve, teamColor) {
+  try { const rig = buildFpArms(rigKeyFor(look), look, teamColor); if (rig) return { right: rig.right, left: rig.left, mats: rig.mats, rig, real: true }; } catch (e) { console.warn('first-person arms', e); }
+  const mats = []; return { right: buildViewHand(1, sleeve, mats), left: buildViewHand(-1, sleeve, mats), mats, rig: null, real: false };
+}
+
+/**
  * Put a hand where the dev's numbers say (rigfx.js HAND_FIELDS), blended by `k` (0 = one-handed, 1 = skill ready). `base` is where the hand rests before the numbers (the support
  * hand's slide-in offset). The hand turns about the middle of its palm, so a turn leaves the palm where it is.
  */
@@ -73,7 +84,7 @@ export function applyViewHand(hand, k = 0, base = [0, 0, 0]) {
 }
 
 /** The whole viewmodel for the model editor's First person view: a camera at the player's eye, the pistol and both hands exactly as main.js places them. `k` (grip amount) is set with setReady(). */
-export function makeFpScene(canvas) {
+export function makeFpScene(canvas, getLook = null) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setClearColor(0x15121d);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(VM.FOV, 1, 0.02, 10);
@@ -81,11 +92,19 @@ export function makeFpScene(canvas) {
   const gun = new THREE.Group(); gun.position.set(VM.X0, VM.Y0, VM.Z0); gun.rotation.set(VM.RX0, VM.RY0, VM.RZ0); scene.add(gun);
   const mats = [], rifle = buildRifle(0, '#35e0ff', { flash: true, view: true }); gun.add(rifle);
   const hands = new THREE.Group(); gun.add(hands);
-  const right = buildViewHand(1, 0x4d4b3f, mats), left = buildViewHand(-1, 0x4d4b3f, mats); hands.add(right, left);
-  for (const x of mats) x.m.color.set(x.glove ? 0x17181a : 0x4d4b3f);
-  const vm = { renderer, scene, camera, gun, rifle, right, left, hands, k: 0, flash: true, dead: false };
+  const vm = { renderer, scene, camera, gun, rifle, right: null, left: null, hands, k: 0, flash: true, dead: false, rig: null, handKey: '' };
+  // the hands follow the body being edited: the real arms once its file has loaded, the procedural ones until then
+  vm.syncHands = () => {
+    const look = getLook ? getLook() : null, key = (look && rigKeyFor(look)) || '', want = key ? `${key}|${look.mat || 0}|${look.c1 || ''}` : '';
+    if (vm.right && want === vm.handKey) return; vm.handKey = want;
+    hands.clear(); const H = makeHands(look || {}, 0x4d4b3f);
+    if (!H.real) for (const x of H.mats) x.m.color.set(x.glove ? 0x17181a : 0x4d4b3f);
+    vm.right = H.right; vm.left = H.left; vm.rig = H.rig; hands.add(H.right, H.left);
+  };
+  vm.syncHands();
   vm.setReady = (k) => { vm.k = k; };
   vm.update = () => {
+    vm.syncHands(); const right = vm.right, left = vm.left; if (vm.rig) vm.rig.update(vm.k, performance.now() / 1000);
     updateViewGun(rifle, vm.k); if (rifle.userData.flash) rifle.userData.flash.visible = vm.flash;
     applyViewHand(right, vm.k); const away = 1 - vm.k; applyViewHand(left, vm.k, LEFT_AWAY.map((v) => v * away)); left.visible = vm.k > 0.02;
   };
