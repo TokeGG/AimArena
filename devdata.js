@@ -1,6 +1,10 @@
 // Validation for what devs upload and save in the dev panel: 3D models (.glb), sounds, animation numbers, the models and
 // sounds in use, and custom maps. Pure functions so the tests can run them without a server.
-export const LIMITS = { modelBytes: 600 * 1024, soundBytes: 300 * 1024, imageBytes: 200 * 1024, items: 60 };
+// Same limits as MMO Arena where a thing exists in both: a sound up to 1.5 MB (80 files), a model up to 8 MB (40 files), a picture or map texture up to
+// 200 KB / 1 MB. `items` is the cap on all uploads together.
+export const LIMITS = { modelBytes: 8_000_000, soundBytes: 1_500_000, imageBytes: 200 * 1024, textureBytes: 1_000_000, items: 200, perKind: { model: 40, sound: 80, image: 60, texture: 20 } };
+/** The biggest upload body (base64 in JSON) the server reads for a kind. */
+export const uploadBodyMax = (kind) => Math.ceil((kind === 'model' ? LIMITS.modelBytes : kind === 'sound' ? LIMITS.soundBytes : kind === 'texture' ? LIMITS.textureBytes : LIMITS.imageBytes) * 4 / 3) + 4096;
 export const UPLOAD_URL = /^\/uploads\/i[0-9a-f]{10}\.(png|webp|jpg)$/;
 import { SOUND_IDS } from './soundcat.js';
 export const SOUND_EVENTS = SOUND_IDS;
@@ -10,7 +14,7 @@ const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ?
 /** A binary glTF file ("glTF" header, version 2, length matching). Returns an error text or '' when fine. */
 export function checkModel(buf) {
   if (!buf || buf.length < 20) return 'That file is too small to be a model.';
-  if (buf.length > LIMITS.modelBytes) return `Models can be ${Math.round(LIMITS.modelBytes / 1024)} KB at most (this one is ${Math.round(buf.length / 1024)} KB). Simplify it or shrink its textures.`;
+  if (buf.length > LIMITS.modelBytes) return `Models can be ${(LIMITS.modelBytes / 1e6)} MB at most (this one is ${(buf.length / 1e6).toFixed(1)} MB). Simplify it or shrink its textures.`;
   if (buf.toString('latin1', 0, 4) !== 'glTF') return 'Use a .glb file (binary glTF).';
   if (buf.readUInt32LE(4) !== 2) return 'Only glTF version 2 is supported.';
   if (buf.readUInt32LE(8) !== buf.length) return 'The file is cut off or damaged.';
@@ -19,7 +23,7 @@ export function checkModel(buf) {
 /** WAV, MP3 or OGG by their first bytes. Returns { type } or { error }. */
 export function checkSound(buf) {
   if (!buf || buf.length < 64) return { error: 'That file is too small to be a sound.' };
-  if (buf.length > LIMITS.soundBytes) return { error: `Sounds can be ${Math.round(LIMITS.soundBytes / 1024)} KB at most (this one is ${Math.round(buf.length / 1024)} KB). Trim or compress it.` };
+  if (buf.length > LIMITS.soundBytes) return { error: `Sounds can be ${Math.round(LIMITS.soundBytes / 1000)} KB at most (this one is ${Math.round(buf.length / 1000)} KB). Trim or compress it.` };
   const h = buf.toString('latin1', 0, 4);
   if (h === 'RIFF' && buf.toString('latin1', 8, 12) === 'WAVE') return { type: 'audio/wav' };
   if (h === 'OggS') return { type: 'audio/ogg' };
@@ -34,6 +38,27 @@ export function checkImage(buf) {
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { type: 'image/jpeg', ext: 'jpg' };
   if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return { type: 'image/webp', ext: 'webp' };
   return { error: 'Use a .png, .webp or .jpg picture.' };
+}
+/** A map texture: a tileable picture for a custom map's floor or walls. PNG, WebP or JPEG by their first bytes, up to 1 MB, 64 to 1024 px each side, a power of two (it repeats). */
+export function checkTexture(buf) {
+  if (!buf || buf.length < 24) return { error: 'That file is too small to be a picture.' };
+  if (buf.length > LIMITS.textureBytes) return { error: `Map textures can be ${Math.round(LIMITS.textureBytes / 1000)} KB at most (this one is ${Math.round(buf.length / 1000)} KB).` };
+  let c = null, w = 0, h = 0;
+  if (buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG') { c = { type: 'image/png', ext: 'png' }; w = buf.readUInt32BE(16); h = buf.readUInt32BE(20); }
+  else if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    c = { type: 'image/jpeg', ext: 'jpg' };
+    for (let i = 2; i + 9 < buf.length;) { if (buf[i] !== 0xff) { i++; continue; } const m = buf[i + 1]; if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) { h = buf.readUInt16BE(i + 5); w = buf.readUInt16BE(i + 7); break; } i += 2 + buf.readUInt16BE(i + 2); }
+  } else if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') {
+    c = { type: 'image/webp', ext: 'webp' };
+    const k = buf.toString('latin1', 12, 16);
+    if (k === 'VP8X') { w = 1 + buf.readUIntLE(24, 3); h = 1 + buf.readUIntLE(27, 3); }
+    else if (k === 'VP8L') { const b = buf.readUInt32LE(21); w = 1 + (b & 0x3fff); h = 1 + ((b >> 14) & 0x3fff); }
+    else if (k === 'VP8 ') { w = buf.readUInt16LE(26) & 0x3fff; h = buf.readUInt16LE(28) & 0x3fff; }
+  }
+  if (!c) return { error: 'Use a .png, .webp or .jpg picture.' };
+  const pot = (n) => n >= 64 && n <= 1024 && (n & (n - 1)) === 0;
+  if (!pot(w) || !pot(h)) return { error: `A map texture must be 64, 128, 256, 512 or 1024 pixels on each side so it tiles (this one is ${w} x ${h}).` };
+  return c;
 }
 export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
 
