@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fxNum } from './rigfx.js';
+import { Facing, footAt, solveLeg, stanceShare, stepLength } from './rigloco.js';
 import { newShoutPose, shoutPose } from './shoutpose.js';
 /**
  * Procedural animation for rigged (skinned) character models. Every frame the bones' rotations are driven from the same
@@ -75,6 +76,15 @@ export class RigAnimator {
     axis = [];
     qt = new THREE.Quaternion();
     offV = new THREE.Vector3();
+    /** Legs against aim (the waist twists between them), the foot-planting plan of this frame, and the ground slope under the feet. */
+    face = new Facing();
+    legs = [];
+    gp = { tx: [0, 0], tl: [0, 0], lift: [0, 0], st: [-1, -1], u: [-1, -1], hip: 0, w: 0, pitch: 0 };
+    ft = { s: 0, lift: 0, stance: 0, u: 0 };
+    sol = { pitch: 0, abd: 0, flex: 0, reach: 0 };
+    slope = 0;
+    bobOld = 0;
+    hov = 0;
     constructor(bones, opts = {}, adjust = null) {
         this.bones = RIG_BONES.map((n) => bones[n]);
         this.rest = this.bones.map((b) => b.position.clone());
@@ -84,6 +94,15 @@ export class RigAnimator {
         this.opts = { armRest: opts.armRest ?? -0.12, elbow: opts.elbow ?? 0.15, stride: opts.stride ?? 0.62, rightSwing: opts.rightSwing ?? 1, armIn: opts.armIn ?? 0, legIn: opts.legIn ?? 0, castR: opts.castR ?? -1.4, castL: opts.castL ?? -1.25, swingArc: opts.swingArc ?? -2.5 };
         this.style = { ...STYLE_DEFAULT, ...opts.style };
         this.cur.fill(0);
+        // the legs' bone lengths and where the ankle sits against the hip at rest, for the foot-planting IK (the rest pose is what the solver returns zero for)
+        const us = this.bones[0].getWorldScale(new THREE.Vector3()).x || 1;
+        this.legs = ['l', 'r'].map((s) => {
+            const w = (n) => this.bones[B[n]].getWorldPosition(new THREE.Vector3());
+            const t = w('thigh_' + s), k = w('shin_' + s), f = w('foot_' + s);
+            const leg = { l1: k.distanceTo(t) / us, l2: f.distanceTo(k) / us, tx0: (f.z - t.z) / us, ty0: -(f.y - t.y) / us, tl0: (f.x - t.x) / us, rest: {} };
+            solveLeg(leg.l1, leg.l2, leg.tx0, leg.ty0, leg.tl0, leg.rest);
+            return leg;
+        });
         // the line a bone twists about: along the limb, from its joint to the next one (a hand: from the elbow), in the character's own frame
         const wp = (n) => this.bones[B[n]].getWorldPosition(new THREE.Vector3());
         const along = { shoulder_l: ['shoulder_l', 'upperarm_l'], upperarm_l: ['upperarm_l', 'forearm_l'], forearm_l: ['forearm_l', 'hand_l'], hand_l: ['forearm_l', 'hand_l'], shoulder_r: ['shoulder_r', 'upperarm_r'], upperarm_r: ['upperarm_r', 'forearm_r'], forearm_r: ['forearm_r', 'hand_r'], hand_r: ['forearm_r', 'hand_r'], thigh_l: ['thigh_l', 'shin_l'], shin_l: ['shin_l', 'foot_l'], foot_l: ['shin_l', 'foot_l'], thigh_r: ['thigh_r', 'shin_r'], shin_r: ['shin_r', 'foot_r'], foot_r: ['shin_r', 'foot_r'], hips: ['hips', 'spine'], spine: ['spine', 'chest'], chest: ['chest', 'neck'], neck: ['neck', 'head'], head: ['neck', 'head'] };
@@ -131,11 +150,53 @@ export class RigAnimator {
         const v = lerp(fxNum('walking', k), fxNum('running', k), t);
         return k === 'strideScale' ? v * lerp(1, fxNum('crouch', 'stride'), this.crK) : v;
     }
+    /** The foot-planting plan for this frame: for each foot the spot it should be on (against its hip, along the heading of the legs), how far it is lifted, where in its step it is, and how far the hips must sink so both legs can reach. */
+    planGait(p, speed, airborne, hover, breathe) {
+        const g = this.gp, face = this.face, crS = this.crK, ft = this.ft;
+        const legK = clamp((this.legs[0].l1 + this.legs[0].l2) / 0.79, 0.75, 1.25); // shorter legs take shorter strides on the ground
+        const share = stanceShare(speed, crS) * legK;
+        const amp = smooth((speed - 0.25) / 0.9);
+        const S = share * stepLength(speed, crS) * amp;
+        const H = (0.05 + 0.075 * clamp(speed / 7, 0, 1)) * fxNum('gait', 'lift') * lerp(1, 0.6 * fxNum('crouch', 'lift'), crS) * amp;
+        const ux = Math.cos(face.rho), ul = Math.sin(face.rho) * fxNum('strafe', 'legReach');
+        const base = this.drop + hover;
+        const soft = -0.03 * fxNum('gait', 'kneeSoft') * amp;
+        const slope = this.slope * fxNum('slope', 'adjust');
+        const turnH = 0.1 * fxNum('turnstep', 'step') * face.turnK;
+        const wide = 0.05 * this.crK * fxNum('crouch', 'stance'), stag = 0.06 * this.crK * (1 - face.mvw);
+        g.amp = amp;
+        g.pitch = -Math.atan(this.slope * ux) * fxNum('slope', 'footTilt');
+        let need = 0;
+        for (let i = 0; i < 2; i++) {
+            const leg = this.legs[i], side = i === 0 ? 1 : -1;
+            footAt(p.phase + Math.PI / 2 + i * Math.PI, S, H, share, ft);
+            const lift = ft.lift + slope * ft.s + turnH * Math.max(0, Math.sin(face.turnPh + i * Math.PI));
+            g.tx[i] = leg.tx0 + ft.s * ux + side * stag;
+            g.tl[i] = leg.tl0 + ft.s * ul + side * wide;
+            g.lift[i] = lift;
+            g.st[i] = ft.stance;
+            g.u[i] = ft.u;
+            const lmax = (leg.l1 + leg.l2) * 0.999;
+            const reachTy = Math.sqrt(Math.max(0, lmax * lmax - g.tx[i] * g.tx[i] - g.tl[i] * g.tl[i]));
+            need = Math.max(need, clamp(leg.ty0 + base + soft - lift - reachTy, 0, 0.4));
+        }
+        // the flight between two running steps: both feet are off the ground and the hips rise
+        let rise = 0;
+        if (share < 0.5 && amp > 0) {
+            const m = (((p.phase + Math.PI / 2) % Math.PI) + Math.PI) % Math.PI, fs = 2 * Math.PI * share;
+            if (m > fs) rise = fxNum('gait', 'hipBob') * (0.5 - share) * 0.3 * Math.sin(Math.PI * (m - fs) / (Math.PI - fs)) * amp;
+        }
+        g.hip = soft - need + rise + breathe * 0.006 * fxNum('idle', 'breathing');
+        g.w = clamp(fxNum('gait', 'planting'), 0, 1) * (1 - airborne) * (1 - this.deadK);
+    }
     update(p) {
         this.tgt.fill(0);
         this.rate.fill(14);
         const { phase, move, casting, time, dt } = p;
         this.mv = move;
+        const speed = p.speed !== undefined ? p.speed : move * 7;
+        this.face.update(p.yaw, p.vf, p.vs, speed, dt);
+        this.slope += ((p.slope || 0) - this.slope) * (1 - Math.exp(-8 * dt));
         const o = this.opts;
         const sty = this.style;
         // starts lean the body forward and stops lean it back, smoothed so the speed readout's jitter never shows
@@ -175,6 +236,29 @@ export class RigAnimator {
         const bk = clamp(-p.vf / 5, 0, 1) * (1 - airborne);
         const fwdShare = 1 - sk * 0.55 * (1 - clamp(Math.abs(p.vf) / 6, 0, 1));
         const armK = fwdShare * (1 - 0.3 * bk * fxNum('backpedal', 'armSwing')) * (1 - (1 - fxNum('strafe', 'armSwing')) * sk * 0.5);
+        // ---- hips and torso: bob on each step, twist against the legs, roll into strafes, lean into the run
+        const lean = (0.1 * this.gait('lean') * clamp(p.vf / 7, -0.5, 1) + this.accel * 0.09) * sty.lean + 0.06 * bk * fxNum('backpedal', 'lean') + breathe * 0.012 * fxNum('idle', 'breathing') + clamp(this.slope, -0.6, 0.6) * 0.35 * fxNum('slope', 'lean');
+        const roll = -clamp(p.vs / 7, -1, 1) * 0.1 * fxNum('strafe', 'roll') + sin * 0.035 * walk * sty.sway;
+        this.t('hips', 1, stride * 0.16 * (s2(this.sign)) - dirS * 0.1 * sk * fxNum('strafe', 'turn') * (1 - Math.min(1, fxNum('locomotion', 'legFollow'))), 14);
+
+        this.t('hips', 2, sin * 0.045 * walk * sty.sway + Math.sin(time * 0.55) * 0.025 * idle * fxNum('idle', 'sway'), 14); // a slow shift of weight at rest
+        this.t('spine', 0, lean * 0.5 + 0.01, 10);
+        this.t('chest', 0, lean * 0.5 + breathe * 0.012, 10);
+        this.t('spine', 2, roll * 0.5 + Math.sin(time * 0.8) * 0.012 * idle * fxNum('idle', 'sway'), 10);
+        this.t('chest', 2, roll * 0.5, 10);
+        this.t('spine', 1, -stride * 0.1, 12);
+        this.t('chest', 1, -stride * 0.12, 12);
+        this.t('neck', 0, -lean * 0.4, 8);
+        this.t('head', 0, -lean * 0.6 + Math.sin(time * 0.7) * 0.02 * idle, 8);
+        this.t('head', 1, Math.sin(time * 0.45) * 0.07 * idle * fxNum('idle', 'look') + stride * 0.08, 6);
+        this.t('shoulder_l', 2, 0.02 + 0.012 * breathe, 10);
+        this.t('shoulder_r', 2, -0.02 - 0.012 * breathe, 10);
+        const hover = this.hov = this.style.float ? Math.sin(p.time * 1.5) * 0.014 * this.style.float * (1 - 0.5 * move) * (1 - clamp((p.air - 0.04) * 6, 0, 1)) * (1 - this.deadK) : 0;
+        const dropT = -0.2 * land * fxNum('land', 'drop') - 0.03 * hh * fxNum('hurt', 'flinch') - 0.07 * plant - (sty.crouch + this.cp) * 0.28 * (1 - airborne) + (casting && sty.cast === 'raise' ? 0.02 : 0);
+        this.drop += (dropT - this.drop) * (1 - Math.exp(-(land > 0.05 ? 30 : 16) * dt));
+        this.bobOld += ((Math.abs(sin) * 0.035 * this.gait('bounce') * walk * sty.bounce + breathe * 0.006 * fxNum('idle', 'breathing')) - this.bobOld) * (1 - Math.exp(-16 * dt));
+        this.planGait(p, speed, airborne, hover, breathe);
+        this.bob = lerp(this.bobOld, this.gp.hip, this.gp.w);
         // ---- legs: thigh swing, knee bend on the forward swing, foot kept roughly flat
         const sw = o.stride * this.gait('strideScale') * fwdShare * (1 - 0.22 * bk * fxNum('backpedal', 'stride'));
         const lead = (s) => Math.max(0, -cos * s) * walk * this.sign; // knee flexes while the leg swings forward
@@ -186,12 +270,31 @@ export class RigAnimator {
             thigh -= sty.crouch + this.cp; // a standing crouch, and the casting stance
             knee += (sty.crouch + this.cp) * 2;
             knee += 0.12 * bk * fxNum('backpedal', 'knees');
+            // planted feet: each leg reaches (two-bone IK) for the spot the gait plan put its foot on, so a foot on the ground stays where it landed
+            const gpl = this.gp, li = s === 1 ? 0 : 1, gw = gpl.w;
+            let ikFoot = 0, ikAbd = 0;
+            if (gw > 0.001) {
+                const leg = this.legs[li];
+                const dev = this.cur[1] - this.face.lyaw, cd = Math.cos(dev), sd = Math.sin(dev); // the hips' own twist against the legs' heading: carry the target round it
+                const tyF = leg.ty0 + this.drop + this.hov + this.bob - gpl.lift[li];
+                const rl = this.cur[2] * tyF; // the hips' roll shifts the feet sideways: shift the target back
+                const txF = gpl.tx[li] * cd + gpl.tl[li] * sd, tlF = gpl.tl[li] * cd - gpl.tx[li] * sd - rl;
+                solveLeg(leg.l1, leg.l2, txF, tyF, tlF, this.sol);
+                const ikT = -(this.sol.pitch - leg.rest.pitch), ikK = this.sol.flex - leg.rest.flex;
+                const stn = gpl.st[li], un = gpl.u[li], tr = fxNum('gait', 'toeRoll');
+                // heel strike (toes up), roll onto the ball and toe-off (toes down), and the toes tip down as the foot leaves then up again to land
+                const toe = tr * (stn >= 0 ? 0.55 * smooth((stn - 0.62) / 0.38) - 0.3 * (1 - smooth(stn / 0.18)) : 0.5 * (1 - smooth(un / 0.4)) - 0.3 * smooth((un - 0.7) / 0.3)) * gpl.amp;
+                ikFoot = gpl.pitch - ikT - ikK + toe;
+                ikAbd = this.sol.abd - leg.rest.abd + s * (0.01 - o.legIn);
+                thigh = lerp(thigh, ikT, gw);
+                knee = lerp(knee, ikK, gw);
+            }
             // in the air: tuck, knees up (a bit more going up than coming down)
             // going up one knee drives high and the other foot trails behind; at the top both tuck; coming down the legs reach for the ground
             const up = Math.max(0, rise), down = Math.max(0, -rise);
             const first = s === 1;
-            const jt = (first ? -0.95 : -0.25) * up + (-0.75) * (1 - up - down) + (-0.35) * down;
-            const jk = (first ? 1.3 : 1.55) * up + 1.2 * (1 - up - down) + 0.4 * down;
+            const jt = (first ? -0.95 : -0.25) * up + (-0.75) * (1 - up - down) + (-0.35 * fxNum('jump', 'fall')) * down;
+            const jk = (first ? 1.3 : 1.55) * up + 1.2 * (1 - up - down) + 0.4 / Math.max(0.3, fxNum('jump', 'fall')) * down;
             thigh = lerp(thigh, jt * fxNum('jump', 'legTuck') * sty.tuck, airborne);
             knee = lerp(knee, jk * fxNum('jump', 'legTuck') * sty.tuck, airborne);
             // the take-off: the legs push out straight (one a little ahead of the other) before they tuck
@@ -209,33 +312,26 @@ export class RigAnimator {
             this.t(`shin_${l}`, 0, knee, 34);
             // heel strike (toes up as the leg reaches forward) and toe-off (toes down as it trails)
             const nn = clamp(a / 0.6, -1, 1) * walk;
-            this.t(`foot_${l}`, 0, -(thigh + knee) * 0.55 + (nn > 0 ? 0.32 * nn : 0.22 * nn), 30);
+            this.t(`foot_${l}`, 0, lerp(-(thigh + knee) * 0.55 + (nn > 0 ? 0.32 * nn : 0.22 * nn), ikFoot, gw), 30);
             // legs stay apart (no scissoring through each other): a touch of outward splay
-            this.t(`thigh_${l}`, 2, s * (0.03 + 0.03 * walk - o.legIn) + dirS * 0.3 * sk * fxNum('strafe', 'legReach') * (0.5 + 0.5 * Math.sin(phase + (s === 1 ? 0 : Math.PI))), 20);
+            this.t(`thigh_${l}`, 2, lerp(s * (0.03 + 0.03 * walk - o.legIn) + dirS * 0.3 * sk * fxNum('strafe', 'legReach') * (0.5 + 0.5 * Math.sin(phase + (s === 1 ? 0 : Math.PI))), ikAbd, gw), 20);
         }
-        // ---- hips and torso: bob on each step, twist against the legs, roll into strafes, lean into the run
-        const lean = (0.1 * this.gait('lean') * clamp(p.vf / 7, -0.5, 1) + this.accel * 0.09) * sty.lean + 0.06 * bk * fxNum('backpedal', 'lean') + breathe * 0.012 * fxNum('idle', 'breathing');
-        const roll = -clamp(p.vs / 7, -1, 1) * 0.1 * fxNum('strafe', 'roll') + sin * 0.035 * walk * sty.sway;
-        this.t('hips', 1, stride * 0.16 * (s2(this.sign)) - dirS * 0.1 * sk * fxNum('strafe', 'turn'), 14);
-        this.t('hips', 2, sin * 0.045 * walk * sty.sway + Math.sin(time * 0.55) * 0.025 * idle * fxNum('idle', 'sway'), 14); // a slow shift of weight at rest
-        this.t('spine', 0, lean * 0.5 + 0.01, 10);
-        this.t('chest', 0, lean * 0.5 + breathe * 0.012, 10);
-        this.t('spine', 2, roll * 0.5 + Math.sin(time * 0.8) * 0.012 * idle * fxNum('idle', 'sway'), 10);
-        this.t('chest', 2, roll * 0.5, 10);
-        this.t('spine', 1, -stride * 0.1, 12);
-        this.t('chest', 1, -stride * 0.12, 12);
-        this.t('neck', 0, -lean * 0.4, 8);
-        this.t('head', 0, -lean * 0.6 + Math.sin(time * 0.7) * 0.02 * idle, 8);
-        this.t('head', 1, Math.sin(time * 0.45) * 0.07 * idle * fxNum('idle', 'look') + stride * 0.08, 6);
-        this.t('shoulder_l', 2, 0.02 + 0.012 * breathe, 10);
-        this.t('shoulder_r', 2, -0.02 - 0.012 * breathe, 10);
-        this.bob += ((Math.abs(sin) * 0.035 * this.gait('bounce') * walk * sty.bounce + breathe * 0.006 * fxNum('idle', 'breathing')) - this.bob) * (1 - Math.exp(-16 * dt));
-        const dropT = -0.2 * land * fxNum('land', 'drop') - 0.03 * hh * fxNum('hurt', 'flinch') - 0.07 * plant - (sty.crouch + this.cp) * 0.28 * (1 - airborne) + (casting && sty.cast === 'raise' ? 0.02 : 0);
-        this.drop += (dropT - this.drop) * (1 - Math.exp(-(land > 0.05 ? 30 : 16) * dt));
         // at the top of a jump the body curls (a rogue's tuck) or opens (a priest's float); on take-off it arches back
         const curl = (sty.tuck - 1) * 0.5 * airborne * (1 - Math.abs(rise));
-        this.t('spine', 0, lean * 0.5 + 0.01 + 0.2 * land * fxNum('land', 'torso') + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.6 - 0.08 * this.launch, 12);
-        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.15 * land * fxNum('land', 'torso') + curl * 0.6 + (this.cp + sty.crouch * 0.55) * 0.4 - 0.12 * this.launch, 12);
+        this.t('spine', 0, lean * 0.5 + 0.01 + 0.2 * land * fxNum('land', 'torso') + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + (this.cp + sty.crouch * 0.55 * fxNum('crouch', 'hunch')) * 0.6 - 0.08 * this.launch, 12);
+        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.15 * land * fxNum('land', 'torso') + curl * 0.6 + (this.cp + sty.crouch * 0.55 * fxNum('crouch', 'hunch')) * 0.4 - 0.12 * this.launch, 12);
+        // legs against aim: the hips (and legs) turn to the way you go, the waist twists back and the head stays on the aim
+        {
+            const ly = this.face.lyaw, wz = fxNum('locomotion', 'waist'), sS = 0.35 * wz, sC = 0.5 * wz;
+            this.add('hips', 1, ly, 40);
+            this.add('spine', 1, -ly * sS, 40);
+            this.add('chest', 1, -ly * sC, 40);
+            this.add('neck', 1, -ly * 0.05, 40);
+            this.add('head', 1, -ly * (1 - sS - sC - 0.05), 40);
+        }
+        // in the air the body stretches on the way up and folds on the way down
+        this.add('spine', 0, (-0.1 * Math.max(0, rise) + 0.08 * Math.max(0, -rise)) * airborne * fxNum('jump', 'hang'), 12);
+        this.add('chest', 0, (-0.1 * Math.max(0, rise) + 0.1 * Math.max(0, -rise)) * airborne * fxNum('jump', 'hang'), 12);
         // ---- arms
         let tLx = o.armRest - stride * armK * 0.95 * sty.arms + Math.sin(time * 1.3) * 0.02 * idle;
         let tRx = o.armRest + stride * armK * 0.95 * o.rightSwing * sty.arms - Math.sin(time * 1.3) * 0.02 * idle;
@@ -287,6 +383,15 @@ export class RigAnimator {
             this.add('head', 0, -0.05 * rcv * fxNum('shoot', 'head'), 40);
             this.add('chest', 1, 0.04 * rcv * fxNum('shoot', 'twist'), 40);
             this.add('spine', 1, 0.02 * rcv * fxNum('shoot', 'twist'), 40);
+        }
+        // the weapon layer on top of the body: the gun arm bobs with the steps and dips at a run, and the arm and chest trail a quick turn of the aim
+        {
+            const wm = fxNum('weapon', 'moveBob') * 0.03 * move * (1 - airborne) * Math.abs(Math.cos(phase)) + fxNum('weapon', 'runLower') * 0.06 * smooth(move) * (1 - airborne);
+            tRx += wm;
+            const yr = clamp(this.face.yr, -8, 8), lg = fxNum('weapon', 'turnLag');
+            this.add('chest', 1, -yr * 0.02 * lg, 18);
+            this.add('head', 1, yr * 0.012 * lg, 18);
+            this.add('upperarm_r', 1, -yr * 0.012 * lg, 18);
         }
         // both hands on the gun (a skill is ready): the chest leans in, the head lowers over the sights, and the hold drifts a little with the breath
         if (hold && this.grip > 0.01) {
@@ -556,6 +661,10 @@ export class RigAnimator {
             this.add('forearm_l', 0, -0.15 * af, 42);
             this.add('forearm_r', 0, -0.15 * af, 42);
             lunge -= 0.05 * fr * hh * fxNum('hurt', 'stagger');
+            for (const l of ['l', 'r']) {
+                this.add(`thigh_${l}`, 0, -0.18 * f * fxNum('hurt', 'knees'), 42);
+                this.add(`shin_${l}`, 0, 0.32 * f * fxNum('hurt', 'knees'), 42);
+            }
         }
         this.lunge += (lunge - this.lunge) * (1 - Math.exp(-30 * dt));
         // ---- dead: limbs go limp (the whole body lies down through the root rotation)
@@ -591,6 +700,7 @@ export class RigAnimator {
             set('chest', 2, 0);
             set('spine', 2, 0);
             set('hips', 1, 0);
+            set('neck', 1, 0);
             set('hips', 2, 0);
             // the first moment of the fall: the knees give, the arms fling out and the head drops back, then the limbs go limp
             const bu = Math.sin(clamp(this.deadAge / 0.8, 0, 1) * Math.PI) * k;
@@ -637,7 +747,6 @@ export class RigAnimator {
         }
         const hips = this.bones[0];
         // a gliding class hovers a little (more at rest than at a run, and not in the air or when dead)
-        const hover = this.style.float ? Math.sin(p.time * 1.5) * 0.014 * this.style.float * (1 - 0.5 * move) * (1 - clamp((p.air - 0.04) * 6, 0, 1)) * (1 - this.deadK) : 0;
         this.offV.set(this.off[0], this.off[1], this.off[2]).applyQuaternion(this.parentQInv[0]);
         hips.position.copy(this.rest[0]).add(this.offV);
         hips.position.y += this.bob + this.drop + hover;

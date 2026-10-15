@@ -1,11 +1,23 @@
 [
  {
-  "version": "0.28.4",
+  "version": "0.29.1",
   "date": "2026-10-15",
-  "at": "2026-10-15T23:00:00Z",
+  "at": "2026-10-15T23:30:00Z",
   "title": "Custom skill icons",
   "changes": [
    "Skills can now show custom icons from icon packs on the skill bar and in the loadout screen."
+  ]
+ },
+ {
+  "version": "0.29.0",
+  "date": "2026-10-15",
+  "at": "2026-10-15T23:00:00Z",
+  "title": "Bodies that move like in Counter-Strike",
+  "changes": [
+   "Soldiers' legs now turn towards the way they run while the upper body and head keep facing where they aim, with a twist at the waist. Strafes and diagonal runs look right in all eight directions.",
+   "Feet stay planted on the ground while stepping instead of sliding, and the stride speed matches how fast the soldier moves. Feet tilt on ramps.",
+   "Crouching has its own stance and crouch-walk, jumps have a clearer take-off, air and landing, and a soldier whose aim turns far round now turns their feet on the spot.",
+   "The gun arm bobs with the steps and trails a quick turn. New sliders for all of this are on the Animations page."
   ]
  },
  {
