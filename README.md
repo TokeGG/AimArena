@@ -20,7 +20,7 @@ Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pic
 
 - **Quick play**: drops you straight into the fullest open room with the same mode, map and a free slot on your team (or makes one). Bots fill empty slots.
 - **Ranked** (needs an account): searches for another player near your rating (band starts at 250 and widens 60 per second). After 8 seconds without a match, bots fill in. Elo K=32. Leaving a ranked match early counts as a loss.
-- **Free-for-all**: 8 players on Dust 2 (118 m wide), the whole Dust2 layout rebuilt as one big arena, everyone for themselves. Respawn after 3 seconds with 1.5 seconds of spawn protection. First to 20 kills, or the best score after 5 minutes.
+- **Free-for-all**: 8 players on the real Dust2 (152 m across), everyone for themselves. Respawn after 3 seconds with 1.5 seconds of spawn protection. First to 20 kills, or the best score after 5 minutes.
 - **Maps** (each has its own size, look and idea; the team maps are three sizes):
 
 | Map | Size | Teams | Feel |
@@ -28,7 +28,7 @@ Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pic
 | Cellblock | 44 m | North / south | Small and tight: rings of narrow corridors round a central room, doors and corners. Steel and rust textures |
 | Hub Plaza | 60 m | North / south | Medium plaza with a raised hub in the middle (ramps on every side, a block to climb) that both teams fight for. Dust2 brick, crates and sand |
 | Highline | 84 m | West / east | Large and open and vertical: a bridge over the middle, lookout towers, catwalks along the edges, long ramps, long sight lines. Dust2 plaster and cobbles in blue |
-| Dust 2 | 118 m | Free-for-all | The whole Dust2 layout as one arena (built from the editor's pieces by `scripts/dust2-to-map.mjs`): three levels joined by ramps, tunnels, both sites and the long and mid lanes |
+| Dust 2 | 152 m | Free-for-all | The real Dust2: its own model and textures (`models/arenas/dust2.pak`), with the collision derived from it as the editor's pieces (`scripts/dust2-build.mjs`): every level, stair slope, doorway, window and ceiling, both sites, long, mid and the tunnels |
 - **Between matches**: after a match ends you get 15 seconds to change skills for the next one.
 ## Hit feedback
 
@@ -63,6 +63,8 @@ The main menu is one compact screen: name, mode and team, then four tiles (Map, 
 Menu > Character (Customize) changes how you look: body style (Striker, Vanguard, Phantom, Warden), helmet (8), shoulders (6), back piece (7), material (8), kill effect (8), plus primary, secondary and glow colours (presets or any colour). Randomize and Reset are there too. Your look is saved in your browser and everyone in the match sees it. Team colour still shows on a glowing band so you can tell sides apart. Fast graphics lowers character detail.
 
 Maps are dressed with the Dust2 textures (`models/arenas/dust.pak`, made by `scripts/dust2-pack.mjs`) in three mixes (brick, crates and sand; steel and rust; plaster and cobbles), plain or tinted per map; the older marble, forge, ice and crypt styles stay available in the map editor. Enemy name plates show only while that enemy is visible; allies always show.
+
+Free-for-all Dust 2 draws the real Dust2 model, de_dust2 by vrchris (<https://sketchfab.com/3d-models/de-dust2-cs-map-056008d59eb849a29c0ab6884c0c3d87>, licensed CC BY 4.0): its geometry and textures (credits and adverts left out) are packed into `models/arenas/dust2.pak`, and the game's collision pieces are derived from it. The other Dust2 textures (`dust.pak`) come from the same model.
 ## Skills (pick any three, 5 skill points to spend)
 
 Each skill costs 1 or 2 points. The default set (Dash, Heal, Shield) uses all 5.
@@ -203,17 +205,20 @@ Known gap: three.js is loaded from the jsDelivr CDN (pinned to version 0.170.0).
 | `index.html` | Menu and HUD |
 | `main.js` | Client: rendering, prediction, input, keybinds, HUD |
 | `world.js`, `textures.js`, `character.js`, `weapon.js` | Arena visuals, generated textures, characters, pistol |
+| `arenamodel.js` | A map's real 3D model (its `visual` layer: Dust 2 draws `models/arenas/dust2.pak` instead of its collision pieces; the map editor can hide it) |
 | `maps.js`, `mapdata-dust2.js` | Map data (keep team-map walls point-mirrored so teams stay fair); the Dust 2 piece list is generated |
 | `nav.js`, `kit.js` | Bot navigation grid (ground, ramps and decks); texture packs for the arena styles (`models/arenas/*.pak`) |
 | `sim.js` | Shared movement, raycasts, skills, profile rules |
 | `game.js`, `lobby.js` | Rooms, rounds, bots; Quick Play and ranked queue |
 | `auth.js`, `store.js`, `safety.js` | Accounts and Elo, Upstash/file storage, names and moderation |
 | `server.js`, `ws-lite.js` | HTTP + built-in WebSocket server (60 Hz sim, 30 Hz snapshots), admin page |
-| `scripts/dust2-pack.mjs`, `scripts/dust2-to-map.mjs` | Rebuild the Dust2 texture pack and the Dust 2 map from the model file (`node scripts/dust2-to-map.mjs de_dust2.glb mapdata-dust2.js`) |
+| `scripts/dust2-pack.mjs` | Rebuild the Dust2 texture pack (`dust.pak`) the other maps are dressed with |
+| `scripts/dust2-build.mjs`, `scripts/dust2-verify.mjs`, `scripts/lib/dust2-*.mjs` | Rebuild Dust 2 from the model file `de_dust2.glb` (not in the repository): the arena pack and `mapdata-dust2.js` (`node scripts/dust2-build.mjs de_dust2.glb`), and compare the two (`node scripts/dust2-verify.mjs de_dust2.glb`: floors, walks, surfaces and sight lines, mismatch percentages). `test/dust2.mjs` runs the same kind of check from the pack alone |
 | `test/` | `npm test`: bot matches on every map, live sockets, ranked queue, accounts, lag compensation, skills, safety |
 
 ### Known limits
 
+- A custom map copied from Dust 2 is thousands of pieces (about 0.4 MB of saved data): a few of them fill the 1 MB value limit of a free Upstash database. Delete the ones you do not use.
 - Lag compensation rewinds enemies up to 0.4 s; above about 400 ms ping hits feel unfair.
 - Players do not collide with each other.
 - Kills on bots give no kill stats or XP (matches and wins still do). The practice range counts nothing.

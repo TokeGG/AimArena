@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.29.3'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.29.4'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -207,7 +207,7 @@ export function floorAt(x, z, y) {
 export function spawnHeight(x, z) {
   let f = 0;
   for (const w of wallsNear(x, z)) {
-    if (!(w.ramp || w.y0) || x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
+    if (!(w.ramp || w.y0) || w.roof || x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue; // (a ceiling over the spawn is not a floor)
     const top = wallTop(w, x, z);
     if (top > f) f = top;
   }
@@ -292,8 +292,18 @@ export function unstick(p) {
           if (!wallOverlap(p)) found = true;
         }
       }
-      // deep inside a big block (Dust 2 has large solid masses): look farther out, in coarser steps
-      for (let r = 8; r <= ARENA * 1.5 && !found; r += 0.5) {
+      // deep inside a big block (Dust 2 has large solid masses): look farther out, in coarser steps; failing that, back to the nearest spawn
+      for (let r = 8; r <= 24 && !found; r += 0.5) {
+        const n = Math.ceil(r * 8);
+        for (let k = 0; k < n && !found; k++) {
+          const a = (k / n) * Math.PI * 2;
+          p.x = Math.min(Math.max(ox + Math.cos(a) * r, -lim), lim);
+          p.z = Math.min(Math.max(oz + Math.sin(a) * r, -lim), lim);
+          if (!wallOverlap(p)) found = true;
+        }
+      }
+      if (!found && toNearestSpawn(p, ox, oz)) found = true;
+      for (let r = 24; r <= ARENA * 1.5 && !found; r += 0.5) {
         const n = Math.ceil(r * 8);
         for (let k = 0; k < n && !found; k++) {
           const a = (k / n) * Math.PI * 2;
@@ -306,6 +316,18 @@ export function unstick(p) {
     }
   }
   return true;
+}
+
+/** Put a buried player on the free spawn nearest to (x, z), standing on whatever floor is there. Returns false when no spawn is free. */
+function toNearestSpawn(p, x, z) {
+  const t = curDef.spawns || [];
+  const list = curDef.ffaSpawns || [...t, ...t.map((s) => ({ x: -s.x, z: -s.z }))];
+  const order = list.slice().sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - ((b.x - x) ** 2 + (b.z - z) ** 2));
+  for (const s of order) {
+    p.x = s.x; p.z = s.z; p.y = spawnHeight(s.x, s.z); p.vx = p.vy = p.vz = 0;
+    if (!wallOverlap(p)) return true;
+  }
+  return false;
 }
 
 /** The first wall the player's body (circle of PLAYER_R) overlaps at its current height, or null. */

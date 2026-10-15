@@ -200,7 +200,7 @@ Press, then shoot: that shot deals 2x damage (6s to use it).
 | [Hub Plaza](#map-hubplaza) | team | 60 × 60 m | 28 | 0 | Medium plaza: fight for the raised hub in the middle |
 | [Cellblock](#map-cellblock) | team | 44 × 44 m | 37 | 0 | Small and tight: narrow corridors, doors and corners |
 | [Highline](#map-highline) | team | 84 × 84 m | 43 | 0 | Large and open: high catwalks, long ramps, long sight lines |
-| [Dust 2](#map-dust2) | free-for-all | 118 × 118 m | 1284 | 0 | The whole Dust2 layout as a big free-for-all arena |
+| [Dust 2](#map-dust2) | free-for-all | 152 × 152 m | 4651 | 0 | The real Dust2 as a big free-for-all arena |
 | [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
 
 ### Hub Plaza <a id="map-hubplaza"></a>
@@ -235,12 +235,12 @@ Large and open: high catwalks, long ramps, long sight lines
 
 ### Dust 2 <a id="map-dust2"></a>
 
-The whole Dust2 layout as a big free-for-all arena
+The real Dust2 as a big free-for-all arena
 
 - Id: `dust2`
 - Mode: free-for-all
-- Arena: 118 × 118 m
-- Walls: 459 ramp, 288 walkway, 536 cover, 1 low
+- Arena: 152 × 152 m
+- Walls: 3410 cover, 12 low, 702 walkway, 527 ramp
 - Hazards: none
 
 ### Practice Range <a id="map-range"></a>

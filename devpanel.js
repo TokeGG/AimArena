@@ -95,7 +95,7 @@ const PIECES = [
   ['Walkway (raised, 2.6 m)', 'walkway', 3, 10, 3, { y0: 2.6 }], ['Long walkway', 'walkway', 3, 18, 3, { y0: 2.6 }], ['High walkway (4 m)', 'walkway', 4.4, 10, 3, { y0: 4 }],
 ];
 let tool = 0;
-const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a', ramp: '#b0a070', walkway: '#6fa5a0' };
+const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a', ramp: '#b0a070', walkway: '#6fa5a0', roof: '#3fb0c0' };
 /** Ready-made groups for the map editor ("Insert template"): pieces relative to the group's centre, all in the editor's row format. */
 const TEMPLATES = [
   ['Overlook: deck with ramp', 'A raised deck (walk under it, stand on it) with a ramp up its south side', [{ kind: 'walkway', cx: 0, cz: 0, w: 9, d: 7, h: 2.5, y0: 2.2 }, { kind: 'ramp', cx: 0, cz: 6.75, w: 3, d: 6.5, h: 2.95, y0: 0, ramp: 'nz' }]],
@@ -355,8 +355,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 
   // ---- maps
   let rows = [], focus = -1, cv = null, spSt = null, lookSt = null; // spSt: the spawn points being edited { id, team: [{x,z,yaw}], ffa: [{x,z}] }
-  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h, ...(w.ramp ? { ramp: w.ramp } : {}), ...(w.y0 ? { y0: w.y0 } : {}), ...(w.tint ? { tint: w.tint } : {}) }));
-  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, ...(r.ramp ? { ramp: r.ramp } : {}), ...(r.y0 ? { y0: r.y0 } : {}), ...(r.tint ? { tint: r.tint } : {}) }));
+  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h, ...(w.ramp ? { ramp: w.ramp } : {}), ...(w.y0 ? { y0: w.y0 } : {}), ...(w.roof ? { roof: true } : {}), ...(w.tint ? { tint: w.tint } : {}) }));
+  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, ...(r.ramp ? { ramp: r.ramp } : {}), ...(r.y0 ? { y0: r.y0 } : {}), ...(r.roof ? { roof: true } : {}), ...(r.tint ? { tint: r.tint } : {}) }));
   const drawMap = () => {
     const m = MAPS[mapSel]; if (!m || !cv) return;
     const g = cv.getContext('2d'), S = cv.width, sc = (S - 20) / (2 * m.size);
@@ -454,7 +454,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     let snap = 0.5, hist = [JSON.stringify({ rows, sp: spSt })], hi = 0, S = new Set(), drag = null, dirty = !!lookSt, mode = 'pieces', ssel = -1, mirror = !FFA;
     let zoom = 1, cx0 = 0, cz0 = 0, spaceDown = false, hover = null;
     let layer = 'all', gridOn = true; // layer: which pieces the 2D view shows and picks (all / ground / raised)
-    const vis = (r) => layer === 'all' || (layer === 'raised') === !!(r.ramp || r.y0);
+    const raisedPiece = (r) => !!(r.ramp || (r.y0 && !r.roof)); // floors, ramps and decks (a ceiling is a walkway nothing walks on)
+    const vis = (r) => layer === 'all' || (layer === 'ceil' ? !!r.roof : !r.roof && (layer === 'raised') === raisedPiece(r));
     const sel = () => { let p = -1; for (const i of S) p = i; return p; }; // the piece the side panel shows: the last one picked
     const selOne = () => (S.size === 1 ? sel() : -1);
     const head = $el('div', 'dhead'); head.appendChild($el('div', 'dtitle', m.name)); detail.appendChild(head);
@@ -607,7 +608,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     tmplSel.onchange = () => { const t = TEMPLATES[Number(tmplSel.value)]; tmplSel.value = ''; if (t) insertRows(t[2], cx0, cz0, `${t[0]} added (${t[1]}).`); };
     const copyB = $el('button', '', 'Copy'), pasteB = $el('button', '', 'Paste'); copyB.title = 'Ctrl+C'; pasteB.title = 'Ctrl+V'; copyB.onclick = () => copySel(false); pasteB.onclick = pasteClip;
     const laySel = document.createElement('select'); laySel.title = 'Which pieces the 2D view shows and lets you pick';
-    for (const [v, l] of [['all', 'Layers: all'], ['ground', 'Layers: ground only'], ['raised', 'Layers: decks and ramps']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; laySel.appendChild(o); }
+    for (const [v, l] of [['all', 'Layers: all'], ['ground', 'Layers: ground only'], ['raised', 'Layers: decks and ramps'], ['ceil', 'Layers: ceilings']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; laySel.appendChild(o); }
     laySel.onchange = () => { layer = laySel.value; S = new Set([...S].filter((i) => vis(rows[i]))); refresh(true); };
     const gridLab = $el('label', 'dchk'), gridBox = document.createElement('input'); gridBox.type = 'checkbox'; gridBox.checked = true; gridLab.append(gridBox, ' Grid'); gridBox.onchange = () => { gridOn = gridBox.checked; draw(); };
     const bar2 = $el('div', 'dmapbar'); bar2.append(tmplSel, copyB, pasteB, laySel, gridLab); bar.after(bar2);
@@ -623,19 +624,19 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         registerCustomMap({ id: 'c_prevw1', name: 'audit', from: curFrom, walls, spawns: spSt.team, ffaSpawns: spSt.ffa }); hideCustomMap('c_prevw1');
         const was = navG && navG.id; useNav('c_prevw1');
         const Gn = navG, NN = Gn.NN, N = Gn.N, seen = new Uint8Array(NN * 2); // own flood fill over nav's grid (ground layer + ramp / walkway tops)
-        const hAt = (p) => { let h = 0; for (const w of walls) if ((w.ramp || w.y0) && p.x >= w.minX && p.x <= w.maxX && p.z >= w.minZ && p.z <= w.maxZ) h = Math.max(h, wallTop(w, p.x, p.z)); return h; }; // spawns may stand on decks
+        const hAt = (p) => { let h = 0; for (const w of walls) if ((w.ramp || w.y0) && !w.roof && p.x >= w.minX && p.x <= w.maxX && p.z >= w.minZ && p.z <= w.maxZ) h = Math.max(h, wallTop(w, p.x, p.z)); return h; }; // spawns may stand on decks
         const st = navNodeAt(pts[0].x, hAt(pts[0]), pts[0].z), q = [st]; seen[st] = 1;
         for (let qi = 0; qi < q.length; qi++) {
           const n = q[qi], layer = n >= NN ? 1 : 0, c = n - layer * NN, ix = c % N, iz = (c - ix) / N;
           const go = (k) => { if (!seen[k]) { seen[k] = 1; q.push(k); } };
-          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          for (const [d, [dx, dz]] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].entries()) {
             const x = ix + dx, z = iz + dz; if (x < 0 || z < 0 || x >= N || z >= N) continue;
             const cc = z * N + x, diag = dx !== 0 && dz !== 0;
             if (layer === 0) {
               if (!Gn.blocked[cc] && !(diag && (Gn.blocked[iz * N + x] || Gn.blocked[z * N + ix]))) go(cc);
               if (!diag && Gn.up[cc] && Gn.h1[cc] <= 0.9 && !Gn.blocked[c]) go(NN + cc);
             } else {
-              if (Gn.up[cc] && Math.abs(Gn.h1[cc] - Gn.h1[c]) <= STEP_UP + 0.05 && !(diag && (!Gn.up[iz * N + x] || !Gn.up[z * N + ix]))) go(NN + cc);
+              if (Gn.up[cc] && Gn.go[c * 8 + d] && !(diag && (!Gn.up[iz * N + x] || !Gn.up[z * N + ix]))) go(NN + cc);
               if (!diag && !Gn.blocked[cc] && Gn.h1[c] <= 0.9) go(cc);
             }
           }
@@ -694,7 +695,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         if (!solidAt(r)) return;
         for (const sp of spawnPts()) if (Math.abs(sp.x - r.cx) < r.w / 2 + 0.6 && Math.abs(sp.z - r.cz) < r.d / 2 + 0.6) { out.push({ text: `Piece ${i + 1} ${Math.abs(sp.x - r.cx) < r.w / 2 && Math.abs(sp.z - r.cz) < r.d / 2 ? 'is on top of' : 'covers'} ${sp.label.toLowerCase()}.`, piece: i, at: [sp.x, sp.z] }); break; }
       });
-      rows.forEach((r, i) => { const c = cleanWallPiece({ minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, y0: r.y0, ramp: r.ramp, kind: r.kind }, SZ + 4); if (c.error) out.push({ text: `Piece ${i + 1}: ${c.error}`, piece: i }); });
+      rows.forEach((r, i) => { const c = cleanWallPiece({ minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, y0: r.y0, ramp: r.ramp, kind: r.kind, roof: r.roof }, SZ + 4); if (c.error) out.push({ text: `Piece ${i + 1}: ${c.error}`, piece: i }); });
       if (rows.length > MAX_PIECES) out.push({ text: `Too many pieces (${MAX_PIECES} at most).` });
       if (!spList().length) out.push({ text: 'The map has no spawn points.' });
       out.push(...audit());
@@ -711,7 +712,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       g.strokeStyle = '#5a5140'; g.strokeRect(X(-SZ), Z(-SZ), 2 * SZ * s, 2 * SZ * s);
       g.fillStyle = '#7d7358'; g.font = '10px sans-serif'; for (let v = -Math.floor(SZ / 10) * 10; v < SZ; v += 10) { g.fillText(v + '', X(v) + 2, Z(-SZ) - 3); if (v) g.fillText(v + '', 1, Z(v) - 2); }
       rows.forEach((r, i) => {
-        g.globalAlpha = S.has(i) ? 1 : vis(r) ? 0.8 : 0.12; g.fillStyle = r.tint || COLORS[r.kind] || '#8a7a5a';
+        g.globalAlpha = (S.has(i) ? 1 : vis(r) ? 0.8 : 0.12) * (r.roof && !S.has(i) ? 0.4 : 1); g.fillStyle = r.tint || (r.roof ? COLORS.roof : COLORS[r.kind]) || '#8a7a5a'; // (ceilings are drawn see-through)
         g.fillRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * s, r.d * s);
         if (r.ramp) { // light at the high end, dark at the low end, an arrow up the slope
           const px = r.ramp === 'px' || r.ramp === 'nx', up = r.ramp === 'px' || r.ramp === 'pz' ? 1 : -1;
@@ -759,7 +760,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       if (mode === 'spawns') {
         if (!m.custom) { say('Spawn points can be edited on your own maps: press “Copy to my maps” first.'); return; }
         const list = spList(); let hi2 = -1; list.forEach((sp, i) => { if (Math.hypot(X(sp.x) - px, Z(sp.z) - py) < 11) hi2 = i; });
-        if (hi2 < 0) { const cap = FFA ? 24 : 8; if (list.length >= cap) { say(`Up to ${cap} spawn points.`); return; } list.push(FFA ? { x: sn(wx(px)), z: sn(wz(py)) } : { x: sn(wx(px)), z: sn(wz(py)), yaw: 0 }); hi2 = list.length - 1; ssel = hi2; drag = { kind: 'spawn', added: true }; refresh(true); return; }
+        if (hi2 < 0) { const cap = FFA ? 40 : 8; if (list.length >= cap) { say(`Up to ${cap} spawn points.`); return; } list.push(FFA ? { x: sn(wx(px)), z: sn(wz(py)) } : { x: sn(wx(px)), z: sn(wz(py)), yaw: 0 }); hi2 = list.length - 1; ssel = hi2; drag = { kind: 'spawn', added: true }; refresh(true); return; }
         ssel = hi2; drag = { kind: 'spawn', ox: wx(px) - list[hi2].x, oz: wz(py) - list[hi2].z }; refresh(true); return;
       }
       const h = hit(px, py), x = wx(px), z = wz(py);
@@ -840,18 +841,22 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
             const t2 = twinMap([one]);
             r.kind = ks.value;
             if (r.kind === 'ramp') { r.ramp = r.ramp || 'px'; r.y0 = 0; r.h = Math.min(r.h, 2); } else delete r.ramp;
-            if (r.kind === 'walkway') { r.y0 = r.y0 || 2.6; r.h = Math.max(r.h, r.y0 + 0.4); } else if (r.kind !== 'ramp') delete r.y0;
+            if (r.kind === 'walkway') { r.y0 = r.y0 || 2.6; r.h = Math.max(r.h, r.y0 + 0.4); } else { delete r.roof; if (r.kind !== 'ramp') delete r.y0; }
             syncTwins(t2); commit();
           };
           const kr = $el('label', 'dsideRow', 'Kind'); kr.appendChild(ks); side.appendChild(kr);
           const tr = $el('label', 'dsideRow', 'Tint'), ti = document.createElement('input'); ti.type = 'color'; ti.value = hex6(r.tint || '#ffffff'); ti.title = 'Colour of this piece (multiplies its texture); Clear for the style default';
           ti.onchange = () => { const t2 = twinMap([one]); r.tint = ti.value === '#ffffff' ? undefined : ti.value; if (!r.tint) delete r.tint; syncTwins(t2); commit(); };
           const tc = $el('button', '', 'Clear'); tc.onclick = () => { const t2 = twinMap([one]); delete r.tint; syncTwins(t2); commit(); }; tr.append(ti, tc); side.appendChild(tr);
-          side.append(num('X', 'cx', -80, 80, 0.5), num('Z', 'cz', -80, 80, 0.5), num('Wide', 'w', 0.5, 80, 0.5), num('Deep', 'd', 0.5, 80, 0.5), num(r.ramp ? 'High end' : r.y0 ? 'Top' : 'High', 'h', 0.4, 8, 0.25));
+          side.append(num('X', 'cx', -80, 80, 0.5), num('Z', 'cz', -80, 80, 0.5), num('Wide', 'w', 0.5, 80, 0.5), num('Deep', 'd', 0.5, 80, 0.5), num(r.ramp ? 'High end' : r.y0 ? 'Top' : 'High', 'h', 0.4, 20, 0.25));
           if (r.ramp) {
             const ds = document.createElement('select'); for (const [v, l] of DIRS) { const o = document.createElement('option'); o.value = v; o.textContent = l; ds.appendChild(o); } ds.value = r.ramp; ds.onchange = () => { const t2 = twinMap([one]); r.ramp = ds.value; syncTwins(t2); commit(); };
-            const dr = $el('label', 'dsideRow', 'Direction'); dr.appendChild(ds); side.append(dr, num('Low end', 'y0', 0, 7, 0.25), $el('div', 'dim', 'Players walk up it from the low end (R turns it). It must be at least as long as it is high.'));
-          } else if (r.y0) side.append(num('Underside', 'y0', 2.2, 7.5, 0.25), $el('div', 'dim', 'Players walk under it and can stand on top. The underside must be at least 2.2 m up.'));
+            const dr = $el('label', 'dsideRow', 'Direction'); dr.appendChild(ds); side.append(dr, num('Low end', 'y0', 0, 19, 0.25), $el('div', 'dim', 'Players walk up it from the low end (R turns it). It must be at least as long as it is high. Low end = high end makes a raised floor you step onto.'));
+          } else if (r.y0) {
+            const rf = $el('label', 'dsideRow', 'Ceiling'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!r.roof; cb.title = 'A ceiling or lintel: nothing is meant to stand on it, so bots do not use its top as a floor';
+            cb.onchange = () => { const t2 = twinMap([one]); if (cb.checked) r.roof = true; else delete r.roof; syncTwins(t2); commit(); }; rf.appendChild(cb);
+            side.append(num('Underside', 'y0', 2.2, 19.5, 0.25), rf, $el('div', 'dim', 'Players walk under it and can stand on top. The underside must be at least 2.2 m up.'));
+          }
         } else side.appendChild($el('div', 'dim', 'Several pieces: drag to move them together, arrows nudge them.'));
         row.append(dup, tw, del); side.appendChild(row);
       }
@@ -896,7 +901,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const importText = (text) => {
       try {
         const j = JSON.parse(text); const list = Array.isArray(j) ? j : j && j.walls; if (!Array.isArray(list)) throw 0;
-        const ok = list.map((w) => cleanWallPiece({ minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3, ramp: w.ramp, y0: +w.y0 || 0, kind: w.kind, tint: w.tint }, SZ + 4)).filter((c) => c.wall).map((c) => c.wall);
+        const ok = list.map((w) => cleanWallPiece({ minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3, ramp: w.ramp, y0: +w.y0 || 0, kind: w.kind, roof: w.roof, tint: w.tint }, SZ + 4)).filter((c) => c.wall).map((c) => c.wall);
         if (!ok.length && list.length) throw 0;
         rows = toRows(ok); S = new Set(); let extra = '';
         const pts = (a, yaw) => (Array.isArray(a) ? a.slice(0, yaw ? 8 : 24).filter((p) => Math.abs(+p.x) <= SZ && Math.abs(+p.z) <= SZ).map((p) => ({ x: +p.x, z: +p.z, ...(yaw ? { yaw: +p.yaw || 0 } : {}) })) : []);

@@ -115,6 +115,7 @@ export function cleanActive(raw, ids) {
 }
 
 /** A custom map from the editor: its look comes from the built-in map `from`; walls are checked against that map's size. */
+export const MAX_FFA_SPAWNS = 40; // free-for-all spawn points on one map
 export function cleanCustomMap(raw, MAPS) {
   if (!raw || typeof raw !== 'object') return { error: 'Nothing to save.' };
   const from = MAPS[raw.from] ? raw.from : LEGACY_MAPS[raw.from]; // a map that was retired is saved on the one that replaced it
@@ -136,6 +137,6 @@ export function cleanCustomMap(raw, MAPS) {
     }
     return r.length ? r : undefined;
   };
-  if (base.ffa) { const f = pts(raw.ffaSpawns, false, 24); if (f) out.ffaSpawns = f; } else { const t = pts(raw.spawns, true, 8); if (t) out.spawns = t; }
+  if (base.ffa) { const f = pts(raw.ffaSpawns, false, MAX_FFA_SPAWNS); if (f) out.ffaSpawns = f; } else { const t = pts(raw.spawns, true, 8); if (t) out.spawns = t; }
   return out;
 }

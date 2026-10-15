@@ -128,7 +128,7 @@ export function cleanBrain(raw) {
       const out = emptyMap(id);
       if (m.params && typeof m.params === 'object') for (const k of MAP_PARAM_IDS) if (m.params[k] !== undefined) out.params[k] = round4(clampParam(k, m.params[k]));
       const len = heatSize(id);
-      if (m.heat) { out.heat.fights = cleanInts(m.heat.fights, len * len); out.heat.kills = cleanInts(m.heat.kills, len * len); }
+      if (m.heat && m.heat.fights && m.heat.kills && m.heat.fights.length === len * len && m.heat.kills.length === len * len) { out.heat.fights = cleanInts(m.heat.fights, len * len); out.heat.kills = cleanInts(m.heat.kills, len * len); } // (a map that changed size, like Dust 2, forgets heat learned on its old layout)
       for (const k of ['fights', 'kills', 'dist']) if (m.n && finite(+m.n[k]) && +m.n[k] > 0) out.n[k] = Math.round(+m.n[k]);
       b.maps[id] = out;
     }

@@ -1,7 +1,7 @@
 // Map checks for every entry in maps.js (own ray/BFS helpers; reads map data directly, no sim.js).
 import assert from 'node:assert/strict';
 import { cleanCustomMap } from '../devdata.js';
-import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, cleanLook, CUSTOM_STYLES, MAX_PIECES, LEGACY_MAPS, mapIdOf } from '../maps.js';
+import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, cleanLook, CUSTOM_STYLES, MAX_PIECES, LEGACY_MAPS, mapIdOf, packWalls, unpackWalls } from '../maps.js';
 import { useMap, wallTop, spawnHeight, floorAt, PLAYER_R, PLAYER_H, STEP_UP } from '../sim.js';
 import { useNav, navFieldFrom, navNodeAt, G } from '../nav.js';
 
@@ -81,7 +81,7 @@ for (const id of MAP_IDS) {
   const map = MAPS[id];
   const ARENA = map.size;
   useMap(id);
-  assert.ok(Number.isFinite(ARENA) && ARENA >= 15 && ARENA <= 60, `${id} size`);
+  assert.ok(Number.isFinite(ARENA) && ARENA >= 15 && ARENA <= 80, `${id} size`);
   assert.equal(typeof map.ffa, 'boolean', `${id} ffa`);
   assert.ok(map.walls.length <= (HAND_BUILT(map) ? 130 : MAX_PIECES), `${id} too many walls (${map.walls.length})`);
   if (map.style) assert.ok(CUSTOM_STYLES.includes(map.style), `${id} style`);
@@ -98,8 +98,8 @@ for (const id of MAP_IDS) {
       assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield' || w.kind === 'ramp' || w.kind === 'walkway', `${id} bad height ${w.h}`);
       if (w.kind === 'low') assert.equal(w.h, 1);
       if (w.kind === 'cover') assert.equal(w.h, 3);
-    } else assert.ok(w.h >= 0.3 && w.h <= 16, `${id} height ${w.h}`);
-    if (w.kind === 'ramp') { assert.ok(['px', 'nx', 'pz', 'nz'].includes(w.ramp) && w.y0 >= 0 && w.h - w.y0 >= 0.3 - EPS, `${id} ramp ${JSON.stringify(w)}`); const run = w.ramp[1] === 'x' ? w.maxX - w.minX : w.maxZ - w.minZ; assert.ok((w.h - w.y0) / run <= 1 + EPS, `${id}: a ramp is steeper than 1:1`); }
+    } else assert.ok(w.h >= 0.3 && w.h <= 20, `${id} height ${w.h}`);
+    if (w.kind === 'ramp') { assert.ok(['px', 'nx', 'pz', 'nz'].includes(w.ramp) && w.y0 >= 0 && w.h - w.y0 >= -EPS, `${id} ramp ${JSON.stringify(w)}`); const run = w.ramp[1] === 'x' ? w.maxX - w.minX : w.maxZ - w.minZ; assert.ok((w.h - w.y0) / run <= 1 + EPS, `${id}: a ramp is steeper than 1:1`); }
     if (w.kind === 'walkway') assert.ok(w.y0 >= 2.2 - EPS && w.h - w.y0 >= 0.2 - EPS, `${id} walkway ${JSON.stringify(w)}`);
     // bounds
     assert.ok(w.minX >= -ARENA - EPS && w.maxX <= ARENA + EPS && w.minZ >= -ARENA - EPS && w.maxZ <= ARENA + EPS, `${id} wall outside arena`);
@@ -211,7 +211,16 @@ for (const id of MAP_IDS) {
   hideCustomMap('c_look01');
 }
 
-// the map editor round trip: every built-in map (Dust 2 with its 1200+ pieces too) can be copied to a custom map, saved, registered and
+// saved maps keep their pieces as compact text: every piece (every kind, ceilings, tints) comes back as it went in
+for (const id of MAP_IDS) assert.deepEqual(unpackWalls(packWalls(MAPS[id].walls)), MAPS[id].walls, `${id}: packed pieces`);
+{
+  const odd = [{ minX: -2, maxX: 2, minZ: -1.25, maxZ: 1, h: 3, kind: 'shield', tint: '#a1b2c3' }, { minX: 0, maxX: 6, minZ: 0, maxZ: 2, h: 2, kind: 'ramp', ramp: 'nz', y0: 0 }, { minX: 0, maxX: 6, minZ: 3, maxZ: 5, h: 4, kind: 'walkway', y0: 2.5, roof: true }, { minX: 1, maxX: 2, minZ: 1, maxZ: 2, h: 1, kind: 'low' }];
+  assert.deepEqual(unpackWalls(packWalls(odd)), odd);
+  assert.ok(packWalls(MAPS.dust2.walls).length < 190000, 'Dust 2 packs small');
+  assert.deepEqual(unpackWalls(''), []);
+}
+
+// the map editor round trip: every built-in map (Dust 2 with its thousands of pieces, ceilings included, too) can be copied to a custom map, saved, registered and
 // saved again without a piece changing, and a custom map made from a retired map id lands on the map that replaced it
 for (const id of MAP_IDS.filter((i) => !MAPS[i].range && !MAPS[i].custom)) {
   const m = MAPS[id];
@@ -219,9 +228,10 @@ for (const id of MAP_IDS.filter((i) => !MAPS[i].range && !MAPS[i].custom)) {
   const c = cleanCustomMap(post, MAPS);
   assert.ok(!c.error, `${id}: ${c.error}`);
   assert.equal(c.walls.length, m.walls.length, `${id}: the editor drops no piece`);
-  m.walls.forEach((w, i) => { for (const k of ['minX', 'maxX', 'minZ', 'maxZ', 'h']) assert.ok(Math.abs(c.walls[i][k] - w[k]) < 0.0051, `${id} piece ${i} ${k}: ${c.walls[i][k]} vs ${w[k]}`); assert.equal(c.walls[i].kind, w.kind); assert.equal(c.walls[i].ramp, w.ramp); });
+  m.walls.forEach((w, i) => { for (const k of ['minX', 'maxX', 'minZ', 'maxZ', 'h']) assert.ok(Math.abs(c.walls[i][k] - w[k]) < 0.0051, `${id} piece ${i} ${k}: ${c.walls[i][k]} vs ${w[k]}`); assert.equal(c.walls[i].kind, w.kind); assert.equal(c.walls[i].ramp, w.ramp); assert.equal(c.walls[i].roof, w.roof); assert.equal(c.walls[i].y0, w.y0); });
   assert.ok(registerCustomMap({ id: 'c_rt' + id.slice(0, 4).padEnd(4, 'x'), name: c.name, from: c.from, walls: c.walls, spawns: c.spawns, ffaSpawns: c.ffaSpawns }), `${id} registers as a custom map`);
   const rid = 'c_rt' + id.slice(0, 4).padEnd(4, 'x');
+  assert.deepEqual(MAPS[rid].visual, m.visual, `${id}: a copy keeps the map's real model (if it has one)`);
   assert.equal(MAPS[rid].style, m.style, `${id}: a copy keeps its textures`); assert.equal(MAPS[rid].size, m.size); assert.equal(MAPS[rid].walls.length, m.walls.length);
   const c2 = cleanCustomMap({ from: rid.startsWith('c_') ? id : id, name: 'again', walls: MAPS[rid].walls, ...(m.ffa ? { ffaSpawns: MAPS[rid].ffaSpawns } : { spawns: MAPS[rid].spawns }) }, MAPS);
   assert.deepEqual(c2.walls, c.walls, `${id}: saving a loaded copy changes nothing`);

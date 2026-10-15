@@ -41,5 +41,22 @@ try {
   const a = await j('/api/admin/maps/avail', { off: { cellblock: { m2: false, quick: 'x' }, ghost: { m2: false } } }, boss);
   assert.ok(a.ok); assert.deepEqual(a.off, { cellblock: { m2: false } });
   assert.deepEqual((await j('/api/tuning')).mapoff, { cellblock: { m2: false } });
+  // Dust 2 is thousands of pieces: saving a copy and editing the built-in map both work, are kept compactly, and survive a restart
+  const d2 = MAPS.dust2, big = await j('/api/admin/custommap', { from: 'dust2', name: 'Dust copy', walls: d2.walls.map((w) => ({ ...w })), ffaSpawns: d2.ffaSpawns }, boss);
+  assert.ok(big.ok, JSON.stringify(big).slice(0, 200)); assert.equal(big.map.walls.length, d2.walls.length); assert.equal(big.map.ffaSpawns.length, d2.ffaSpawns.length);
+  const ed = await j('/api/admin/maps', { id: 'dust2', walls: d2.walls.map((w) => (w.minX === d2.walls[0].minX && w.minZ === d2.walls[0].minZ ? { ...w, h: 4 } : { ...w })) }, boss);
+  assert.ok(ed.ok, JSON.stringify(ed).slice(0, 200));
+  await new Promise((r) => setTimeout(r, 800)); // (the store writes a moment after a change)
+  const kept = fs.readdirSync(ddir).map((f) => fs.statSync(path.join(ddir, f)).size).reduce((a, b) => a + b, 0);
+  assert.ok(kept < 700000, `the saved maps take ${kept} bytes`);
+  srv.kill(); await new Promise((r) => setTimeout(r, 400));
+  const srv2 = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port), DATA_DIR: ddir, OWNER_USERS: 'boss', ADMIN_KEY: '' }, stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 60; i++) { try { await fetch(B + '/api/tuning'); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
+    const t2 = await j('/api/tuning');
+    assert.equal(t2.custom[big.map.id].walls.length, d2.walls.length, 'the copy is back after a restart');
+    assert.deepEqual(t2.custom[big.map.id].walls[100], d2.walls[100]); assert.ok(t2.custom[big.map.id].walls.some((w) => w.roof), 'ceilings keep their mark');
+    assert.equal(t2.maps.dust2.length, d2.walls.length, 'the edited built-in map is back after a restart');
+  } finally { srv2.kill(); }
   console.log('mapsrv: ok');
 } finally { srv.kill(); fs.rmSync(ddir, { recursive: true, force: true }); }
