@@ -225,7 +225,84 @@ export function handNum(side, key, k = 0) {
 }
 /** One body's own grip offset, added on top of the pistol's placement (so a bulky body can hold it a bit differently). */
 export const GRIP_FIELDS = Object.fromEntries(['size', 'px', 'py', 'pz', 'rx', 'ry', 'rz'].map((k) => [k, [GUN_FIELDS[k][0].replace('Pistol', 'Grip'), GUN_FIELDS[k][1], GUN_FIELDS[k][2], GUN_FIELDS[k][3], GUN_FIELDS[k][4], 'This body only. ' + GUN_FIELDS[k][5]]]));
+
+/** Hand targets for the kinetic posing (rigkin.js): the hand's place in metres relative to the shoulder joint in the chest's frame (x left, y up, z forward), its turn in degrees and the elbow hint
+ *  (a point, same frame). Where a hand has these numbers it is solved with IK; without them the older arm numbers (HOLD_FIELDS) drive it as before. key: [label, min, max, step, default, hint]. */
+export const IK_FIELDS = {
+  x: ['Hand left / right (m)', -0.8, 0.8, 0.001, 0, 'Sideways from the shoulder (left of the soldier is positive).'],
+  y: ['Hand up / down (m)', -0.8, 0.8, 0.001, 0, 'Up from the shoulder joint.'],
+  z: ['Hand forward / back (m)', -0.8, 0.8, 0.001, 0, 'Forward from the shoulder joint.'],
+  rx: ['Hand tilt (°)', -180, 180, 1, 0, 'Turns the hand about the side-to-side line.'],
+  ry: ['Hand turn (°)', -180, 180, 1, 0, 'Turns the hand about the up line.'],
+  rz: ['Hand roll (°)', -180, 180, 1, 0, 'Rolls the hand.'],
+  ex: ['Elbow hint sideways (m)', -0.8, 0.8, 0.001, 0, 'Where the elbow points, sideways.'],
+  ey: ['Elbow hint up / down (m)', -0.8, 0.8, 0.001, 0, 'Where the elbow points, up or down.'],
+  ez: ['Elbow hint forward / back (m)', -0.8, 0.8, 0.001, 0, 'Where the elbow points, forward or back.'],
+};
+/** The support hand with a skill ready can sit on the pistol (`lk` 1, its x y z rx ry rz are then in the pistol's frame, so it follows the gun) or hang free on the body (`lk` 0). */
+export const IK_LOCK_DEFAULT = 1;
+/** Foot targets: how far each planted foot is moved from where the walk puts it (metres), and how much the back, the shoulder and the head join in. */
+export const FOOT_FIELDS = { x: ['Foot left / right (m)', -0.3, 0.3, 0.001, 0, ''], y: ['Foot up / down (m)', -0.2, 0.4, 0.001, 0, ''], z: ['Foot forward / back (m)', -0.4, 0.4, 0.001, 0, ''] };
+export const KIN_FIELDS = {
+  torso: ['Back helps a far reach', 0, 1.5, 0.05, 1, 'How far the back leans and twists to help a far reach (0 keeps the back as animated).'],
+  shrug: ['Shoulder shrug', 0, 1.5, 0.05, 1, 'How far the shoulder lifts and rolls forward for a far reach.'],
+  head: ['Head keeps looking', 0, 1, 0.05, 0.85, 'How much the head keeps looking where it did while the back turns.'],
+};
+
+/** Finger numbers (per hand): key -> [label, min, max, step, hint]. i m r p: index, middle, ring and little finger curl; t: thumb curl; o: thumb across the palm; s: spread. */
+export const FINGER_FIELDS = {
+  i: ['Index finger curl', -0.8, 1.6, 0.02, 'How far the index finger curls round (0 is as modelled, 1 is a tight curl).'],
+  m: ['Middle finger curl', -0.8, 1.6, 0.02, 'How far the middle finger curls.'],
+  r: ['Ring finger curl', -0.8, 1.6, 0.02, 'How far the ring finger curls.'],
+  p: ['Little finger curl', -0.8, 1.6, 0.02, 'How far the little finger curls.'],
+  t: ['Thumb curl', -0.6, 1.5, 0.02, 'How far the thumb bends in.'],
+  o: ['Thumb across the palm', -1, 1, 0.02, 'Brings the thumb across the palm (opposition) or out to the side.'],
+  s: ['Spread between fingers', -1, 1, 0.02, 'Fans the fingers apart (negative squeezes them together).'],
+};
+/** Grip presets: [label, numbers]. */
+export const GRIP_PRESETS = {
+  relaxed: ['Relaxed', { i: 0.25, m: 0.3, r: 0.35, p: 0.4, t: 0.15, o: 0.1, s: 0.05 }],
+  pistol: ['Pistol grip', { i: 0.3, m: 0.98, r: 1.04, p: 1.06, t: 0.3, o: 0.3, s: 0 }],
+  trigger: ['Trigger finger extended', { i: -0.25, m: 0.98, r: 1.04, p: 1.06, t: 0.3, o: 0.3, s: 0 }],
+  cup: ['Two-hand cup', { i: 0.95, m: 1.0, r: 1.05, p: 1.05, t: 0.45, o: 0.45, s: 0 }],
+  fist: ['Fist', { i: 1.35, m: 1.4, r: 1.4, p: 1.4, t: 0.9, o: 0.5, s: -0.2 }],
+  open: ['Open', { i: -0.4, m: -0.4, r: -0.4, p: -0.4, t: -0.3, o: -0.5, s: 0.7 }],
+};
+/** The numbers a hand has before anyone edits it: the shooting hand holds the pistol grip, the free hand is relaxed, and the support hand cups the grip when a skill is ready. */
+export const FINGER_DEFAULT = {
+  rest: { r: GRIP_PRESETS.pistol[1], l: GRIP_PRESETS.relaxed[1] },
+  ready: { r: GRIP_PRESETS.pistol[1], l: GRIP_PRESETS.cup[1] },
+};
+/** How much more closed a body's own glove is at rest (the Raider's hands are modelled as fists): added to every curl so 'relaxed' still looks relaxed. */
+export const FINGER_BIAS = { raider: -0.55 };
+
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/** The hand targets, foot targets, finger numbers and the kinetic options of one state, inside their bounds ({ ik, fingers, kin }). */
+function cleanKin(raw, state) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const ik = {};
+  for (const h of ['r', 'l']) {
+    const o = raw.ik && raw.ik[h]; if (!o || typeof o !== 'object') continue;
+    if (![o.x, o.y, o.z].every((v) => typeof v === 'number' && Number.isFinite(v))) continue; // a hand target needs its place
+    const r = {}; for (const [k, f] of Object.entries(IK_FIELDS)) { const v = Number(o[k]); if (Number.isFinite(v) && (['x', 'y', 'z'].includes(k) || Math.abs(v - f[4]) > 1e-9)) r[k] = clampTo(v, f[1], f[2]); }
+    if (h === 'l' && o.lk === 0) r.lk = 0;
+    ik[h] = r;
+  }
+  for (const h of ['fr', 'fl']) { const o = raw.ik && raw.ik[h]; if (!o || typeof o !== 'object') continue; const r = {}; for (const [k, f] of Object.entries(FOOT_FIELDS)) { const v = Number(o[k]); if (Number.isFinite(v) && Math.abs(v) > 1e-9) r[k] = clampTo(v, f[1], f[2]); } if (Object.keys(r).length) ik[h] = r; }
+  if (Object.keys(ik).length) out.ik = ik;
+  const fingers = {};
+  for (const h of ['r', 'l']) {
+    const o = raw.fingers && raw.fingers[h]; if (!o || typeof o !== 'object') continue; const d = FINGER_DEFAULT[state][h], r = {};
+    for (const [k, f] of Object.entries(FINGER_FIELDS)) { const v = Number(o[k]); if (Number.isFinite(v) && Math.abs(v - d[k]) > 1e-9) r[k] = clampTo(v, f[1], f[2]); }
+    if (Object.keys(r).length) fingers[h] = r;
+  }
+  if (Object.keys(fingers).length) out.fingers = fingers;
+  if (state === 'rest') { const kin = {}; for (const [k, f] of Object.entries(KIN_FIELDS)) { const v = Number(raw.kin && raw.kin[k]); if (Number.isFinite(v) && Math.abs(v - f[4]) > 1e-9) kin[k] = clampTo(v, f[1], f[2]); } if (Object.keys(kin).length) out.kin = kin; }
+  return out;
+}
+/** A hand's finger numbers with the defaults of its state filled in. */
+export function fingerNums(store, state, hand) { const d = FINGER_DEFAULT[state][hand], o = (store && store.fingers && store.fingers[hand]) || {}; const r = {}; for (const k of Object.keys(FINGER_FIELDS)) r[k] = typeof o[k] === 'number' ? o[k] : d[k]; return r; }
 /** Only known numbers inside their bounds survive: { bones: {name: {rx..}}, pose: {...}, style: {...} } (degrees as the editor shows them). */
 export function cleanRig(raw) {
   const out = {};
@@ -241,8 +318,9 @@ export function cleanRig(raw) {
     for (const [k, f] of Object.entries(fields)) { const v = Number(o[k]); if (Number.isFinite(v) && Math.abs(v - f[4]) > 1e-9) r[k] = clampTo(v, f[1], f[2]); }
     if (Object.keys(r).length) out[name] = r;
   }
-  // the skill-ready (two-handed) state's own body-part and grip numbers
-  if (raw.ready && typeof raw.ready === 'object' && !raw._inner) { const rr = cleanRig({ bones: raw.ready.bones, grip: raw.ready.grip, _inner: true }); const o = {}; if (rr.bones) o.bones = rr.bones; if (rr.grip) o.grip = rr.grip; if (Object.keys(o).length) out.ready = o; }
+  { const k = cleanKin(raw, 'rest'); for (const n of ['ik', 'fingers', 'kin']) if (k[n]) out[n] = k[n]; }
+  // the skill-ready (two-handed) state's own body-part, grip, hand-target and finger numbers
+  if (raw.ready && typeof raw.ready === 'object' && !raw._inner) { const rr = cleanRig({ bones: raw.ready.bones, grip: raw.ready.grip, _inner: true }); const o = {}; if (rr.bones) o.bones = rr.bones; if (rr.grip) o.grip = rr.grip; const k = cleanKin(raw.ready, 'ready'); if (k.ik) o.ik = k.ik; if (k.fingers) o.fingers = k.fingers; if (Object.keys(o).length) out.ready = o; }
   return out;
 }
 /** Older saves had one set of body-part, grip and pistol numbers for every pose. Give the skill-ready state a copy of them once, so both states start the same and are independent from then on. */

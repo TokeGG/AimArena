@@ -7,7 +7,8 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
 import { phaseRate } from './rigloco.js';
-import { setFx, setGun, setHands, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS } from './rigfx.js';
+import { setFx, setGun, setHands, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, KIN_FIELDS, fingerNums, FINGER_BIAS } from './rigfx.js';
+import { Kinetic, fkWrist, fkElbow, poleFromElbow, findFingers, poseFingers, defaultPole, matFrom, eulerDegToQ } from './rigkin.js';
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
@@ -22,6 +23,8 @@ export const RIFLE_HOLD = { r: { x: -1.45, z: 0.12, e: -0.55 }, l: { x: -1.38, z
 export const PISTOL_REST = { r: { x: -1.45, z: 0.5, e: -0.15 }, walk: 0.3, grace: 0 };
 export const KNIGHT_HEIGHT = 1.85; // Aim's hitbox is 1.8 high
 
+/** Bump when the .pak files change (the soldiers got finger bones in revision 2): the address changes, so a browser holding the old files fetches the new ones. */
+const MODEL_REV = 2;
 const assets = {}, failedKeys = {}, loadings = {};
 /** The rigged player models (MMO's files): key → file and how that body moves (MMO's own tuning for each). The other looks keep the procedural body. */
 const ASSASSIN_STYLE = { bounce: 1.1, sway: 1.25, lean: 1.5, crouch: 0.16, arms: 0.7, guard: 0.3, landing: 1.1, tuck: 1.3, cast: 'conceal', strike: 'stab' };
@@ -29,7 +32,7 @@ const SENTINEL_STYLE = { bounce: 0.45, sway: 1.3, lean: 0.5, arms: 0.55, float: 
 const BODIES = {
   urban: { file: 'ct-urban' },
   tactical: { file: 'ct-tactical' },
-  raider: { file: 't-raider' },
+  raider: { file: 't-raider', gripFit: { pz: 0.05, py: -0.01 } }, // its glove is modelled as a closed fist, so the pistol sits a little further into it
   shadow: { file: 't-shadow' },
 };
 /** The look ids that have a rigged body. */
@@ -49,7 +52,7 @@ export function loadKnight(key = 'urban') {
   if (!BODIES[key]) return Promise.resolve(false);
   if (assets[key] || failedKeys[key]) return Promise.resolve(!!assets[key]);
   if (!loadings[key]) {
-    loadings[key] = fetchModel(`/models/${BODIES[key].file}.glb`)
+    loadings[key] = fetchModel(`/models/${BODIES[key].file}.glb?v=${MODEL_REV}`)
       .then(async (buf) => {
         const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
         // decode the skin ourselves (an image element only needs blob: images): the loader's own decoder fetches a blob: url and a strict page policy can refuse that, which leaves the model plain white
@@ -174,10 +177,10 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   new THREE.Matrix4().copy(bones.hand_r.matrixWorld).invert().multiply(new THREE.Matrix4().makeTranslation(at.x, at.y, at.z)).decompose(hand.position, hand.quaternion, hand.scale);
   bones.hand_r.add(hand);
   // the pistol's placement in the palm: the dev's global numbers plus this body's own grip offset, on a group inside the hand group (the gun is added to it)
-  const gv = (k) => (cfg.gun && cfg.gun[k] !== undefined ? cfg.gun[k] : !cfg.shipped && knightCfgs.urban?.gun?.[k] !== undefined ? knightCfgs.urban.gun[k] : GUN_FIELDS[k][4]), pv = (k) => (cfg.grip && cfg.grip[k] !== undefined ? cfg.grip[k] : GRIP_FIELDS[k][4]);
+  const gv = (k) => (cfg.gun && cfg.gun[k] !== undefined ? cfg.gun[k] : !cfg.shipped && knightCfgs.urban?.gun?.[k] !== undefined ? knightCfgs.urban.gun[k] : GUN_FIELDS[k][4]), fit = (k) => (BODIES[key] && BODIES[key].gripFit && BODIES[key].gripFit[k]) || GRIP_FIELDS[k][4], pv = (k) => (cfg.grip && cfg.grip[k] !== undefined ? cfg.grip[k] : fit(k));
   const palm = new THREE.Group(); hand.add(palm);
   // the pistol's place in the palm for the one-handed hold and for the two-handed (skill ready) hold, each its own numbers; poseKnight blends them by how far the other hand is on the grip
-  const gvR = (k) => (cfg.gunReady && cfg.gunReady[k] !== undefined ? cfg.gunReady[k] : !cfg.shipped && knightCfgs.urban?.gunReady?.[k] !== undefined ? knightCfgs.urban.gunReady[k] : GUN_FIELDS[k][4]), pvR = (k) => (cfg.ready && cfg.ready.grip && cfg.ready.grip[k] !== undefined ? cfg.ready.grip[k] : GRIP_FIELDS[k][4]);
+  const gvR = (k) => (cfg.gunReady && cfg.gunReady[k] !== undefined ? cfg.gunReady[k] : !cfg.shipped && knightCfgs.urban?.gunReady?.[k] !== undefined ? knightCfgs.urban.gunReady[k] : GUN_FIELDS[k][4]), pvR = (k) => (cfg.ready && cfg.ready.grip && cfg.ready.grip[k] !== undefined ? cfg.ready.grip[k] : fit(k));
   const palmNums = (g, p) => [g('px') + p('px'), g('py') + p('py'), g('pz') + p('pz'), g('rx') + p('rx'), g('ry') + p('ry'), g('rz') + p('rz'), g('size') * p('size')];
   const palmRest = palmNums(gv, pv), palmReady = palmNums(gvR, pvR);
   const setPalm = (n) => { palm.position.set(n[0], n[1], n[2]); palm.rotation.set(n[3] * (Math.PI / 180), n[4] * (Math.PI / 180), n[5] * (Math.PI / 180)); palm.scale.setScalar(n[6]); };
@@ -209,10 +212,67 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
   anim.grip = 0; // the pistol starts in the one-handed hold; the other hand comes up when a skill is ready
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
-  group.userData = { bodyKey: key, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  const kin = buildKin(bones, cfg, key, hand, palm, anim.hold);
+  group.userData = { kin, bodyKey: key, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look) dressRigged(group, look, teamColor, key);
   return group;
 }
+
+
+// ---- kinetic posing (rigkin.js): hand targets solved with IK, the back and shoulder helping, and the fingers
+const _gm = new THREE.Matrix4(), _gb = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)), _gt = new THREE.Matrix4().makeTranslation(0, -0.64, -0.07);
+const _kv = new THREE.Vector3(), _kv2 = new THREE.Vector3(), _kq = new THREE.Quaternion(), _kq2 = new THREE.Quaternion(), _ke = new THREE.Euler(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), _go = new THREE.Vector3(1, 1, 1);
+/** What this body's saved numbers say about its arms and fingers: hand targets per state (from the IK numbers, or from the older hold numbers), the options and the finger bones. */
+function buildKin(bones, cfg, key, hand, palm, hold) {
+  const K = new Kinetic(bones, (out) => { hand.updateMatrix(); palm.updateMatrix(); out.copy(hand.matrix).multiply(palm.matrix).multiply(_gm.copy(_gt)).multiply(_gb); out.decompose(_gp, _kq, _gs); return out.compose(_gp, _kq, _go); });
+  const fin = findFingers(bones);
+  const ikR = cfg.ik && cfg.ik.r, ikRr = cfg.ready && cfg.ready.ik && cfg.ready.ik.r, ikL = cfg.ik && cfg.ik.l, ikLr = cfg.ready && cfg.ready.ik && cfg.ready.ik.l;
+  const hv = (k) => (cfg.hold && cfg.hold[k] !== undefined ? cfg.hold[k] : HOLD_FIELDS[k][4]);
+  const mk = (side, arm, o, fk, M) => { // { rel, Q, pole, M? }
+    const sp = { rel: new THREE.Vector3(), Q: new THREE.Quaternion(), pole: new THREE.Vector3(), M: null, lock: false };
+    if (o) { sp.rel.set(o.x, o.y, o.z); eulerDegToQ(o.rx || 0, o.ry || 0, o.rz || 0, sp.Q); if (o.ex !== undefined || o.ey !== undefined || o.ez !== undefined) sp.pole.set(o.ex || 0, o.ey || 0, o.ez || 0); else defaultPole(side, sp.pole); if (M && o.lk !== 0) { sp.lock = true; sp.M = matFrom(o); } }
+    else { fkWrist(arm, fk[0], fk[1], fk[2], sp.rel, sp.Q); fkElbow(arm, fk[0], fk[1], sp.pole); poleFromElbow(sp.pole, sp.rel, side, sp.pole); }
+    return sp;
+  };
+  const specs = {
+    rest: { r: mk(-1, K.r, ikR, [hv('r1x'), hv('r1z'), hv('r1e')]), l: mk(1, K.l, ikL, [-0.1, 0.06, -0.12], false) },
+    ready: { r: mk(-1, K.r, ikRr, [hv('rx'), hv('rz'), hv('re')]), l: mk(1, K.l, ikLr, [hv('lx'), hv('lz'), hv('le')], true) },
+  };
+  const o = cfg.kin || {};
+  const opt = { torso: o.torso ?? KIN_FIELDS.torso[4], shrug: o.shrug ?? KIN_FIELDS.shrug[4], headKeep: o.head ?? KIN_FIELDS.head[4], limits: true };
+  const fingers = { rest: { r: fingerNums(cfg, 'rest', 'r'), l: fingerNums(cfg, 'rest', 'l') }, ready: { r: fingerNums(cfg.ready, 'ready', 'r'), l: fingerNums(cfg.ready, 'ready', 'l') }, bias: FINGER_BIAS[key] || 0 };
+  const foot = { rest: [cfg.ik && cfg.ik.fl, cfg.ik && cfg.ik.fr], ready: [cfg.ready && cfg.ready.ik && cfg.ready.ik.fl, cfg.ready && cfg.ready.ik && cfg.ready.ik.fr] };
+  return { K, fin, specs, opt, rActive: !!(ikR || ikRr), lActive: !!(ikL || ikLr), fingers, foot, fn: { r: {}, l: {} }, lastK: -1, tmp: { r: { T: new THREE.Vector3(), Q: new THREE.Quaternion(), pole: new THREE.Vector3() }, l: { T: new THREE.Vector3(), Q: new THREE.Quaternion(), pole: new THREE.Vector3(), M: null } }, fkq: [0, 1, 2, 3].map(() => new THREE.Quaternion()) };
+}
+const lerpN = (a, b, k) => a + (b - a) * k;
+/** Run after the animator and the aim tilt: place the arms by their hand targets, then pose the fingers. */
+function applyKinetic(u) {
+  const kn = u.kin, g = Math.round(Math.max(0, Math.min(1, u.anim.grip || 0)) * 200) / 200;
+  if (kn.K.ok && (kn.rActive || kn.lActive)) {
+    const { K, specs, opt, tmp } = kn, a = u.anim, kick = a.rc > 0.001 ? a.rc * fxNum('shoot', 'kick') * (1 - 0.35 * a.crK * fxNum('shoot', 'steady')) : 0;
+    const sp = { r: null, l: null, lockLeft: false };
+    const pick = (side, arm, h) => {
+      const t = tmp[h], A = _kv.copy(arm.sh.position).add(arm.ua.position), r0 = specs.rest[h], r1 = specs.ready[h], k = h === 'r' ? g : g;
+      t.T.copy(r0.rel).lerp(r1.rel, k); t.Q.copy(r0.Q).slerp(r1.Q, k); t.pole.copy(r0.pole).lerp(r1.pole, k);
+      if (h === 'r' && kick) { _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), -0.32 * kick); t.T.applyQuaternion(_kq2); t.Q.premultiply(_kq2); }
+      t.T.add(A); t.pole.add(A); return t;
+    };
+    if (kn.rActive) sp.r = pick(-1, K.r, 'r');
+    const wl = kn.lActive ? g : 0;
+    if (wl > 0.001) { sp.l = pick(1, K.l, 'l'); const rd = specs.ready.l; if (rd.lock) { sp.lockLeft = true; sp.l.M = rd.M; } }
+    if (wl > 0.001 && wl < 0.999) for (let i = 0; i < 4; i++) kn.fkq[i].copy([K.l.sh, K.l.ua, K.l.fa, K.l.ha][i].quaternion);
+    K.frame(sp, opt);
+    if (wl > 0.001 && wl < 0.999) { const L = [K.l.sh, K.l.ua, K.l.fa, K.l.ha]; for (let i = 0; i < 4; i++) L[i].quaternion.copy(kn.fkq[i]).slerp(L[i].quaternion, wl); }
+  }
+  if (kn.fin) {
+    if (kn.lastK !== g) {
+      kn.lastK = g; const f = kn.fingers;
+      for (const h of ['r', 'l']) { const n = kn.fn[h]; for (const key of Object.keys(f.rest[h])) n[key] = lerpN(f.rest[h][key], f.ready[h][key], g); poseFingers(kn.fin[h], h === 'l' ? 1 : -1, n, f.bias); }
+    }
+  }
+}
+/** The foot offsets for the animator (left, right: metres), blended by how far the second hand is on the grip. */
+export function footOffsets(u, out) { const f = u.kin && u.kin.foot; if (!f) return false; const g = u.anim.grip || 0; for (let i = 0; i < 2; i++) { const a = f.rest[i] || {}, b = f.ready[i] || a; out[i * 3] = lerpN(a.x || 0, b.x || 0, g); out[i * 3 + 1] = lerpN(a.y || 0, b.y || 0, g); out[i * 3 + 2] = lerpN(a.z || 0, b.z || 0, g); } return true; }
 
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 /**
@@ -250,6 +310,7 @@ export function poseKnight(model, time, o = {}) {
   u.anim.crK = s.cr;
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   applyState(u, u.anim.grip || 0);
+  if (u.kin && u.kin.foot) footOffsets(u, u.anim.footOff);
   u.anim.gripForce = o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol
   const hurt = o.hurtAt !== undefined && o.hurtAt > -1e8 && time >= o.hurtAt ? time - o.hurtAt : -1; // seconds since the last hit on this body
   const recoil = o.recoilAt !== undefined && o.recoilAt > -1e8 ? Math.exp(-Math.max(0, time - o.recoilAt) * 14 * fxNum('shoot', 'settle')) * (time >= o.recoilAt ? 1 : 0) : 0; // 1 at the shot, then settles
@@ -265,6 +326,7 @@ export function poseKnight(model, time, o = {}) {
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
   if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 
   if (pit) tilt(u.anim, u.bones, 'head', -pit * 0.25);
+  if (u.kin) applyKinetic(u);
 }
 /** Blend the one-handed and the two-handed numbers (body parts and pistol place) by how far the other hand is on the grip. */
 function applyState(u, g) {

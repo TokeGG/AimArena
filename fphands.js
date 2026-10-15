@@ -3,6 +3,7 @@
 // exactly where other players see them grip it. One body per hand, so the dev's per-hand numbers (rigfx HAND_FIELDS) still move each hand on its own.
 import * as THREE from 'three';
 import { buildKnight, poseKnight } from './knight.js';
+import { handNum } from './rigfx.js';
 
 const BASIS = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)); // how the pistol sits in the palm (main.js makeEntity)
 const GUN_AT = new THREE.Vector3(0, -0.64, -0.07);
@@ -17,6 +18,7 @@ export const FIT = {
 const NO_FIT = { r: [0, 0, 0, 0, 0, 0], r2: [0, 0, 0, 0, 0, 0], l: [0, 0, 0, 0, 0, 0] };
 /** The support hand: where its wrist bone goes in the pistol's frame (x, y, z) and how the arm is turned about the wrist (degrees), per body (`l` in FIT is an extra nudge on top). */
 export const LEFT_AT = { urban: [-0.05, 0.05, 0.06, 0, 0, 0], tactical: [-0.05, 0.05, 0.06, 0, 0, 0], raider: [-0.05, -0.04, 0.07, 0, 0, 0], shadow: [-0.05, 0.05, 0.06, 0, 0, 0] };
+const FINGER_BONE = /^(thumb|index|middle|ring|pinky)_\d_[lr]$/;
 const _o = new THREE.Matrix4(), _e = new THREE.Euler(), _oq = new THREE.Quaternion(), _ov = new THREE.Vector3(), RAD = Math.PI / 180;
 const _a = new THREE.Matrix4(), _b = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 
@@ -30,7 +32,7 @@ function armsOnly(kn, side) {
     if (/^part_head|axe/i.test(m.name)) continue;
     const g = m.geometry, si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'), n = g.getAttribute('position').count, bones = m.skeleton.bones;
     const dom = new Array(n);
-    for (let i = 0; i < n; i++) { let k = 0; for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j; dom[i] = bones[si.getComponent(i, k)]?.name || ''; }
+    for (let i = 0; i < n; i++) { let k = 0; for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j; const nm = bones[si.getComponent(i, k)]?.name || ''; dom[i] = FINGER_BONE.test(nm) ? 'hand_' + nm.slice(-1) : nm; } // a finger bone counts as its hand: the fingers stay with the hand
     const idx = g.index ? g.index.array : Array.from({ length: n }, (_, i) => i);
     const hand = [], sleeve = [];
     for (let t = 0; t + 2 < idx.length; t += 3) {
@@ -55,6 +57,24 @@ function armsOnly(kn, side) {
     }
   }
   return mats;
+}
+
+const _iK = new THREE.Matrix4(), _iW = new THREE.Matrix4(), _iC = new THREE.Matrix4(), _iO = new THREE.Matrix4(), _iT = new THREE.Matrix4(), _iP = new THREE.Vector3(), _iQ = new THREE.Quaternion(), _iS = new THREE.Vector3(), _iE = new THREE.Vector3(), _iA = new THREE.Vector3(), _iX = new THREE.Euler();
+/** The dev's hand numbers for this hand (Models > First person: sideways, up, forward, tilt, turn, roll, in the pistol's frame) move the hand the way a person moves it: the arm is solved with IK
+ *  from a shoulder that stays where it was (it may shrug and the back may lean to help), instead of the whole arm sliding along. Nothing to do while the numbers are all zero. */
+function reachOffset(kn, side, k) {
+  const n = (key) => handNum(side, key, k);
+  const px = n('x'), py = n('y'), pz = n('z'), rx = n('rx'), ry = n('ry'), rz = n('rz');
+  if (!(Math.abs(px) + Math.abs(py) + Math.abs(pz) + Math.abs(rx) + Math.abs(ry) + Math.abs(rz) > 1e-6)) return;
+  const u = kn.userData, kin = u.kin; if (!kin || !kin.K.ok) return;
+  const arm = side === 'l' ? kin.K.l : kin.K.r, b = u.bones, inv = _iK.copy(kn.matrixWorld).invert();
+  _iW.copy(inv).multiply(b['hand_' + side].matrixWorld); _iC.copy(inv).multiply(b.chest.matrixWorld);
+  _iO.compose(_iP.set(px, py, pz), _iQ.setFromEuler(_iX.set(rx * RAD, ry * RAD, rz * RAD)), _iS.set(1, 1, 1));
+  _iT.copy(kn.matrix).invert().multiply(_iO).multiply(kn.matrix).multiply(_iW); // the wrist, moved the way the old rigid slide moved it
+  _iC.invert(); _iT.premultiply(_iC); _iT.decompose(_iP, _iQ, _iS);
+  _iE.setFromMatrixPosition(_iW.copy(inv).multiply(b['forearm_' + side].matrixWorld)).applyMatrix4(_iC);
+  arm.anchor(_iA); const pole = _iE.sub(_iA).multiplyScalar(1.6).add(_iA); // the elbow stays on the side it is on
+  kin.K.frame({ [side]: { T: _iP, Q: _iQ, pole } }, kin.opt);
 }
 
 /**
@@ -96,6 +116,7 @@ export function buildFpArms(key, look, teamColor = 0x3a7bd5) {
         kn.matrix.premultiply(_b);
       }
       kn.matrix.premultiply(_o); kn.matrixWorldNeedsUpdate = true;
+      reachOffset(kn, h === left ? 'l' : 'r', k);
     }
   };
   return rig;

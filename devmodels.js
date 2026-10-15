@@ -121,7 +121,7 @@ function reportCard(rep) {
   box.appendChild(info); return box;
 }
 
-const SCOPES = [['all', 'Everything of this body', SECTIONS], ['bones', 'Body parts only', ['bones']], ['hold', 'Gun hold only', ['hold']], ['grip', 'Grip offset only', ['grip']], ['feel', 'Pose and style', ['pose', 'style']]];
+const SCOPES = [['all', 'Everything of this body', SECTIONS], ['bones', 'Body parts only', ['bones']], ['hold', 'Gun hold only', ['hold']], ['grip', 'Grip offset only', ['grip']], ['feel', 'Pose and style', ['pose', 'style']], ['hands', 'Hand targets (IK) and fingers', ['ik', 'fingers', 'kin']], ['fingers', 'Fingers only', ['fingers']]];
 const BODY_COLOR = 0x25437d;
 
 // =============================================================== models page
@@ -274,7 +274,7 @@ function editorView(detail, ctx, slot, look) {
     for (const [id, label, tip] of [['third', 'Third person', 'The soldier as other players see it'], ['first', 'First person', 'The pistol and hands as you see them when you play: click the pistol or a hand to edit it']]) { const b = el('button', 'dsmall' + (viewNow() === id ? ' on' : ''), label); b.title = tip; b.onclick = () => setView(id); vb.appendChild(b); }
     vb.appendChild(el('small', 'dim', viewNow() === 'first' ? 'Click the pistol, the muzzle flash or a hand in the picture to pick it.' : 'Click a box or joint dot on the soldier to pick it.'));
   }
-  function ensureFp() { if (fp) return fp; fp = makeFpEditor({ el, root: draft.anim, state: stateNow, look: () => ({ model: look }), onEdit: (final) => { applyKnightAnim(draft.anim); refreshCount(); clearTimeout(timer); timer = setTimeout(() => { if (final) { hist.commit('Edit first person'); paintChanges(); syncUndo(); sliders && sliders(); } }, final ? 0 : 50); } }); fpHost.appendChild(fp.root); ctx.stages.push({ dispose() { fp && fp.dispose(); } }); window.__fp = fp; return fp; }
+  function ensureFp() { if (fp) return fp; fp = makeFpEditor({ el, root: draft.anim, bodyRoot: rigAnim, state: stateNow, look: () => ({ model: look }), onEdit: (final) => { applyKnightAnim(draft.anim); refreshCount(); clearTimeout(timer); timer = setTimeout(() => { if (final) { hist.commit('Edit first person'); paintChanges(); syncUndo(); sliders && sliders(); } }, final ? 0 : 50); } }); fpHost.appendChild(fp.root); ctx.stages.push({ dispose() { fp && fp.dispose(); } }); window.__fp = fp; return fp; }
   function setView(v) { ctx.editView = v; if (v === 'first') ensureFp(); mv.root.style.display = v === 'first' ? 'none' : ''; fpHost.style.display = v === 'first' ? '' : 'none'; paintView(); }
   win.body.append(viewBar);
   win.body.appendChild(stateBar);

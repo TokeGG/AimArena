@@ -292,7 +292,18 @@ export class ModelView {
     const front = el('button', 'dsmall', 'Front'); front.title = 'Look at the model from the front';
     front.onclick = () => { this.setSpin(false); const d = cam.position.distanceTo(c.target); c.target.set(0, 0.95, 0); cam.position.set(0, 1.15, d); c.update(); };
     const home = el('button', 'dsmall', '⌂ Reset view'); home.onclick = () => this.left.resetCamera();
-    bar.append(front, home); return bar;
+    const hand = el('select'); hand.title = 'Look closely at a hand and the pistol'; for (const [v, l] of [['', '🖐 Close-up…'], ['r:side', 'Gun hand: side'], ['r:back', 'Gun hand: from behind'], ['r:top', 'Gun hand: from above'], ['r:front', 'Gun hand: from the front'], ['l:side', 'Support hand: side'], ['l:back', 'Support hand: from behind'], ['l:top', 'Support hand: from above']]) hand.appendChild(new Option(l, v));
+    hand.onchange = () => { if (hand.value) { const [h, v] = hand.value.split(':'); this.closeUp(h, v); } hand.value = ''; };
+    bar.append(front, home, hand); return bar;
+  }
+  /** Put the camera close to a hand (r / l) from a side: 'side' (the outer side), 'back' (from behind the soldier), 'top', 'front'. Used by the close-up menu. */
+  closeUp(h = 'r', view = 'side', dist = 0.62) {
+    const b = this.bodies.left; if (!b) return; const kn = b.kn; kn.updateWorldMatrix(true, true); const bone = kn.userData.bones['hand_' + h]; if (!bone) return;
+    const at = bone.getWorldPosition(new THREE.Vector3()); const pal = kn.userData.pistol; if (pal && h === 'r') at.add(pal.getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
+    // the preview turns the soldier to face the camera (+Z in this view): its right hand is at -X... 'outer' is the side away from the body
+    const sgn = h === 'r' ? -1 : 1, dirs = { side: [sgn, 0.12, 0.05], back: [0.1 * sgn, 0.15, -1], top: [0.05 * sgn, 1, 0.12], front: [-0.15 * sgn, 0.1, 1] };
+    const d = new THREE.Vector3(...(dirs[view] || dirs.side)).normalize().multiplyScalar(dist);
+    this.setSpin(false); this.left.controls.target.copy(at); this.left.camera.position.copy(at).add(d); this.left.controls.update(); this.left.camera.updateMatrixWorld(true);
   }
   /** Build both bodies again (after an edit). */
   refresh(keepCamera = true) {
