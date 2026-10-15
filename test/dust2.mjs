@@ -226,16 +226,16 @@ const playSpace = (x, y, z) => {
     assert.equal((await fetch(B + '/models/arenas/dust2.glb')).status, 404, 'the unscrambled model is not served');
   } finally { srv.kill(); fs.rmSync(ddir, { recursive: true, force: true }); }
 }
-// ---- nobody is ever left outside the map: respawns land inside, and a player put outside is brought back
+// ---- nobody is ever left outside the map: respawns land inside, and a player left outside for a while is brought back (never teleported from a legitimate spot)
 {
   const { Room } = await import('../game.js');
   const r = new Room('ffa', 'dust2'); r.phase = 'live'; r.phaseT = 0;
   const f = nav.navFieldFrom(nav.navNodeAt(spawns[0].x, spawnHeight(spawns[0].x, spawns[0].z), spawns[0].z));
   const inside = (p) => f[nav.navNodeAt(p.x, p.y, p.z)] >= 0;
   for (let i = 0; i < 80; i++) { const v = r.players[i % r.players.length]; r.respawn(v); assert.ok(inside(v), `respawn ${i} landed outside at ${v.x},${v.y},${v.z}`); }
-  const v = r.players[0]; v.x = -70; v.z = 70; v.y = 0; // the flat ground beyond the map
+  const v = r.players[0]; v.x = -75; v.z = 74; v.y = 0; // the flat ground beyond the map
   assert.ok(r.outsideInterior(v), 'the outside is recognised');
-  for (let i = 0; i < 130; i++) r.step();
-  assert.ok(inside(v) && Math.hypot(v.x + 70, v.z - 70) > 5, 'a player found outside is put back at a spawn');
+  for (let i = 0; i < 480; i++) r.step(); // several checks in a row, so a legitimate odd spot never teleports anyone
+  assert.ok(inside(v) && Math.hypot(v.x + 75, v.z - 74) > 5, 'a player found outside is put back at a spawn');
 }
 console.log('dust2: ok');
