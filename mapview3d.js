@@ -54,7 +54,7 @@ export function mapView3D(getDef, opts = {}) {
     SZ = def.imp ? def.size : MAPS[def.from].size;
     const hasModel = def.imp ? !!def.model : !!MAPS[def.from].visual;
     modelBtn.style.display = hasModel ? '' : 'none';
-    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns, style: def.style, colors: def.colors, ...(def.imp ? { imp: true, size: def.size, ffa: !!def.ffa, spawns2: def.spawns2, model: def.model, cap: def.cap, ...(showModel ? {} : { visual: false }) } : {}), ...(!def.imp && hasModel ? (showModel ? { rev: MAPS[def.from].visual.rev } : { visual: false }) : {}) }); hideCustomMap(PREVIEW_ID);
+    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns, style: def.style, colors: def.colors, env: def.env, ...(def.imp ? { imp: true, size: def.size, ffa: !!def.ffa, spawns2: def.spawns2, model: def.model, cap: def.cap, ...(showModel ? {} : { visual: false }) } : {}), ...(!def.imp && hasModel ? (showModel ? { rev: MAPS[def.from].visual.rev } : { visual: false }) : {}) }); hideCustomMap(PREVIEW_ID);
     if (world) world.dispose();
     world = buildWorld(scene, PREVIEW_ID); world.setQuality(renderer, 'high');
     // keep the world first and the camera / overlay in the scene root (buildWorld adds its own group)

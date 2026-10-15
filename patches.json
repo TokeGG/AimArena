@@ -1,11 +1,23 @@
 [
  {
-  "version": "0.29.10",
+  "version": "0.29.11",
   "date": "2026-10-15",
-  "at": "2026-10-15T22:00:00Z",
+  "at": "2026-10-15T23:00:00Z",
   "title": "Animation support",
   "changes": [
    "Soldiers can now play full-body animation clips for standing, walking, running, strafing, jumping, getting hit and falling. Nothing changes until clips are added; the built-in motion is used for anything without one."
+  ]
+ },
+ {
+  "version": "0.29.10",
+  "date": "2026-10-15",
+  "at": "2026-10-15T22:00:00Z",
+  "title": "Map polish, part two",
+  "changes": [
+   "Cellblock has a new metal grating floor instead of the dotted one, so soldiers stand out clearly.",
+   "Glowing trim and wall lamps now run along the walls of the older team maps and the Practice Range.",
+   "Map picker pictures now show each map's sky and floor.",
+   "Custom maps can set their own fog, sun direction and sky colours in the map editor."
   ]
  },
  {
