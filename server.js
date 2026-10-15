@@ -16,6 +16,7 @@ import { ReplayRecorder, createReplayStore, unpackReplay, REPLAY_HZ } from './re
 import zlib from 'node:zlib';
 import * as SIM from './sim.js';
 import { createIconPacks, PACK_URL, PACK_ID, SLUG } from './iconpacks.js';
+import { validateClip, clipFacts, checkSourceHead, checkSourceName, cleanClipSlots, CLIP_LIMITS, CLIP_URL, CLIP_ID } from './clipdata.js';
 import { commitFiles, buildFiles, checkFiles, COMMIT_KINDS } from './ghcommit.js';
 import { writeZip } from './zipread.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
@@ -42,7 +43,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js', 'clipdata.js', 'clipretarget.js', 'clipplay.js', 'clipimport.js', 'clipui.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -146,6 +147,11 @@ function applyMapEdits(raw, fromStore = false) {
 let assetItems = []; // { id, kind: 'model'|'sound', name, type, bytes, by, t }
 let assetActive = { body: null, gun: null, sounds: {} };
 let animCfg = {};
+let clipItems = []; // uploaded animation clips: { id, name, bytes, frames, fps, dur, loop, rootSpeed, bones, by, t }; the clip itself is store key clip:<id>
+const clipIds = () => new Set(clipItems.map((c) => c.id));
+/** The animation numbers with the slot settings cut down to clips that exist. */
+const cleanAnimC = (raw, keep) => { const a = cleanAnim(raw); const cs = cleanClipSlots(keep !== undefined ? keep : raw && raw.clips, clipIds()); if (Object.keys(cs).length) a.clips = cs; else delete a.clips; return a; };
+const saveClips = () => store.set('cfg:clips', JSON.stringify(clipItems));
 let mapOffCfg = {}; // the owner's per-map switches (modes and queues), see maps.js applyMapOff
 let customMaps = {}; // id -> { id, name, from, walls }
 const saveAssets = () => store.set('cfg:assets', JSON.stringify({ items: assetItems, active: assetActive, anim: animCfg }));
@@ -153,7 +159,8 @@ const saveCustomMaps = () => store.set('cfg:custommaps', JSON.stringify(Object.f
 const idKinds = () => new Map(assetItems.map((a) => [a.id, a.kind]));
 const tuneReady = (async () => { try {
   await devReady; await iconPacks.ready;
-  const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = cleanAnim(a.anim); }
+  const aj = await store.get('cfg:assets'); if (aj) { const a = JSON.parse(aj); assetItems = Array.isArray(a.items) ? a.items : []; assetActive = cleanActive(a.active, idKinds()); animCfg = a.anim; }
+  { const cj0 = await store.get('cfg:clips'); if (cj0) { const l = JSON.parse(cj0); clipItems = Array.isArray(l) ? l.filter((c) => c && CLIP_ID.test(c.id)).slice(0, CLIP_LIMITS.total) : []; } animCfg = cleanAnimC(animCfg); }
   const cj = await store.get('cfg:custommaps'); if (cj) { customMaps = JSON.parse(cj) || {}; for (const d of Object.values(customMaps)) { if (typeof d.walls === 'string') d.walls = unpackWalls(d.walls); registerCustomMap(d); } }
   const oj = await store.get('cfg:mapoff'); if (oj) mapOffCfg = applyMapOff(JSON.parse(oj));
 } catch { /* defaults */ } try { const j = await store.get('cfg:spelltune'); if (j) applyTune(JSON.parse(j)); const rj = await store.get('cfg:rules'); if (rj) rulesTune = applyRules(JSON.parse(rj)); const mj = await store.get('cfg:mapedits'); if (mj) applyMapEdits(JSON.parse(mj), true); } catch { /* defaults */ } })();
@@ -311,7 +318,7 @@ async function handleAdmin(req, res, route) {
   if (sessionDev) { // a dev only gets the powers the owner left on for them (Permissions tab)
     const POWER_FOR = [[/^\/api\/admin\/(tuning|rules)$/, 'tuning'], [/^\/api\/admin\/(tuning|rules)$/, 'savelive'], [/^\/api\/admin\/(maps|custommap)/, 'maps'], [/^\/api\/admin\/(ban|unban)$/, 'moderate'],
       [/^\/api\/admin\/(announce|maintenance)$/, 'maintain'], [/^\/api\/admin\/players$/, 'players'], [/^\/api\/admin\/player$/, 'ratings'], [/^\/api\/admin\/playtime$/, 'time'], [/^\/api\/admin\/rename$/, 'rename'], [/^\/api\/admin\/replays?$/, 'replays'], [/^\/api\/admin\/botlevels$/, 'botadmin'], [/^\/api\/admin\/botnames$/, 'botnames'],
-      [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
+      [/^\/api\/admin\/clips?(\/|$)/, 'clips'], [/^\/api\/admin\/hudlayout$/, 'hudall'], [/^\/api\/admin\/botmatch$/, 'botmatch'], [/^\/api\/admin\/redeploy$/, 'redeploy'], [/^\/api\/admin\/notes\/update$/, 'requestsadm'], [/^\/api\/admin\/suggestions\/delete$/, 'suggestions']];
     if (/^\/api\/admin\/assets?(\/|$)/.test(route) && !can(sessionDev, 'models') && !(can(sessionDev, 'tuning') && route !== '/api/admin/assets/active')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // skill art needs Skills tuning, models and sounds need Models
     if (/^\/api\/admin\/iconpacks?(\/|$)/.test(route) && !can(sessionDev, 'models') && !can(sessionDev, 'tuning')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' }); // pack art is skill art
     if (route === '/api/admin/commit' && !can(sessionDev, 'commit')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
@@ -596,10 +603,39 @@ async function handleAdmin(req, res, route) {
     mod.add({ kind: 'asset', who: sessionDev || 'owner', detail: `deleted ${gone.kind} "${gone.name}"` });
     return sendJson(res, 200, { ok: true, items: assetItems, active: assetActive });
   }
+  if (route === '/api/admin/clips' && req.method === 'GET') { await tuneReady; return sendJson(res, 200, { ok: true, items: clipItems, slots: animCfg.clips || {}, limits: { bytes: CLIP_LIMITS.bytes, total: CLIP_LIMITS.total } }); }
+  if (route === '/api/admin/clip' && req.method === 'POST') { // a clip the browser converted from a Mixamo .fbx / .glb: compact JSON, strictly checked
+    await tuneReady;
+    const ub = await readJson(req, Math.ceil(CLIP_LIMITS.bytes * 1.4) + 4096);
+    const nameErr = checkSourceName(ub.file); if (nameErr) return sendJson(res, 400, { ok: false, error: nameErr });
+    let head = null; try { head = Buffer.from(String(ub.head || ''), 'base64'); } catch { /* none */ }
+    const headErr = checkSourceHead(head); if (headErr) return sendJson(res, 400, { ok: false, error: headErr });
+    if (!ub.clip || typeof ub.clip !== 'object') return sendJson(res, 400, { ok: false, error: 'No clip in that upload.' });
+    const v = validateClip({ ...ub.clip, name: ub.name || ub.clip.name });
+    if (v.error) return sendJson(res, 400, { ok: false, error: v.error });
+    const text = JSON.stringify(v.clip);
+    if (Buffer.byteLength(text) > CLIP_LIMITS.bytes) return sendJson(res, 400, { ok: false, error: `A clip can be ${CLIP_LIMITS.bytes / 1048576} MB at most (this one is ${(Buffer.byteLength(text) / 1048576).toFixed(1)} MB).` });
+    if (clipItems.length >= CLIP_LIMITS.total) return sendJson(res, 400, { ok: false, error: `Up to ${CLIP_LIMITS.total} clips; delete one first.` });
+    const id = 'c' + crypto.randomBytes(5).toString('hex');
+    try { await store.set(`clip:${id}`, text); } catch { return sendJson(res, 500, { ok: false, error: 'The server could not store that clip.' }); }
+    const item = { id, name: v.clip.name, bytes: Buffer.byteLength(text), ...clipFacts(v.clip), by: sessionDev || 'owner', t: Date.now() };
+    clipItems.push(item); await saveClips();
+    mod.add({ kind: 'asset', who: item.by, detail: `uploaded animation clip "${item.name}" (${Math.round(item.bytes / 1024)} KB)` });
+    return sendJson(res, 200, { ok: true, item, items: clipItems });
+  }
+  if (route === '/api/admin/clip/delete' && req.method === 'POST') {
+    await tuneReady;
+    const db = await readJson(req); const i = clipItems.findIndex((c) => c.id === db.id);
+    if (i < 0) return sendJson(res, 404, { ok: false, error: 'No such clip.' });
+    const [gone] = clipItems.splice(i, 1); await store.del(`clip:${gone.id}`).catch(() => {});
+    animCfg = cleanAnimC(animCfg); await saveClips(); await saveAssets();
+    mod.add({ kind: 'asset', who: sessionDev || 'owner', detail: `deleted animation clip "${gone.name}"` });
+    return sendJson(res, 200, { ok: true, items: clipItems, anim: animCfg });
+  }
   if (route === '/api/admin/assets/active' && req.method === 'POST') { // which models and sounds everyone gets, with their placement
     const ab = await readJson(req);
     assetActive = cleanActive(ab.active, idKinds());
-    if (ab.anim !== undefined) animCfg = cleanAnim(ab.anim);
+    if (ab.anim !== undefined) animCfg = cleanAnimC(ab.anim, sessionDev && !can(sessionDev, 'clips') ? animCfg.clips : undefined); // a dev without the clips power cannot change which clip plays where
     await saveAssets();
     mod.add({ kind: 'assets', who: sessionDev || 'owner', detail: `models/sounds/animation saved (body ${assetActive.body ? 'custom' : 'built-in'}, gun ${assetActive.gun ? 'custom' : 'built-in'}, ${Object.keys(assetActive.sounds).length} sounds)` });
     return sendJson(res, 200, { ok: true, active: assetActive, anim: animCfg });
@@ -640,7 +676,7 @@ async function handleAdmin(req, res, route) {
     const direct = !!cb.direct;
     if (direct && !may('numberslive')) return sendJson(res, 403, { ok: false, error: 'The owner has not given you that power.' });
     await tuneReady; await botLearnReady;
-    const files = await buildFiles(want, { spellTune, numsTune, rulesTune, mapEdits, customMaps, mapOff: mapOffCfg, hud: hudDefault, packs: () => iconPacks.all(), brainText: botLearner.exportText() });
+    const files = await buildFiles(want, { spellTune, numsTune, rulesTune, mapEdits, customMaps, mapOff: mapOffCfg, hud: hudDefault, clipItems, clipSlots: animCfg.clips || {}, clipFiles: async () => Promise.all(clipItems.map(async (c) => ({ id: c.id, text: await store.get(`clip:${c.id}`) }))), packs: () => iconPacks.all(), brainText: botLearner.exportText() });
     const bad = checkFiles(files);
     if (bad) return sendJson(res, 400, { ok: false, error: bad });
     if (!token) return sendJson(res, 200, { ok: false, configured: false, error: 'No GITHUB_TOKEN on the server, so nothing was committed. Download the files and add them to the repository by hand.', zip: writeZip(files.map((f) => ({ name: f.path, data: f.data }))).toString('base64'), files: files.map((f) => f.path) });
@@ -973,6 +1009,17 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': data.length, 'Cache-Control': 'public, max-age=3600', ...SEC_HEADERS });
       res.end(data);
     }).catch(() => { try { res.writeHead(500, SEC_HEADERS).end('error'); } catch { /* closed */ } });
+    return;
+  }
+  const cu = CLIP_URL.exec(req.url || '');
+  if (cu) { // an animation clip: only ids in the list, always JSON
+    (async () => {
+      await tuneReady;
+      const txt = clipItems.some((c) => c.id === cu[1]) ? await store.get(`clip:${cu[1]}`) : null;
+      if (!txt) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(txt), 'Cache-Control': 'public, max-age=31536000, immutable', ...SEC_HEADERS });
+      res.end(txt);
+    })().catch(() => { try { res.writeHead(500, SEC_HEADERS).end('error'); } catch { /* closed */ } });
     return;
   }
   const up = /^\/uploads\/([it][0-9a-f]{10})\.(png|webp|jpg)(\?.*)?$/.exec(req.url || '');

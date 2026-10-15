@@ -3,11 +3,13 @@
 // (errors are scrubbed of it) and a server without a token returns the files so the panel can offer them as a download.
 import { githubConfig } from './botlearn.js';
 
-export const COMMIT_LIMITS = { jsonBytes: 600 * 1024, webpBytes: 24 * 1024, totalBytes: 6 * 1024 * 1024, files: 460 };
+export const COMMIT_LIMITS = { jsonBytes: 600 * 1024, webpBytes: 24 * 1024, clipBytes: 4 * 1024 * 1024, totalBytes: 24 * 1024 * 1024, files: 460 };
 /** The only paths a commit may touch. */
 const PATH_RULES = [
   [/^data\/live\/(tuning|rules|maps|hud|skillicons)\.json$/, 'json'],
   [/^data\/botbrain\.json$/, 'json'],
+  [/^data\/live\/clips\.json$/, 'json'],
+  [/^data\/clips\/c[0-9a-f]{10}\.json$/, 'clip'],
   [/^data\/maps\/[a-z0-9][a-z0-9_-]{0,31}\.json$/, 'json'],
   [/^icons\/packs\/[a-z0-9][a-z0-9-]{1,23}\/pack\.json$/, 'json'],
   [/^icons\/packs\/[a-z0-9][a-z0-9-]{1,23}\/[a-z0-9][a-z0-9-]{0,47}\.webp$/, 'webp'],
@@ -27,7 +29,7 @@ export function checkFiles(files) {
     if (seen.has(f.path)) return `"${f.path}" is listed twice.`;
     seen.add(f.path);
     if (!Buffer.isBuffer(f.data)) return `"${f.path}" has no content.`;
-    if (f.data.length > (k === 'json' ? COMMIT_LIMITS.jsonBytes : COMMIT_LIMITS.webpBytes)) return `"${f.path}" is too big (${Math.round(f.data.length / 1024)} KB).`;
+    if (f.data.length > (k === 'json' ? COMMIT_LIMITS.jsonBytes : k === 'clip' ? COMMIT_LIMITS.clipBytes : COMMIT_LIMITS.webpBytes)) return `"${f.path}" is too big (${Math.round(f.data.length / 1024)} KB).`;
     if (k === 'json') { try { JSON.parse(f.data.toString('utf8')); } catch { return `"${f.path}" is not valid JSON.`; } }
     total += f.data.length;
   }
@@ -87,6 +89,7 @@ export const COMMIT_KINDS = [
   { id: 'hud', label: 'HUD default for everyone', needs: ['commit'], path: 'data/live/hud.json' },
   { id: 'maps', label: 'Map edits and custom maps', needs: ['commit', 'tuneany'], path: 'data/live/maps.json' },
   { id: 'iconpacks', label: 'Icon packs', needs: ['commit', 'tuneany'], path: 'icons/packs/' },
+  { id: 'clips', label: 'Animation clips and their slots', needs: ['commit', 'tuneany'], path: 'data/clips/' },
   { id: 'botbrain', label: 'Learned bots (bot brain)', owner: true, needs: [], path: 'data/botbrain.json' },
 ];
 const json = (v) => Buffer.from(JSON.stringify(v, null, 1) + '\n', 'utf8');
@@ -109,6 +112,9 @@ export async function buildFiles(kinds, s) {
       const used = {};
       for (const [id, o] of Object.entries(s.spellTune || {})) if (o && typeof o.icon === 'string' && o.icon.startsWith('/uploads/pack/')) used[id] = o.icon;
       out.push({ kind: k, path: 'data/live/skillicons.json', data: json(used) });
+    } else if (k === 'clips') {
+      for (const c of (s.clipFiles ? await s.clipFiles() : [])) if (c.text) out.push({ kind: k, path: `data/clips/${c.id}.json`, data: Buffer.from(c.text, 'utf8') });
+      out.push({ kind: k, path: 'data/live/clips.json', data: json({ items: s.clipItems || [], slots: s.clipSlots || {} }) });
     } else if (k === 'botbrain') out.push({ kind: k, path: 'data/botbrain.json', data: Buffer.from(String(s.brainText || '{}'), 'utf8') });
   }
   return out;

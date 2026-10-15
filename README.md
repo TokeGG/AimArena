@@ -148,6 +148,16 @@ Bots play with a set of numbers (back-off and approach distance, strafing, crouc
 - `node scripts/study-replays.mjs --dir data/replays` (or `--server URL --key ADMIN_KEY`) learns from saved matches; add `--apply` to write the file.
 - `node scripts/train-bots.mjs` is bot-versus-bot self-play over the same numbers. It refuses to write with no human data in the brain unless `--allow-sim-only`. Prefer real matches.
 
+## Animation clips (for the owner)
+
+Soldiers can play full-body clips from Mixamo (or any humanoid .glb) in place of the built-in motion. The built-in layered motion stays: a clip is an optional override per state, and an empty slot, a clip that fails to load or a slot set to other bodies falls back to it.
+
+**Get clips from Mixamo.** Sign in at mixamo.com, pick any character (it is only used to show the motion), choose an animation (Idle, Walking, Running, Left Strafe, Walking Backwards, Crouch Idle, Jump, Hit Reaction, Dying ...), set **In Place** on for walks and runs (the game moves the body; the clip only has to step), then Download with **Format: FBX Binary (.fbx)**, **Skin: Without Skin**, **Frames per second: 30**, **Keyframe Reduction: none**. Save the file with Mixamo's name; the name picks the slot.
+
+**Upload.** Dev panel, Animations, **Animation clips**. Drop the .fbx / .glb files on the page (or on a slot to force it). The browser converts each file to a small clip (bone turns at 30 fps, a few KB) and uploads that, so players only download the clips a slot uses. A strafe, diagonal or turn dropped for one side fills the other side mirrored until you drop a real one. Each slot has: clip, mask (whole body, legs and hips only, upper body only, everything but the arms so the gun hold stays), blend time, weight, speed, mirror, match speed (loops are sped up or slowed to the real ground speed when the clip travels), root motion (one-shots), and which bodies. Preview plays the slot on all four soldiers. Press **Keep for everyone** to save the slots; **Commit to GitHub** has an Animation clips box.
+
+Slots: idle, skill-ready idle, walk, run, walk backwards, strafe left/right, four diagonals, turn left/right on the spot, crouch idle, crouch walk, jump take-off / in the air / landing, hit from the front / behind, death. Limits: 60 clips, 4 MB each, binary FBX ('Kaydara FBX Binary') or .glb only. Dev permission: **Animation clips** (on by default, with a deny toggle in the Permissions tab).
+
 ## For the owner (hosting and moderation)
 
 Players do not need any of this. The game is hosted on Render from the GitHub repo `TokeGG/aimarena`; every push to `main` redeploys it (wait for **Deploy live**, then players reload with Ctrl+Shift+R). Running it locally is only for development: `node server.js` (Node 18+, no dependencies) then open http://localhost:3000, and `npm test` runs the test suite.

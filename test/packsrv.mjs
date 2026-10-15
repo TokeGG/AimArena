@@ -57,7 +57,7 @@ try {
   await setDev(['deny:tuning']); assert.equal((await j('/api/admin/iconpacks', null, devy)).s, 200);
   await setDev([]);
   let st = await j('/api/admin/commit', null, devy);
-  assert.ok(st.ok && st.github === false && st.direct === false); assert.deepEqual(st.kinds.map((k) => k.id), ['tuning', 'rules', 'hud', 'maps', 'iconpacks']);
+  assert.ok(st.ok && st.github === false && st.direct === false); assert.deepEqual(st.kinds.map((k) => k.id), ['tuning', 'rules', 'hud', 'maps', 'iconpacks', 'clips']);
   st = await j('/api/admin/commit', null, boss); assert.ok(st.kinds.some((k) => k.id === 'botbrain'));
   await setDev(['deny:tuneany']); st = await j('/api/admin/commit', null, devy); assert.deepEqual(st.kinds.map((k) => k.id), ['tuning', 'rules', 'hud']);
   assert.equal((await j('/api/admin/commit', { kinds: ['maps'] }, devy)).s, 403);

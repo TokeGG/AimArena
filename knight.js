@@ -11,6 +11,7 @@ import { setFx, setGun, setHands, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
+import { ClipLayer, setClipSlots, clipsActive } from './clipplay.js';
 
 /** The warrior is heavy and braced (MMO's KNIGHT_STYLE). */
 export const KNIGHT_STYLE = { bounce: 0.8, sway: 0.7, lean: 0.75, arms: 0.8, landing: 1.35, tuck: 0.8, cast: 'brace', strike: 'slash' };
@@ -132,6 +133,7 @@ let knightCfgs = {}; // the dev's body-part edits per look ({ warrior: { bones, 
 export function applyKnightAnim(anim) {
   anim = migrateAnim(anim);
   setFx(anim && anim.fx);
+  setClipSlots(anim && anim.clips); // animation clips a dev uploaded, an optional override per state (clipplay.js)
   knightCfgs = { urban: cleanRig(anim) };
   setGun(knightCfgs.urban.gun, knightCfgs.urban.gunReady);
   setHands(knightCfgs.urban);
@@ -207,7 +209,7 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   const hv = (key) => (cfg.hold && cfg.hold[key] !== undefined ? cfg.hold[key] : HOLD_FIELDS[key][4]);
   anim.grip = 0; // the pistol starts in the one-handed hold; the other hand comes up when a skill is ready
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
-  group.userData = { crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  group.userData = { bodyKey: key, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look) dressRigged(group, look, teamColor, key);
   return group;
 }
@@ -254,6 +256,11 @@ export function poseKnight(model, time, o = {}) {
   // the slope under the feet (rise over run along the way you go): only on the ground, only while moving; the editor can set one with o.slope
   const slopeT = o.slope !== undefined ? o.slope : s.air < 0.02 && spd > 1 ? Math.max(-0.8, Math.min(0.8, (s.vy || 0) / spd)) : 0;
   u.anim.update({ phase: s.phase, move, casting: false, time, dt, vf, vs, speed: spd, yaw, slope: slopeT, swing: -1, hand: 0, air: s.air, dead: !!o.dead, recoil, hurt, hurtFrom: o.hurtFrom ?? 1, hurtSide: o.hurtSide ?? 0 });
+  if (clipsActive()) { // a clip in the slot this state calls for is laid over the procedural pose (per bone mask), before the aim tilt
+    const cl = u.clipLayer || (u.clipLayer = new ClipLayer(u.anim, u.bodyKey, u.scale || 1));
+    cl.update({ vf, vs, spd, crouch: s.cr > 0.5, air: s.air, ready: !!o.ready, yawRate: u.anim.face.yr, dead: !!o.dead, hurtAge: hurt, hurtFrom: o.hurtFrom ?? 1 }, dt);
+    cl.apply();
+  }
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
   if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 
