@@ -93,6 +93,9 @@ export function loadKnight(key = 'urban') {
   return loadings[key];
 }
 
+/** Forget a failed download so the next loadKnight asks again (a slow or briefly blocked network). */
+export function retryKnight(key) { if (failedKeys[key]) { delete failedKeys[key]; delete loadings[key]; } }
+
 /** A rigged body a dev uploaded (a .glb with the standard skeleton), loaded under the key `c:<id>`. Returns the key, or null when it is not a rigged body. */
 export async function loadCustomRig(id) {
   const key = 'c:' + id;
