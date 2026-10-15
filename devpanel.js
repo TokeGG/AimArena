@@ -408,7 +408,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 #devp .dmapbar button:hover,#devp .dmapside button:hover{border-color:var(--gold)} #devp .dmapbar button.on{background:#3a2a66;color:#fff;border-color:#7a4bb0}
 #devp .dmapbar select,#devp .dmapside select,#devp .dmapside input[type=number]{background:#10131a;color:#e6e9ef;border:1px solid #333b4d;border-radius:6px;padding:5px 6px;font-size:13px}
 #devp .dmapbar .dchk{font-size:13px;color:#cfc5e6} #devp .dmapbar .dim{color:#a99cc4;font-size:12px}
-#devp .dmapwrap{display:grid;grid-template-columns:minmax(0,auto) minmax(260px,340px);gap:10px;align-items:start}
+#devp .dmapwrap{display:grid;grid-template-columns:auto minmax(260px,340px);justify-content:start;gap:10px;align-items:start}
 #devp .dmapcv{background:#10131a;border:1px solid #2c2638;border-radius:8px}
 #devp .dmapside{background:#14111d;border:1px solid #2c2638;border-radius:8px;padding:10px;gap:8px;min-width:0}
 #devp .dmapside .dsec{margin:6px 0 2px;font:700 12px system-ui;letter-spacing:1px;text-transform:uppercase;color:#e2c7ff}
@@ -428,7 +428,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const SZ = baseMap.size, CV = Math.max(380, Math.min(620, (detail.clientWidth || 900) - 280)), FFA = !!baseMap.ffa;
     if (!spSt || spSt.id !== mapSel) spSt = { id: mapSel, team: JSON.parse(JSON.stringify(m.spawns || [])), ffa: JSON.parse(JSON.stringify(m.ffaSpawns || [])) };
     const spList = () => (FFA ? spSt.ffa : spSt.team);
-    let snap = 0.5, hist = [JSON.stringify({ rows, sp: spSt })], hi = 0, S = new Set(), drag = null, dirty = false, mode = 'pieces', ssel = -1, mirror = !FFA;
+    let snap = 0.5, hist = [JSON.stringify({ rows, sp: spSt })], hi = 0, S = new Set(), drag = null, dirty = !!lookSt, mode = 'pieces', ssel = -1, mirror = !FFA;
     let zoom = 1, cx0 = 0, cz0 = 0, spaceDown = false, hover = null;
     let layer = 'all', gridOn = true; // layer: which pieces the 2D view shows and picks (all / ground / raised)
     const vis = (r) => layer === 'all' || (layer === 'raised') === !!(r.ramp || r.y0);
@@ -665,7 +665,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       for (let v = -SZ; gridOn && v <= SZ; v += minor) { g.strokeStyle = v % 5 === 0 ? 'rgba(201,162,74,.16)' : 'rgba(201,162,74,.07)'; g.beginPath(); g.moveTo(X(v), Z(-SZ)); g.lineTo(X(v), Z(SZ)); g.moveTo(X(-SZ), Z(v)); g.lineTo(X(SZ), Z(v)); g.stroke(); }
       g.strokeStyle = 'rgba(201,162,74,.3)'; g.beginPath(); g.moveTo(X(0), Z(-SZ)); g.lineTo(X(0), Z(SZ)); g.moveTo(X(-SZ), Z(0)); g.lineTo(X(SZ), Z(0)); g.stroke();
       g.strokeStyle = '#5a5140'; g.strokeRect(X(-SZ), Z(-SZ), 2 * SZ * s, 2 * SZ * s);
-      g.fillStyle = '#7d7358'; g.font = '10px sans-serif'; for (let v = -SZ + 5; v < SZ; v += 10) { g.fillText(v + '', X(v) + 2, Z(-SZ) - 3); g.fillText(v + '', X(-SZ) - 18, Z(v) + 3); }
+      g.fillStyle = '#7d7358'; g.font = '10px sans-serif'; for (let v = -Math.floor(SZ / 10) * 10; v < SZ; v += 10) { g.fillText(v + '', X(v) + 2, Z(-SZ) - 3); if (v) g.fillText(v + '', 1, Z(v) - 2); }
       rows.forEach((r, i) => {
         g.globalAlpha = S.has(i) ? 1 : vis(r) ? 0.8 : 0.12; g.fillStyle = r.tint || COLORS[r.kind] || '#8a7a5a';
         g.fillRect(X(r.cx - r.w / 2), Z(r.cz - r.d / 2), r.w * s, r.d * s);
@@ -869,7 +869,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     wrap.addEventListener('dragleave', () => wrap.classList.remove('dropping'));
     wrap.addEventListener('drop', async (e) => { e.preventDefault(); wrap.classList.remove('dropping'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) { if (f.size > 400000) return say('That file is too big to be a map.'); importText(await f.text()); } });
     const key = (e) => {
-      if (!document.getElementById('devp') || !cvL.isConnected) { removeEventListener('keydown', key); removeEventListener('keyup', keyUp); return; }
+      if (!document.getElementById('devp') || !cvL.isConnected) { removeEventListener('keydown', key, true); removeEventListener('keyup', keyUp); return; }
       if (/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.code === 'Space') { spaceDown = true; cvL.style.cursor = 'grab'; if (e.target === cvL || e.target === document.body) e.preventDefault(); return; }
@@ -885,13 +885,16 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       else if (e.code === 'KeyG') { gridBox.checked = !gridBox.checked; gridOn = gridBox.checked; draw(); }
       else if (e.code === 'KeyR') turnRamp();
       else if (e.code === 'KeyM') { mirBox.checked = !mirBox.checked; mirror = mirBox.checked; say(mirror ? 'Mirror on: the twin follows.' : 'Mirror off.'); refresh(true); }
-      else if (e.code === 'Escape') { if (drag) { drag = null; restore(); } else { S = new Set(); ssel = -1; refresh(true); } }
+      else if (e.code === 'Escape') { // Esc undoes a drag, then clears the selection; only then (and with nothing unsaved) it closes the panel
+        if (drag) { drag = null; restore(); e.stopImmediatePropagation(); } else if (S.size || ssel >= 0) { S = new Set(); ssel = -1; refresh(true); e.stopImmediatePropagation(); }
+        else if (dirty) { say('There are unsaved changes: press Save map first (or close the window with ✕ to drop them).'); e.stopImmediatePropagation(); }
+      }
       else if (e.code === 'Digit0' || e.code === 'Home') { fit(); draw(); }
       else if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.code === 'Minus' || e.code === 'NumpadSubtract') { zoom = Math.max(0.6, Math.min(14, zoom * (/Equal|Add/.test(e.code) ? 1.25 : 0.8))); draw(); }
       else if (e.code.startsWith('Arrow') && S.size && mode === 'pieces') { e.preventDefault(); const st = e.shiftKey ? 2 : snap || 0.5; nudge(e.code === 'ArrowLeft' ? -st : e.code === 'ArrowRight' ? st : 0, e.code === 'ArrowUp' ? -st : e.code === 'ArrowDown' ? st : 0); }
     };
     const keyUp = (e) => { if (e.code === 'Space') { spaceDown = false; cvL.style.cursor = 'crosshair'; } };
-    addEventListener('keydown', key); addEventListener('keyup', keyUp);
+    addEventListener('keydown', key, true); addEventListener('keyup', keyUp);
     refresh();
   };
 
