@@ -126,6 +126,7 @@ async function serverTab(body, { api, say, may }) {
     b.onclick = async () => { if (!confirm('Redeploy now? Everyone is disconnected for a minute or two.')) return; const x = await api('/api/admin/redeploy', {}); say(x.ok ? 'Redeploy started.' : (x.error || 'Failed.')); };
     row.appendChild(b); body.appendChild(row);
   }
+  if (may('commit')) await commitBlock(body, { api, say });
   if (!body.children.length) body.appendChild($el('div', 'dim', 'You have no server powers.'));
 }
 
@@ -394,4 +395,46 @@ async function trainingPanel(box, { api, say, MAPS, TEAM_MAP_IDS }) {
     }
   };
   await draw();
+}
+
+// ---- Commit to GitHub: the live numbers, options, HUD default, maps, icon packs (and, for the owner, the learned bots) as a pull request
+async function commitBlock(body, { api, say }) {
+  body.appendChild($el('h4', '', 'Commit to GitHub'));
+  const st = await api('/api/admin/commit', null, 'GET');
+  if (!st.ok) { body.appendChild($el('div', 'dim', st.error || 'Could not load the commit tools.')); return; }
+  body.appendChild($el('div', 'dsummary', st.github
+    ? `Saves what is live now into the repository ${st.repo}: by default a pull request (a branch of its own, nothing changes for players until it is merged). Only data files are written.`
+    : 'No GITHUB_TOKEN is set on the server, so nothing can be committed from here. The button downloads the files as a zip instead: unpack it in the repository and commit it by hand. (Owner: set GITHUB_TOKEN, a fine-grained token with Contents and Pull requests read and write, and GITHUB_REPO.)'));
+  const boxes = [];
+  for (const k of st.kinds) {
+    const row = $el('label', 'dsummary'); row.style.display = 'block';
+    const c = $el('input'); c.type = 'checkbox'; c.value = k.id; c.checked = k.id !== 'botbrain'; boxes.push(c);
+    row.append(c, document.createTextNode(' ' + k.label)); body.appendChild(row);
+  }
+  const note = input('text', 'Note for the pull request (optional)'); note.maxLength = 200; note.style.cssText = 'width:100%;max-width:520px;margin:6px 0';
+  body.appendChild(note);
+  let direct = null;
+  if (st.direct && st.github) {
+    const row = $el('label', 'dsummary'); direct = $el('input'); direct.type = 'checkbox';
+    row.append(direct, document.createTextNode(` Commit straight onto ${st.base} (no pull request, no review)`)); body.appendChild(row);
+  }
+  const out = $el('div', 'dsummary');
+  const go = $el('button', 'dgold', st.github ? 'Open the pull request' : 'Download the files');
+  if (direct) direct.onchange = () => { go.textContent = direct.checked ? `Commit to ${st.base}` : 'Open the pull request'; };
+  go.onclick = async () => {
+    const kinds = boxes.filter((b) => b.checked).map((b) => b.value);
+    if (!kinds.length) return say('Tick what to commit.');
+    if (direct && direct.checked && !confirm(`Commit straight to ${st.base}? There is no review and the live game updates on the next deploy.`)) return;
+    go.disabled = true; say('Working…'); out.textContent = '';
+    const x = await api('/api/admin/commit', { kinds, note: note.value, direct: !!(direct && direct.checked) });
+    go.disabled = false;
+    if (x.ok) { say(x.direct ? 'Committed.' : 'Pull request opened.'); out.textContent = ''; const a = $el('a', '', x.direct ? 'Open the commit' : 'Open the pull request'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; out.append(`${x.files} files. `, a); return; }
+    if (x.configured === false && x.zip) {
+      const bin = atob(x.zip), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const a = $el('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/zip' })); a.download = 'aimarena-live-data.zip'; a.click();
+      say('No GITHUB_TOKEN: downloaded the files instead.'); out.textContent = `Files: ${x.files.join(', ')}`; return;
+    }
+    say(x.error || 'Failed.'); out.textContent = x.error || '';
+  };
+  body.append(go, out);
 }
