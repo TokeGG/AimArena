@@ -48,7 +48,7 @@ try {
 
   // guest names are filtered
   const g = await open();
-  g.send(JSON.stringify({ t: 'join', name: 'f u c k', mode: 2, map: 'olympus' }));
+  g.send(JSON.stringify({ t: 'join', name: 'f u c k', mode: 2, map: 'hubplaza' }));
   await wait(300);
   const wel = g.got.find((m) => m.t === 'welcome');
   assert.ok(wel && /^Player\d{3}$/.test(wel.name), `filtered guest name (${wel && wel.name})`);
@@ -61,8 +61,8 @@ try {
 
   // reports
   const a = await open(), b = await open();
-  a.send(JSON.stringify({ t: 'join', name: 'Alpha', mode: 2, map: 'olympus', team: 0 }));
-  b.send(JSON.stringify({ t: 'join', name: 'Bravo', mode: 2, map: 'olympus', team: 1 }));
+  a.send(JSON.stringify({ t: 'join', name: 'Alpha', mode: 2, map: 'hubplaza', team: 0 }));
+  b.send(JSON.stringify({ t: 'join', name: 'Bravo', mode: 2, map: 'hubplaza', team: 1 }));
   await wait(500);
   const wa = a.got.find((m) => m.t === 'welcome'), wb = b.got.find((m) => m.t === 'welcome');
   assert.ok(wa && wb);
@@ -89,7 +89,7 @@ try {
   assert.equal(su.ok, true);
   await post('/api/admin/ban', { type: 'user', id: 'troll_1', hours: 0, reason: 'test' });
   const t = await open();
-  t.send(JSON.stringify({ t: 'join', name: 'x', mode: 2, map: 'olympus', token: su.token }));
+  t.send(JSON.stringify({ t: 'join', name: 'x', mode: 2, map: 'hubplaza', token: su.token }));
   await wait(300);
   assert.ok(t.got.some((m) => m.t === 'error' && /suspended/.test(m.msg)), 'banned account cannot join');
   // v0.9.2 hardening

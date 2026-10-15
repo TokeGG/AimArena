@@ -72,6 +72,10 @@ export const KIT_STYLES = {
   brick: { pack: 'kit.pak', wall: 'sandbrick', wallDark: 'sandstone', sand: 'sand', sandDark: 'dirt', floor: 'cobble' },
   crypt: { pack: 'kit.pak', wall: 'mossbrick', wallDark: 'obeliskstone', sand: 'dirt', sandDark: 'cobble', floor: 'flagstone' },
   forge: { pack: 'forge.pak', wall: 'blackbrick', wallDark: 'basalt', sand: 'greybrick', sandDark: 'basalt', floor: 'basalt' },
+  // the Dust2 textures (dust.pak, made by scripts/dust2-pack.mjs): the plain ones, and two other mixes of them that maps tint further
+  dust: { pack: 'dust.pak', wall: 'brick', wallDark: 'plaster', sand: 'crate', sandDark: 'plank', floor: 'sand' },
+  duststeel: { pack: 'dust.pak', wall: 'steel', wallDark: 'rust', sand: 'steelhazard', sandDark: 'steelb', floor: 'rock' },
+  dustcobble: { pack: 'dust.pak', wall: 'plaster', wallDark: 'brick', sand: 'cratedark', sandDark: 'plank', floor: 'cobble' },
 };
 
 /**

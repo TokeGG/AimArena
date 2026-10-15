@@ -10,7 +10,7 @@ assert.equal(c.rounds, 7); assert.equal(c.time, 30); assert.equal(c.kills, 20); 
 assert.equal(cleanCustom(null).rounds, WIN_ROUNDS);
 
 function setup(custom) {
-  const room = new Room(2, 'olympus', { private: true, custom });
+  const room = new Room(2, 'hubplaza', { private: true, custom });
   const me = room.players.find((p) => p.team === 0), foe = room.players.find((p) => p.team === 1);
   for (const p of room.players) { p.isBot = false; if (p !== me && p !== foe) p.alive = false; }
   room.phase = 'live'; room.phaseT = 0; room.roundT = 999;
@@ -49,7 +49,7 @@ const fire = (room, me, a, extra = {}) => { me.fireCd = 0; room.queueInput(me, {
 
 // private rooms are never matched into by Quick Play
 { const lobby = new Lobby((mode, map, ranked, bots) => new Room(mode, map, { ranked, bots }));
-  const priv = new Room(2, 'olympus', { private: true }); lobby.rooms.push(priv);
-  const t = { mode: 2, map: 'olympus', ranked: false, team: -1, rating: 1000, place(room) { this.room = room; return !!room.addHuman({}, 'x', ['dash', 'heal', 'shield'], 'striker', { team: -1 }); } };
+  const priv = new Room(2, 'hubplaza', { private: true }); lobby.rooms.push(priv);
+  const t = { mode: 2, map: 'hubplaza', ranked: false, team: -1, rating: 1000, place(room) { this.room = room; return !!room.addHuman({}, 'x', ['dash', 'heal', 'shield'], 'striker', { team: -1 }); } };
   lobby.enter(t); assert.notEqual(t.room, priv); }
 console.log('custom: ok');

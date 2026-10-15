@@ -18,7 +18,7 @@ import * as SIM from './sim.js';
 import { createAuth, makeLimiter, eloDelta, publicProfile, rankFor } from './auth.js';
 import { nameAllowed, guestName, ipHash, clientIp, createModeration } from './safety.js';
 import crypto from 'node:crypto';
-import { cleanLook, applyMapOff, mapAllowed, MAP_OFF } from './maps.js';
+import { cleanLook, applyMapOff, mapAllowed, MAP_OFF, mapIdOf, MAX_PIECES } from './maps.js';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, UPLOAD_URL } from './devdata.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
@@ -39,7 +39,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fpedit.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fpedit.js', 'mapdata-dust2.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -120,7 +120,7 @@ const WALL_KINDS = new Set(Object.values(BASE_WALLS).flat().map((w) => w.kind).c
 let mapEdits = {}; // id -> [{minX,maxX,minZ,maxZ,h,kind}]
 function cleanWalls(id, raw) {
   const m = MAPS[id];
-  if (!m || !Array.isArray(raw) || raw.length > 120) return null;
+  if (!m || !Array.isArray(raw) || raw.length > MAX_PIECES) return null;
   const lim = m.size + 4, out = [];
   for (const w of raw) { const c = cleanWallPiece(w, lim); if (c.error) return null; out.push(c.wall); }
   return out;
@@ -365,7 +365,7 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 200, { ok: true, off: mapOffCfg });
   }
   if (route === '/api/admin/maps' && req.method === 'POST') { // dev panel: edit one map's walls (walls: null puts the original back)
-    const mb = await readJson(req);
+    const mb = await readJson(req, 400_000);
     if (typeof mb.id !== 'string' || !MAPS[mb.id]) return sendJson(res, 400, { ok: false, error: 'Unknown map.' });
     const next = { ...mapEdits };
     if (mb.walls === null) delete next[mb.id];
@@ -595,7 +595,7 @@ async function handleAdmin(req, res, route) {
     return sendJson(res, 200, { ok: true, active: assetActive, anim: animCfg });
   }
   if (route === '/api/admin/custommap' && req.method === 'POST') { // create or save a custom map (id omitted = new)
-    const cb = await readJson(req, 200_000);
+    const cb = await readJson(req, 400_000);
     const c = cleanCustomMap(cb, MAPS);
     if (c.error) return sendJson(res, 400, { ok: false, error: c.error });
     let id = typeof cb.id === 'string' && customMaps[cb.id] ? cb.id : '';
@@ -1064,7 +1064,8 @@ async function handleJoin(ws, m) {
   const ranked = !ffa && m.queue === 'ranked'; // no ranked free-for-all
   const modeKey = ffa ? 'ffa' : mode === 3 ? 'm3' : 'm2', qKey = ranked ? 'ranked' : 'quick';
   const offer = allowed.filter((id) => mapAllowed(id, modeKey, qKey)); // the owner can switch maps off per mode and queue
-  const map = isRange ? 'range' : typeof m.map === 'string' && offer.includes(m.map) ? m.map : (offer[0] || allowed[0]);
+  const wantMap = typeof m.map === 'string' ? mapIdOf(m.map) : '';
+  const map = isRange ? 'range' : offer.includes(wantMap) ? wantMap : (offer[0] || allowed[0]);
   const bots = !ranked && BOT_LEVEL_IDS.includes(m.bots) ? m.bots : 'normal';
   const team = !ffa && (m.team === 0 || m.team === 1) ? m.team : -1;
   let user = null;

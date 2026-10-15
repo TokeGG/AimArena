@@ -65,7 +65,7 @@ try {
   // what other players see: join a match, snapshot carries pf
   const ws = new WebSocket(`ws://localhost:${port}`); const got = []; ws.onmessage = (e) => got.push(JSON.parse(e.data));
   await new Promise((res) => { ws.onopen = res; });
-  ws.send(JSON.stringify({ t: 'join', name: 'x', mode: 2, map: 'olympus', queue: 'quick', loadout: ['dash', 'heal', 'shield'], model: 'striker', token: a.token }));
+  ws.send(JSON.stringify({ t: 'join', name: 'x', mode: 2, map: 'hubplaza', queue: 'quick', loadout: ['dash', 'heal', 'shield'], model: 'striker', token: a.token }));
   for (let i = 0; i < 50 && !got.some((m) => m.t === 's' && m.p.some((q) => q.pf)); i++) await new Promise((r2) => setTimeout(r2, 100));
   const snap = got.find((m) => m.t === 's' && m.p.some((q) => q.pf));
   assert.ok(snap, 'snapshot carries the owner\'s look'); assert.deepEqual(snap.p.find((q) => q.pf).pf, ['\u{1F451}', 'Creator', '#ffd54a', '#00ffcc', '']);

@@ -38,7 +38,7 @@ export function checkImage(buf) {
 export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'()+-]/g, '').trim().slice(0, 32) || d;
 
 import { cleanRig, FX_INFO, migrateAnim } from './rigfx.js';
-import { cleanWallPiece } from './maps.js';
+import { cleanWallPiece, MAX_PIECES, LEGACY_MAPS } from './maps.js';
 export function cleanAnim(rawIn) {
   const out = {};
   if (!rawIn || typeof rawIn !== 'object') return out;
@@ -91,12 +91,13 @@ export function cleanActive(raw, ids) {
 /** A custom map from the editor: its look comes from the built-in map `from`; walls are checked against that map's size. */
 export function cleanCustomMap(raw, MAPS) {
   if (!raw || typeof raw !== 'object') return { error: 'Nothing to save.' };
-  const base = MAPS[raw.from];
+  const from = MAPS[raw.from] ? raw.from : LEGACY_MAPS[raw.from]; // a map that was retired is saved on the one that replaced it
+  const base = MAPS[from];
   if (!base || base.custom || base.range) return { error: 'Pick a built-in map to start from.' };
-  if (!Array.isArray(raw.walls) || raw.walls.length > 120) return { error: 'Too many pieces (120 at most).' };
+  if (!Array.isArray(raw.walls) || raw.walls.length > MAX_PIECES) return { error: `Too many pieces (${MAX_PIECES} at most).` };
   const lim = base.size + 4, walls = [];
   for (const w of raw.walls) { const c = cleanWallPiece(w, lim); if (c.error) return { error: c.error }; walls.push(c.wall); }
-  const out = { from: raw.from, name: cleanName(raw.name, 'Custom map').slice(0, 28), walls };
+  const out = { from, name: cleanName(raw.name, 'Custom map').slice(0, 28), walls };
   const pts = (list, yaw, cap) => {
     if (!Array.isArray(list)) return undefined;
     const r = [];

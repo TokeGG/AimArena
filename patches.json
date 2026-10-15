@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.27.0",
+  "date": "2026-10-14",
+  "at": "2026-10-14T23:00:00Z",
+  "title": "New maps",
+  "changes": [
+   "All the old maps are gone. Three new team maps replace them, in three sizes and three looks: Cellblock (small, narrow corridors and doors, made for close fights), Hub Plaza (medium, with a raised hub in the middle that both teams fight for) and Highline (large, open ground with high catwalks, towers and long ramps).",
+   "Free-for-all now takes place on Dust 2, the whole famous map rebuilt as a big arena: long A, mid, the tunnels and both sites, with its levels joined by ramps and crates to take cover behind.",
+   "The maps use the Dust2 textures: bricks, plaster, crates, planks, sand, cobbles, steel and rust, as they were and in tinted colours.",
+   "Bots now climb ramps and walk along decks and catwalks, so they fight on every level of a map.",
+   "Matches on the old maps in your history are still listed under their old names."
+  ]
+ },
+{
   "version": "0.26.2",
   "date": "2026-10-14",
   "at": "2026-10-14T22:00:00Z",

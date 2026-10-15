@@ -5,8 +5,9 @@ import {
   WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT, HAZARD_DPS,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
   HEAD_Y, CROUCH_HEAD_Y,
-  ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, ffaSpawn, ffaSpawnCount,
+  ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, spawnHeight, ffaSpawn, ffaSpawnCount,
 } from './sim.js';
+import { useNav, navNodeAt, navFieldFrom, navField, navReachable, navWaypoint, G as navGrid } from './nav.js'; // bot navigation
 import { paramsFor, heatGoal } from './botlearn.js'; // the bot brain (numbers bots play with; learned from real matches)
 
 export { WIN_ROUNDS, ROUND_TIME, FFA_KILLS, FFA_TIME }; // live rules: they are defined in sim.js (RULES_INFO) so the dev panel can change them
@@ -320,7 +321,7 @@ export class Room {
         sp = { x: f.x, z: f.z, yaw: Math.atan2(f.x, f.z) };
       } else sp = spawnPoint(p.team, p.slot);
       p.respawnT = 0;
-      p.x = sp.x; p.y = 0; p.z = sp.z;
+      p.x = sp.x; p.y = spawnHeight(sp.x, sp.z); p.z = sp.z;
       unstick(p); // a spawn point that a wider body (Body radius rule) or an edited map puts inside cover
       p.vx = p.vy = p.vz = 0; p.crouch = false;
       p.dvx = p.dvz = 0; p.dashT = 0;
@@ -383,7 +384,7 @@ export class Room {
     }
     cands.sort((a, b) => b.score - a.score);
     const c = pick(cands.slice(0, Math.min(3, cands.length))).f;
-    p.x = c.x; p.y = 0; p.z = c.z;
+    p.x = c.x; p.y = spawnHeight(c.x, c.z); p.z = c.z;
     unstick(p);
     p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false;
     p.yaw = Math.atan2(c.x, c.z); p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
@@ -1027,107 +1028,11 @@ export class Room {
 
 // ====================================================================== navigation grid
 // 1 m cells; a cell is blocked when a player standing at its centre would touch a wall.
-const NAV_CLEAR = 0.6;
-const NAV_MAX = 100 * 100; // biggest map is 2 * 48 = 96 cells wide
-const navCache = new Map();
-let navN = 60, navHalf = 30; // grid width (cells) and half-extent of the current map
-let navBlocked = new Uint8Array(navN * navN);
-let navMapId = null;
-/** Switch the bots' walkability grid to the given map (cached). Called before each room step. */
-export function useNav(mapId) {
-  if (navMapId === mapId) return;
-  navMapId = mapId;
-  const half = MAPS[mapId].size, N = half * 2;
-  if (!navCache.has(mapId)) {
-    const grid = new Uint8Array(N * N);
-    const walls = MAPS[mapId].walls, hazards = MAPS[mapId].hazards || [];
-    for (let iz = 0; iz < N; iz++) {
-      for (let ix = 0; ix < N; ix++) {
-        const cx = -half + ix + 0.5, cz = -half + iz + 0.5;
-        let b = Math.abs(cx) > half - NAV_CLEAR || Math.abs(cz) > half - NAV_CLEAR;
-        if (!b) {
-          for (const w of walls) {
-            if (w.y0 && !w.ramp) continue; // bots walk under walkways (they steer round ramps rather than climb them)
-            if (cx > w.minX - NAV_CLEAR && cx < w.maxX + NAV_CLEAR && cz > w.minZ - NAV_CLEAR && cz < w.maxZ + NAV_CLEAR) { b = true; break; }
-          }
-        }
-        if (!b) for (const h of hazards) if (Math.hypot(cx - h.x, cz - h.z) < h.r + NAV_CLEAR) { b = true; break; }
-        grid[iz * N + ix] = b ? 1 : 0;
-      }
-    }
-    navCache.set(mapId, grid);
-  }
-  navBlocked = navCache.get(mapId);
-  navN = N; navHalf = half;
-}
-useNav('olympus');
-const navCellOf = (x, z) => {
-  const ix = clamp(Math.floor(x + navHalf), 0, navN - 1), iz = clamp(Math.floor(z + navHalf), 0, navN - 1);
-  return iz * navN + ix;
-};
-/** Nearest unblocked cell (spiral search) so a bot hugging a wall still has a valid start. */
-function navFreeCell(cell) {
-  if (!navBlocked[cell]) return cell;
-  const cx = cell % navN, cz = Math.floor(cell / navN);
-  for (let r = 1; r <= 4; r++) {
-    for (let dz = -r; dz <= r; dz++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-        const x = cx + dx, z = cz + dz;
-        if (x < 0 || z < 0 || x >= navN || z >= navN) continue;
-        if (!navBlocked[z * navN + x]) return z * navN + x;
-      }
-    }
-  }
-  return cell;
-}
-const NAV_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-const navQueue = new Int32Array(NAV_MAX);
-/** Distance field (in steps) from `goal` over free cells; -1 = unreachable. */
-export function navField(goal) {
-  const dist = new Int16Array(navN * navN).fill(-1);
-  let head = 0, tail = 0;
-  goal = navFreeCell(goal);
-  dist[goal] = 0;
-  navQueue[tail++] = goal;
-  while (head < tail) {
-    const c = navQueue[head++];
-    const cx = c % navN, cz = (c - cx) / navN;
-    for (const [dx, dz] of NAV_DIRS) {
-      const x = cx + dx, z = cz + dz;
-      if (x < 0 || z < 0 || x >= navN || z >= navN) continue;
-      const n = z * navN + x;
-      if (dist[n] !== -1 || navBlocked[n]) continue;
-      if (dx !== 0 && dz !== 0 && (navBlocked[cz * navN + x] || navBlocked[z * navN + cx])) continue; // no corner cutting
-      dist[n] = dist[c] + 1;
-      navQueue[tail++] = n;
-    }
-  }
-  return dist;
-}
-/** Is there a walkable route between two points? (used by tests) */
-export function navReachable(ax, az, bx, bz) {
-  return navField(navCellOf(bx, bz))[navFreeCell(navCellOf(ax, az))] >= 0;
-}
-/** Next waypoint (x,z) on the way from (x,z) down the distance field, a few steps ahead. */
-function navWaypoint(field, x, z, steps = 3) {
-  let c = navFreeCell(navCellOf(x, z));
-  if (field[c] < 0) return null;
-  for (let i = 0; i < steps && field[c] > 0; i++) {
-    const cx = c % navN, cz = (c - cx) / navN;
-    let best = c, bd = field[c];
-    for (const [dx, dz] of NAV_DIRS) {
-      const nx = cx + dx, nz = cz + dz;
-      if (nx < 0 || nz < 0 || nx >= navN || nz >= navN) continue;
-      const n = nz * navN + nx;
-      if (field[n] >= 0 && field[n] < bd) { bd = field[n]; best = n; }
-    }
-    if (best === c) break;
-    c = best;
-  }
-  const cx = c % navN, cz = (c - cx) / navN;
-  return { x: -navHalf + cx + 0.5, z: -navHalf + cz + 0.5 };
-}
+// Bot navigation lives in nav.js (a layered grid: the ground plus the tops of ramps and walkways). Kept under their old names here.
+export { useNav, navField, navReachable };
+
+/** How often a bot recomputes its route: bigger maps cost more per route. */
+const navRefresh = () => (navGrid && navGrid.N > 70 ? 1.2 : 0.6);
 
 // ====================================================================== bot AI
 /** Practice-range targets never shoot. Each slot moves differently: stand, strafe, hop, run laps. */
@@ -1218,17 +1123,17 @@ function botThink(room, p, dt) {
       ai.heatT -= dt;
       if (ai.heatT <= 0) { ai.heatT = 4; ai.heat = Math.random() < B.heatPull ? heatGoal(room.mapId) : null; }
     }
-    let gx = t.x, gz = t.z;
+    let gx = t.x, gy = t.y, gz = t.z;
     if (ai.heat && dist > 12) {
-      if (Math.hypot(ai.heat.x - p.x, ai.heat.z - p.z) < 3) { ai.heat = null; ai.heatT = 3; } else { gx = ai.heat.x; gz = ai.heat.z; }
+      if (Math.hypot(ai.heat.x - p.x, ai.heat.z - p.z) < 3) { ai.heat = null; ai.heatT = 3; } else { gx = ai.heat.x; gy = 0; gz = ai.heat.z; }
     }
-    const tc = navCellOf(gx, gz);
-    if (!ai.field || tc !== ai.navCell || room.time - ai.navAt > 0.6) {
-      ai.field = navField(tc);
+    const tc = navNodeAt(gx, gy, gz);
+    if (!ai.field || tc !== ai.navCell || room.time - ai.navAt > navRefresh()) {
+      ai.field = navFieldFrom(tc);
       ai.navCell = tc;
       ai.navAt = room.time;
     }
-    const wp = navWaypoint(ai.field, p.x, p.z);
+    const wp = navWaypoint(ai.field, p.x, p.y, p.z, 10, HAZARDS);
     let heading = wp ? Math.atan2(-(wp.x - p.x), -(wp.z - p.z)) : wantYaw;
     if (ai.avoidT > 0) { heading += ai.avoidDir * 1.2; ai.avoidT -= dt; }
     inp.yaw = p.yaw + angDiff(heading, p.yaw) * Math.min(1, 10 * dt);
@@ -1244,7 +1149,7 @@ function botThink(room, p, dt) {
     const ml = Math.hypot(mxw, mzw);
     if (ml > 0.1) {
       const ux = mxw / ml, uz = mzw / ml;
-      if (rayWalls(p.x, 0.5, p.z, ux, 0, uz, 1.1) < 1.1 && rayWalls(p.x, 1.3, p.z, ux, 0, uz, 1.5) > 1.4) inp.jump = true;
+      if (rayWalls(p.x, p.y + 0.5, p.z, ux, 0, uz, 1.1) < 1.1 && rayWalls(p.x, p.y + 1.3, p.z, ux, 0, uz, 1.5) > 1.4) inp.jump = true;
     }
   }
 

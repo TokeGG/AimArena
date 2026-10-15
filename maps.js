@@ -1,8 +1,10 @@
-// Arena maps: pure data, no imports (sim.js imports this module).
-// Every map is point-symmetric: each wall/hazard at (x,z) has a twin at (-x,-z).
+// Arena maps: pure data (sim.js imports this module; the Dust2 piece list sits in mapdata-dust2.js).
+// The team maps are point-symmetric: each wall/hazard at (x,z) has a twin at (-x,-z). The free-for-all Dust 2 map is not.
 // size: arena half-extent (arena spans -size..size on x and z). ffa: true = deathmatch-only map.
 // Team maps list 3 team-0 spawns {x,z,yaw}; team 1 is derived by the sim as (-x,-z,yaw+PI).
 // FFA maps list ffaSpawns {x,z}. Yaw 0 faces -z (look dir = (-sin yaw, -cos yaw)).
+import { DUST2_SIZE, DUST2_SPAWNS, DUST2_PIECES } from './mapdata-dust2.js';
+
 const SHIELD_H = 3.5;
 
 const box = (cx, cz, w, d, h, kind, opt) => ({
@@ -40,11 +42,19 @@ const mirrorHaz = (list) => {
   return out;
 };
 
-// ---------------------------------------------------------------- olympus (size 30, north/south teams)
-const olympus = {
-  id: 'olympus',
-  name: 'Temple of Zeus',
-  tagline: 'Balanced marble ruins around a central temple',
+// Theme colours of a map (see world.js): sky gradient, stone, trim, lights. The textures come from the map's `style`
+// (kit.js) and may be tinted with `colors` ({ stone, sand, floor }: they multiply the style's textures).
+const THEME = (o) => ({
+  stars: false, floorLine: 'rgba(20,12,4,.55)', floorTint: 'rgba(255,230,190,.06)', torch: 0xffa850, ...o,
+});
+
+// ---------------------------------------------------------------- Hub Plaza (size 30): medium, a raised hub in the middle
+// Team maps are three different places on purpose. Hub Plaza is the balanced middle size: two bases, four open lanes and a
+// raised hub in the middle that both teams fight for (a platform with a ramp on each side and a block to climb on top).
+const hubplaza = {
+  id: 'hubplaza',
+  name: 'Hub Plaza',
+  tagline: 'Medium plaza: fight for the raised hub in the middle',
   size: 30,
   ffa: false,
   spawns: [
@@ -52,451 +62,174 @@ const olympus = {
     { x: 3, z: -26, yaw: Math.PI },
     { x: 0, z: -24.5, yaw: Math.PI },
   ],
-  walls: build([[0, 0, 5, 5, 3.5, 'temple']], [
-    // protective spawn pocket (shield wall + two back walls per team)
+  walls: build([
+    deck(0, 0, 10, 10), // the hub
+    [0, 0, 3, 3, 3], // a block on the hub: take cover behind it or jump up on top
+  ], [
+    // protective base pocket (shield wall in front, two back walls)
     [0, -19.5, 20, 1.2, SHIELD_H, 'shield'],
     [-10.6, -26.75, 1.2, 6.5, SHIELD_H, 'shield'],
     [10.6, -26.75, 1.2, 6.5, SHIELD_H, 'shield'],
-    // first cover outside each gate
-    [-8, -11, 4, 1.2, 1.0],
-    [0, -12, 6, 1.2, 1.0],
-    [9, -15, 3, 3, 3],
-    // west lane: walls staggered every ~12 m so no lane is a shooting gallery
-    [-20, -12, 6, 1.5, 3],
-    [-26, -4, 4, 1.5, 3],
-    // east lane
-    [20, -8, 1.5, 6, 3],
-    [26, -15, 4, 1.5, 3],
-    // contested middle: tall wall and low barricades either side of the temple
-    [6, -6, 1.2, 5, 3],
-    [-12, 10, 4, 1.2, 1.0],
-    [-10, 4, 1.5, 1.5, 3],
-    // rim cover so the outer lanes are not long gallery lines
-    [-26, 22, 4, 1.5, 3],
-    [18, -26, 1.5, 5, 3],
-    [-27, 12, 1.5, 6, 3],
-    // raised overlooks beside the temple, one per flank (a ramp up, shooters stand on top, others walk underneath)
-    deck(16, 4, 8, 6),
-    ramp(15.5, -2.25, 3, 6.5, 'pz'),
+    // ramps up onto the hub (the twin climbs the other two sides)
+    ramp(-8.25, 0, 6.5, 3, 'px'),
+    ramp(0, -8.25, 3, 6.5, 'pz'),
+    // cover in the four corners of the plaza
+    [9, 9, 3, 3, 3],
+    [-9, 9, 3, 3, 3],
+    // first cover outside each base gate
+    [-14, -14, 4, 1.2, 1.0],
+    [0, -14.5, 6, 1.2, 1.0],
+    // walls that split the side lanes
+    [-18, -6, 1.5, 6, 3],
+    [18, -10, 1.5, 6, 3],
+    // an overlook on each flank
+    deck(-24, 2, 6, 8),
+    ramp(-24, -5.25, 3, 6.5, 'pz'),
   ]),
   hazards: [],
-  theme: {
-    haze: 0x140f24,
-    sky: [[0, '#03040c'], [0.3, '#0a0d24'], [0.46, '#2a1a45'], [0.5, '#5a3560'], [0.56, '#2b1a40'], [1, '#140f24']],
-    stars: true,
-    marble: 0x77748c, marbleDark: 0x4b485f, sand: 0x5e5148, sandDark: 0x483e39, gold: 0xd4a73a,
-    floor: '#4a4458', floorTint: 'rgba(190,180,230,.07)', floorLine: 'rgba(10,6,20,.6)',
-    hemi: [0x7084cc, 0x2a2236, 0.95],
-    moon: [0xaec2ff, 1.25],
-    moonDisc: 0xe8efff, moonHalo: 0x7f95ff,
-    torch: 0xff9a45,
-    ground: 0x1d1a26, mountain: 0x1c1730, cloud: 0x4a3f6e,
-    accent: 0xd4a73a,
-  },
+  style: 'dust',
+  theme: THEME({
+    haze: 0x2a1a14,
+    sky: [[0, '#1a1230'], [0.3, '#4a2a50'], [0.46, '#c4623a'], [0.5, '#f2a65a'], [0.56, '#7a3a28'], [1, '#2a1a14']],
+    marble: 0xb09a72, marbleDark: 0x6b5a3a, sand: 0xb8884a, sandDark: 0x8a6232, gold: 0xe0b060,
+    floor: '#8a6a40', hemi: [0xf0b070, 0x3a2410, 1.05], moon: [0xffc890, 1.3], moonDisc: 0xffe0b0, moonHalo: 0xff8a40,
+    ground: 0x30200e, mountain: 0x4a2a14, cloud: 0xa05a2a, accent: 0xe0b060,
+  }),
 };
 
-// ---------------------------------------------------------------- foundry (size 20, diagonal corners, lava pit)
-const foundry = {
-  id: 'foundry',
-  name: "Hades' Foundry",
-  tagline: 'Tiny corner-to-corner arena around a lava pit',
-  size: 20,
+// ---------------------------------------------------------------- Cellblock (size 22): small, tight corridors
+// The close-quarters map: a ring of narrow corridors around a walled room, doors everywhere, no long sight lines.
+const cellblock = {
+  id: 'cellblock',
+  name: 'Cellblock',
+  tagline: 'Small and tight: narrow corridors, doors and corners',
+  size: 22,
   ffa: false,
-  // team 0 sits in the north-west corner facing the centre diagonal (yaw -3PI/4)
   spawns: [
-    { x: -16, z: -16, yaw: -3 * Math.PI / 4 },
-    { x: -13, z: -17.5, yaw: -3 * Math.PI / 4 },
-    { x: -17.5, z: -13, yaw: -3 * Math.PI / 4 },
+    { x: -3, z: -20.5, yaw: Math.PI },
+    { x: 3, z: -20.5, yaw: Math.PI },
+    { x: 0, z: -19.2, yaw: Math.PI },
   ],
   walls: build([
-    // two catwalks cross over the lava (a plus): walk the deck above the pit, or run the rim below it
-    deck(0, 0, 18, 3),
+    [0, 0, 2, 2, 3], // a pillar in the middle of the central room
   ], [
-    // the north-south catwalk stops short of the crossing so two decks never share a coplanar top
-    deck(0, -5.25, 3, 7.5),
-    // corner pocket: shield wall closing the corner on the centre side (open to the east)
-    [-13, -10, 14, 1.2, SHIELD_H, 'shield'],
-    // catwalk ramps (the twin climbs the opposite end)
-    ramp(12.25, 0, 6.5, 3, 'nx'),
-    ramp(0, 12.25, 3, 6.5, 'nz'),
-    // tall pillars around the rim and in the off-diagonal corners
-    [0, -18.5, 1.6, 1.6, 3],
-    [-19, 0, 1.6, 1.6, 3],
-    [10, -15, 1.6, 1.6, 3],
-    [15, -10, 1.6, 1.6, 3],
-    // low cover along the pit edge
-    [-8, -15, 3, 1.2, 1.0],
-    [15, 5.5, 1.2, 3, 1.0],
+    // base pocket (the exits lead out sideways into the outer lane)
+    [0, -16.8, 15.2, 1.2, SHIELD_H, 'shield'],
+    [-7.6, -21, 1.2, 2, SHIELD_H, 'shield'],
+    [7.6, -21, 1.2, 2, SHIELD_H, 'shield'],
+    // the outer wall between the two lanes, with a door on each side of the base
+    [-13.8, -16.8, 7.2, 1.2, 3],
+    [14.7, -16.8, 5.4, 1.2, 3],
+    [-16.8, -8.1, 1.2, 16.2, 3],
+    [-16.8, 9.6, 1.2, 13.2, 3],
+    // the central room: one door on every side, each pair offset so nobody looks straight through
+    [-2.8, -5.6, 5.6, 1.2, 3],
+    [4, -5.6, 3.2, 1.2, 3],
+    [-5.6, -4, 1.2, 3.2, 3],
+    [-5.6, 2.8, 1.2, 5.6, 3],
+    // the ring corridor's outer wall, with its own doors
+    [-3, -11, 17.2, 1.2, 3],
+    [9.8, -11, 3.6, 1.2, 3],
+    [-11, -9.8, 1.2, 3.6, 3],
+    [-11, 3, 1.2, 17.2, 3],
+    // crates to duck behind in the long lanes
+    [-21.2, -4, 1.6, 3, 1.0],
+    [-15.2, -6, 2, 3, 1.0],
+    [21, 6, 2, 1.6, 1.0],
   ]),
-  hazards: mirrorHaz([[0, 0, 7.5]]),
-  theme: {
-    haze: 0x1a0b0a,
-    sky: [[0, '#060203'], [0.3, '#140605'], [0.46, '#3a0f08'], [0.5, '#8a2a0c'], [0.56, '#3a1008'], [1, '#1a0b0a']],
-    stars: false,
-    marble: 0x6b5a58, marbleDark: 0x3b2f2e, sand: 0x5a3a2e, sandDark: 0x3a2620, gold: 0xe0702a,
-    floor: '#3a2a2a', floorTint: 'rgba(255,120,60,.06)', floorLine: 'rgba(10,2,2,.65)',
-    hemi: [0xcc6a50, 0x2a1210, 0.85],
-    moon: [0xff9a70, 0.9],
-    moonDisc: 0xffb070, moonHalo: 0xff5a20,
-    torch: 0xff7a2a,
-    ground: 0x1a0e0e, mountain: 0x2a100c, cloud: 0x5a2a20,
-    accent: 0xff6a1a,
-  },
+  hazards: [],
+  style: 'duststeel',
+  theme: THEME({
+    haze: 0x0c1618,
+    sky: [[0, '#04090c'], [0.3, '#0a1a20'], [0.46, '#16404a'], [0.5, '#3a7a80'], [0.56, '#12353c'], [1, '#0c1618']],
+    marble: 0x7a9098, marbleDark: 0x445a60, sand: 0x6a7a70, sandDark: 0x3c4a44, gold: 0xe0a040,
+    floor: '#3a4a48', floorTint: 'rgba(120,220,210,.06)', hemi: [0x78c0c0, 0x1a2a2c, 0.95], moon: [0xb8f0f0, 1.1], moonDisc: 0xe0fcfc, moonHalo: 0x50c8c0,
+    torch: 0xffb040, ground: 0x0e1c1e, mountain: 0x14282c, cloud: 0x3a6a70, accent: 0xe0a040,
+  }),
+  colors: { stone: '#d4e4dc', floor: '#b8c4c0' },
 };
 
-// ---------------------------------------------------------------- frostpeak (size 42, west/east teams, huge and open)
-const frostpeak = {
-  id: 'frostpeak',
-  name: 'Frostpeak Ruins',
-  tagline: 'Huge open glacier, long sight lines, sniper spires',
+// ---------------------------------------------------------------- Highline (size 42): large, open and vertical
+const highline = {
+  id: 'highline',
+  name: 'Highline',
+  tagline: 'Large and open: high catwalks, long ramps, long sight lines',
   size: 42,
   ffa: false,
-  // team 0 at the west end facing +x (yaw -PI/2)
   spawns: [
     { x: -38, z: -3, yaw: -Math.PI / 2 },
     { x: -38, z: 3, yaw: -Math.PI / 2 },
     { x: -40, z: 0, yaw: -Math.PI / 2 },
   ],
   walls: build([
-    [0, 0, 6, 6, 3],
+    deck(0, 0, 16, 6), // a bridge over the middle
   ], [
-    // shield screen in front of each base, flanked by two walls so the base opens north and south only
+    // base pocket (open to the north and south)
     [-34, 0, 1.2, 12, SHIELD_H, 'shield'],
     [-37, -9, 6, 1.2, 3],
     [-37, 9, 6, 1.2, 3],
-    // big rock formations
-    [-20, -18, 9, 5, 3],
-    [-10, 16, 6, 7, 3],
-    [-28, 24, 6, 6, 3],
-    [16, -32, 8, 5, 3],
-    // long low ridge lines
-    [-11, -9, 20, 1.6, 1.0],
-    [8, 28, 24, 1.6, 1.0],
-    [-14, -26, 1.6, 8, 1.0],
-    // isolated sniper pillars
-    [-14, 6, 1.6, 1.6, 3],
-    [-4, -20, 1.6, 1.6, 3],
-    [22, -16, 1.6, 1.6, 3],
-    // cuts across the long east-west lanes
-    [-24, 4, 1.6, 6, 3],
-    [-26, -5, 1.6, 5, 3],
-    [-7, -3, 1.6, 1.6, 3],
-    [-22, -36, 6, 1.6, 3],
-    // scattered rocks and ice blocks so no lane stays open end to end
-    [-30, -28, 4, 4, 3],
-    [-33, 36, 6, 1.6, 3],
-    [-30, 14, 1.6, 6, 3],
-    [-18, 30, 5, 1.6, 3],
-    [-17, 18, 1.6, 1.6, 3],
-    [-2, 24, 4, 1.2, 1.0],
-    [-3.5, 12, 1.6, 6, 3],
-    [-38, -20, 1.6, 6, 3],
-    [8, -40, 6, 1.6, 3],
-    [24, -12, 1.6, 1.6, 3],
-    [12, -20, 6, 1.6, 1.0],
-    [-9.5, -23, 1.6, 1.6, 3],
-    [28, -26, 1.6, 6, 3],
-    [-26, 34, 1.6, 1.6, 3],
-    [-32, -40, 1.6, 1.6, 3],
-    [24, -40, 1.6, 1.6, 3],
-    [-40, 22, 1.6, 6, 3],
-    [-1, -30, 1.6, 6, 3],
-    [14, 24, 1.6, 6, 3],
-    [34, -12, 1.6, 6, 3],
-    // sniper decks on the north and south edges (a ramp up, open ground below)
-    deck(-4, -36, 10, 6),
-    ramp(-12.25, -36, 6.5, 3, 'px'),
+    // ramps up onto the bridge
+    ramp(-11.25, 0, 6.5, 3, 'px'),
+    // catwalks along the north and south edges, reached by a long ramp from the base side
+    deck(-8, -35, 22, 4),
+    ramp(-22.25, -35, 6.5, 3, 'px'),
+    // lookout towers on the ground floor of each half
+    deck(-16, -18, 8, 8),
+    ramp(-16, -25.25, 3, 6.5, 'pz'),
+    // big ground cover: blocks, walls and low walls so no lane stays open end to end
+    [-26, 8, 4, 4, 3],
+    [-26, 22, 1.6, 8, 3],
+    [-5, 12, 1.6, 6, 3],
+    [10, -8, 4, 4, 3],
+    [8, -22, 1.6, 6, 3],
+    [20, -26, 1.6, 6, 3],
+    [-24, -6, 1.6, 6, 3],
+    [-6, -9, 6, 1.6, 1.0],
+    [-18, 4, 6, 1.6, 1.0],
+    [16, 8, 6, 1.6, 1.0],
+    [-12, 28, 8, 1.6, 1.0],
+    [-30, 30, 5, 1.6, 3],
+    [-1, 22, 6, 1.6, 3],
   ]),
   hazards: [],
-  theme: {
-    haze: 0x0b1626,
-    sky: [[0, '#02060f'], [0.3, '#06142a'], [0.46, '#12335a'], [0.5, '#4f86a8'], [0.56, '#143250'], [1, '#0b1626']],
+  style: 'dustcobble',
+  theme: THEME({
+    haze: 0x10182a,
+    sky: [[0, '#02040c'], [0.3, '#081030'], [0.46, '#1a3a70'], [0.5, '#5a8ac0'], [0.56, '#17305a'], [1, '#10182a']],
     stars: true,
-    marble: 0x8fa7c4, marbleDark: 0x51647f, sand: 0x4a6478, sandDark: 0x34495c, gold: 0x9fe8ff,
-    floor: '#3b5068', floorTint: 'rgba(190,230,255,.08)', floorLine: 'rgba(5,15,30,.55)',
-    hemi: [0x8ab4ff, 0x1e2c40, 1.0],
-    moon: [0xcfe4ff, 1.35],
-    moonDisc: 0xf2f8ff, moonHalo: 0x8fd0ff,
-    torch: 0x7fd8ff,
-    ground: 0x121c2c, mountain: 0x1a2b44, cloud: 0x44648a,
-    accent: 0x9fe8ff,
-  },
+    marble: 0x8aa0c0, marbleDark: 0x4a5c7a, sand: 0x6a7a96, sandDark: 0x3e4a62, gold: 0x9fd0ff,
+    floor: '#3e4e68', floorTint: 'rgba(180,210,255,.07)', hemi: [0x8ab0ff, 0x1c2840, 1.0], moon: [0xc8dcff, 1.3], moonDisc: 0xf0f6ff, moonHalo: 0x7fa8ff,
+    torch: 0x8fd0ff, ground: 0x10182a, mountain: 0x1a2640, cloud: 0x44608a, accent: 0x9fd0ff,
+  }),
+  colors: { stone: '#aac4ff', sand: '#b8c8e8', floor: '#9fb0d8' },
 };
 
-// ---------------------------------------------------------------- colosseum (size 28, north/south teams)
-// Gladiator arena: a central plinth, a ring of pillars, low arcs, shielded gates for each team.
-const colosseum = {
-  id: 'colosseum',
-  name: 'Gladiator Colosseum',
-  tagline: 'Round sand arena: pillar ring, low arcs, central plinth',
-  size: 28,
-  ffa: false,
-  spawns: [
-    { x: -3, z: -25, yaw: Math.PI },
-    { x: 3, z: -25, yaw: Math.PI },
-    { x: 0, z: -23.2, yaw: Math.PI },
-  ],
-  walls: build([
-    [0, 0, 4, 4, 3.5, 'temple'],
-  ], [
-    // gates
-    [0, -18, 20, 1.2, SHIELD_H, 'shield'],
-    [-10.6, -24.75, 1.2, 6.5, SHIELD_H, 'shield'],
-    [10.6, -24.75, 1.2, 6.5, SHIELD_H, 'shield'],
-    // pillar ring
-    [11, 0, 1.6, 1.6, 3],
-    [0, 10, 1.6, 1.6, 3],
-    [8, 8, 1.6, 1.6, 3],
-    [8, -8, 1.6, 1.6, 3],
-    // low arcs
-    [6, 0, 1.2, 6, 1.0],
-    [-4.5, -6, 5, 1.2, 1.0],
-    [4.5, -6, 5, 1.2, 1.0],
-    // spectator galleries on the east and west edges (ramp up from the gate side, shoot down into the sand)
-    deck(-22.5, 0, 9, 8),
-    ramp(-22.5, -7.25, 3, 6.5, 'pz'),
-    // outer flank cover
-    [-15, -5, 1.5, 4, 3],
-    [-14, 13, 4, 1.2, 1.0],
-    [-6, 13, 1.5, 4, 3],
-    [-17, -13, 1.5, 4, 3],
-  ]),
-  hazards: [],
-  theme: {
-    haze: 0x1c1208,
-    sky: [[0, '#0a0603'], [0.3, '#1d1208'], [0.46, '#5a3412'], [0.5, '#d8832a'], [0.56, '#4a2a10'], [1, '#1c1208']],
-    stars: false,
-    marble: 0xb09a72, marbleDark: 0x6b5a3a, sand: 0x9a7a48, sandDark: 0x6a5230, gold: 0xf0c050,
-    floor: '#6a5636', floorTint: 'rgba(255,200,120,.08)', floorLine: 'rgba(30,18,4,.55)',
-    hemi: [0xe0b070, 0x3a2812, 1.0],
-    moon: [0xffd08a, 1.2],
-    moonDisc: 0xffe6b0, moonHalo: 0xf09030,
-    torch: 0xffb040,
-    ground: 0x2a1c0c, mountain: 0x3a2812, cloud: 0x8a5a2a,
-    accent: 0xf0c050,
-  },
-};
-
-// ---------------------------------------------------------------- agora (size 24, north/south, compact market square)
-const agora = {
-  id: 'agora',
-  name: 'Agora Market',
-  tagline: 'Compact square with stalls, fast flanks',
-  size: 24,
-  ffa: false,
-  spawns: [
-    { x: -3, z: -21, yaw: Math.PI },
-    { x: 3, z: -21, yaw: Math.PI },
-    { x: 0, z: -19.2, yaw: Math.PI },
-  ],
-  walls: build([
-    [0, 0, 3, 3, 3],
-  ], [
-    [0, -14, 18, 1.2, SHIELD_H, 'shield'],
-    [-9.6, -20.75, 1.2, 6.5, SHIELD_H, 'shield'],
-    [9.6, -20.75, 1.2, 6.5, SHIELD_H, 'shield'],
-    // stalls
-    [7, 0, 1.2, 5, 3],
-    [0, 6, 5, 1.2, 3],
-    [-6.5, -6.5, 3, 3, 1.0],
-    [6.5, -6.5, 3, 3, 1.0],
-    [-11, 0, 1.6, 1.6, 3],
-    [12, 8, 1.6, 1.6, 3],
-    [-12, 8, 1.6, 1.6, 3],
-    // cover outside the gates and along the lanes
-    [-1.5, -10.3, 4, 1.2, 1.0],
-    [13, -9, 1.2, 4, 3],
-    // market balconies on the east and west edges
-    deck(-19.5, 1, 9, 8),
-    ramp(-19.5, 8.25, 3, 6.5, 'nz'),
-  ]),
-  hazards: [],
-  theme: {
-    haze: 0x0e1a1f,
-    sky: [[0, '#03080c'], [0.3, '#08202a'], [0.46, '#1a5a66'], [0.5, '#4aa8a0'], [0.56, '#145058'], [1, '#0e1a1f']],
-    stars: true,
-    marble: 0x8aa8a4, marbleDark: 0x47625f, sand: 0x5c6a5a, sandDark: 0x3c4a3c, gold: 0x7ff0d8,
-    floor: '#3c5654', floorTint: 'rgba(160,255,230,.07)', floorLine: 'rgba(4,16,14,.6)',
-    hemi: [0x70c8c0, 0x1c2e2c, 0.95],
-    moon: [0xb0fff0, 1.2],
-    moonDisc: 0xe0fff8, moonHalo: 0x50d8c0,
-    torch: 0x7ff0d8,
-    ground: 0x10201e, mountain: 0x163230, cloud: 0x3a7a72,
-    accent: 0x7ff0d8,
-  },
-};
-
-// ---------------------------------------------------------------- dunes (size 38, west/east teams, ruined desert)
-const dunes = {
-  id: 'dunes',
-  name: 'Ember Dunes',
-  tagline: 'Wide desert ruins, dune ridges and broken arches',
-  size: 38,
-  ffa: false,
-  spawns: [
-    { x: -34, z: -3, yaw: -Math.PI / 2 },
-    { x: -34, z: 3, yaw: -Math.PI / 2 },
-    { x: -35.8, z: 0, yaw: -Math.PI / 2 },
-  ],
-  walls: build([
-    [0, 0, 5, 5, 3],
-  ], [
-    [-29, 0, 1.2, 12, SHIELD_H, 'shield'],
-    [-33, -9.5, 6, 1.2, 3],
-    [-33, 9.5, 6, 1.2, 3],
-    [-20, 12, 1.2, 8, 3],
-    [-12, -10, 6, 1.2, 1.0],
-    [-8, 18, 5, 5, 3],
-    [-22, -22, 6, 1.2, 3],
-    [-6, -5, 1.6, 1.6, 3],
-    [8, -16, 1.2, 6, 1.0],
-    [14, 8, 4, 4, 3.5, 'temple'],
-    [-14, 22, 1.6, 1.6, 3],
-    [2, 30, 1.6, 1.6, 3],
-    [-8, -26, 12, 1.2, 1.0],
-    [16, -24, 1.6, 1.6, 3],
-    // breaks across the long middle lane
-    [-17, -1, 1.6, 6, 3],
-    [6, 4, 1.6, 6, 3],
-    [-1, -13, 5, 1.2, 1.0],
-    // broken walls and standing stones across the dune sea
-    [-25, -30, 5, 5, 3],
-    [-30, 24, 4, 1.6, 3],
-    [-25, 6, 1.6, 1.6, 3],
-    [-10, 8, 1.6, 6, 3],
-    [-16, -18, 1.6, 6, 3],
-    [-3, 24, 5, 1.2, 1.0],
-    [10, -6, 1.6, 6, 3],
-    [-2, -20, 1.6, 1.6, 3],
-    [-4, 8, 1.6, 5, 3],
-    [-28, -14, 1.6, 1.6, 3],
-    [-34, -26, 1.6, 6, 3],
-    [-34, 30, 5, 1.6, 3],
-    [22, -12, 6, 1.2, 3],
-    [24, 2, 1.6, 6, 3],
-    [-22, 36, 6, 1.2, 3],
-    [12, 16, 1.6, 6, 3],
-    // ruined watch platforms on the dune crests
-    deck(6.5, -30, 11, 6),
-    ramp(15.25, -30, 6.5, 3, 'nx'),
-  ]),
-  hazards: [],
-  theme: {
-    haze: 0x1a0e08,
-    sky: [[0, '#0a0402'], [0.3, '#241008'], [0.46, '#6a2a10'], [0.5, '#f08a3a'], [0.56, '#5a2410'], [1, '#1a0e08']],
-    stars: false,
-    marble: 0xc0966a, marbleDark: 0x7a5a3a, sand: 0xb8884a, sandDark: 0x8a6232, gold: 0xffc060,
-    floor: '#8a6a40', floorTint: 'rgba(255,170,90,.09)', floorLine: 'rgba(40,20,4,.5)',
-    hemi: [0xf0a860, 0x3a2410, 1.05],
-    moon: [0xffb070, 1.3],
-    moonDisc: 0xffd0a0, moonHalo: 0xff7a20,
-    torch: 0xff9030,
-    ground: 0x30200e, mountain: 0x4a2a14, cloud: 0xa05a2a,
-    accent: 0xffc060,
-  },
-};
-
-// ---------------------------------------------------------------- necropolis (size 48, FFA graveyard city)
-// 8 point-symmetric spawn pairs (16 spawns) spread over every district
-const NECRO_SPAWNS = [[18, -20], [-44, -28], [-10, -44], [44, -44], [-12, -10], [44, -4], [18, -44], [38, -24]]
-  .flatMap(([x, z]) => [{ x, z }, { x: -x, z: -z }]);
-const necroHalf = [];
-// plaza: low-wall ring (R=8) around the lava well, tall pillars inside the ring
-necroHalf.push([-5.2, -8, 6.4, 1.2, 1.0], [5.2, -8, 6.4, 1.2, 1.0], [-8, -5.2, 1.2, 6.4, 1.0], [-8, 5.2, 1.2, 6.4, 1.0]);
-necroHalf.push([4.5, -4.5, 1.4, 1.4, 3], [-4.5, -4.5, 1.4, 1.4, 3]);
-// crypt alleys (north-west district): tombs and walls on a 7 m grid, away from the moat corner
-for (const gx of [-14, -21, -28, -35]) for (const gz of [-14, -21, -28, -35]) {
-  if (gx <= -28 && gz <= -28) continue;
-  const tomb = ((gx + gz) / 7) % 2 === 0;
-  necroHalf.push(tomb ? [gx, gz, 4, 4, 3.5, 'temple'] : [gx, gz, 1.2, 5, 3]);
-}
-// lava-moat quarter (north-west corner): lava lake, stone island, narrow bridges and stepping stones
-necroHalf.push([-37, -37, 5, 5, 1.0], [-37, -37, 1.2, 18, 1.0], [-37, -37, 18, 1.2, 1.0]);
-for (const [x, z] of [[-42, -42], [-32, -32], [-42, -32], [-32, -42]]) necroHalf.push([x, z, 2, 2, 1.0]);
-// sniper avenue (north-east): pillar rows along the north edge, flanking low parapets
-for (const x of [14, 22, 30, 38]) necroHalf.push([x, -44, 1.6, 1.6, 3]);
-for (const x of [18, 26, 34, 42]) necroHalf.push([x, -35, 1.6, 1.6, 3]);
-necroHalf.push([28, -39.5, 22, 1.2, 1.0], [44, -26, 1.2, 8, 3], [16, -28, 1.2, 8, 3]);
-// open courtyard (north-east): planters, a dais with a shrine pillar
-necroHalf.push([22, -18, 3, 3, 1.0], [36, -18, 3, 3, 1.0], [29, -26, 6, 6, 1.0], [29, -26, 1.4, 1.4, 3], [30, -13, 6, 1.2, 3]);
-// boulevards between the districts: tall walls and low barricades every ~15 m, plus two watch decks (ramp up, open ground below)
-necroHalf.push([-9, -30, 1.6, 6, 3], [5, -26, 6, 1.2, 1.0], [-27, 6, 1.6, 6, 3], [-24, -6, 6, 1.2, 1.0], [-20, 2, 1.2, 5, 3]);
-necroHalf.push([-41.5, -14, 5, 1.2, 3], [-44, 12, 1.2, 5, 3], [12, -8, 1.2, 5, 3], [38, -13, 5, 1.2, 1.0], [22, -8, 1.6, 1.6, 3]);
-necroHalf.push(deck(-36, 4, 10, 8), ramp(-36, -3.25, 3, 6.5, 'pz'), deck(0, -36, 10, 6), ramp(8.25, -36, 6.5, 3, 'nx'));
-// a screen next to the spawns that could see the most of the map
-necroHalf.push([14, -20, 1.2, 6, 3], [-6, -44, 1.2, 4, 3], [-9, -14, 1.2, 5, 3], [-46, -20, 1.6, 6, 3], [-46, 36, 1.6, 6, 3]);
-const necropolis = {
-  id: 'necropolis',
-  name: 'Necropolis',
-  tagline: 'Sprawling graveyard city for free-for-all deathmatch',
-  size: 48,
+// ---------------------------------------------------------------- Dust 2 (size 59, free-for-all)
+// The whole Dust2 layout, rebuilt out of the editor's pieces (scripts/dust2-to-map.mjs): its three levels are the arena floor and two
+// raised decks joined by ramps, the buildings are walls, the crates are cover. Edit it in the map editor like any other map.
+const KIND_OF = ['cover', 'low', 'ramp', 'walkway'], RAMP_OF = ['px', 'nx', 'pz', 'nz'];
+const unpackPieces = (text) => text.split('\n').map((line) => {
+  const [minX, maxX, minZ, maxZ, h, k, r, y0] = line.split(',').map(Number);
+  const kind = KIND_OF[k];
+  return { minX, maxX, minZ, maxZ, h, kind, ...(kind === 'ramp' ? { ramp: RAMP_OF[r], y0 } : kind === 'walkway' ? { y0 } : {}) };
+});
+const dust2 = {
+  id: 'dust2',
+  name: 'Dust 2',
+  tagline: 'The whole Dust2 layout as a big free-for-all arena',
+  size: DUST2_SIZE,
   ffa: true,
-  ffaSpawns: NECRO_SPAWNS,
-  walls: build([[0, 0, 2, 2, 1.0, 'low']], necroHalf),
-  hazards: mirrorHaz([[0, 0, 3], [-37, -37, 7.5]]),
-  theme: {
-    haze: 0x07130f,
-    sky: [[0, '#010705'], [0.3, '#04140f'], [0.46, '#0d3a2c'], [0.5, '#2f8a6a'], [0.56, '#0c3026'], [1, '#07130f']],
-    stars: true,
-    marble: 0x6f8a80, marbleDark: 0x364a43, sand: 0x4a5a3a, sandDark: 0x2f3a26, gold: 0x7cffc4,
-    floor: '#27382f', floorTint: 'rgba(120,255,190,.06)', floorLine: 'rgba(2,10,6,.65)',
-    hemi: [0x58c4a0, 0x10241c, 0.9],
-    moon: [0x9cffd8, 1.15],
-    moonDisc: 0xd0fff0, moonHalo: 0x38d8a0,
-    torch: 0x6dffb8,
-    ground: 0x0c1612, mountain: 0x10241c, cloud: 0x2a5a48,
-    accent: 0x7cffc4,
-  },
-};
-
-// ---------------------------------------------------------------- ashpit (size 32, FFA arena around a lava pit)
-const ASH_SPAWNS = [[27, -27], [0, -27], [-27, -27], [27, -9], [-27, -9], [13, -14], [-13, -14]]
-  .flatMap(([x, z]) => [{ x, z }, { x: -x, z: -z }]);
-const ashpit = {
-  id: 'ashpit',
-  name: 'Ashpit',
-  tagline: 'Free-for-all ring around a lava pit, bridges and pillars',
-  size: 32,
-  ffa: true,
-  ffaSpawns: ASH_SPAWNS,
-  walls: build([
-    // two catwalks cross over the lava; the rim below them is the ground route
-    deck(0, 0, 18, 3),
-  ], [
-    // the north-south catwalk stops short of the crossing so two decks never share a coplanar top
-    deck(0, -5.25, 3, 7.5),
-    ramp(12.25, 0, 6.5, 3, 'nx'),
-    ramp(0, 12.25, 3, 6.5, 'nz'),
-    // pillars round the pit
-    [9, -9, 1.6, 1.6, 3],
-    [-9, -9, 1.6, 1.6, 3],
-    // lane walls and cover
-    [-20, -18, 6, 1.2, 3],
-    [20, -4, 1.2, 6, 3],
-    [-22, 2, 4, 4, 3.5, 'temple'],
-    [8, -22, 5, 1.2, 1.0],
-    [-4, -20, 1.2, 4, 1.0],
-    [-14, -10, 1.2, 5, 3],
-    [-18, 17, 1.6, 6, 3],
-    [-27, 16, 1.2, 5, 3],
-    [6.5, 13, 5, 1.2, 3],
-    [14, -24, 5, 1.2, 3],
-    // a screen beside every spawn so nobody starts in sight of a neighbour
-    [23.5, -27, 1.2, 4, 3],
-    [27, -23, 4, 1.2, 3],
-    [3.5, -27, 1.2, 4, 3],
-    [-3.5, -27, 1.2, 4, 3],
-    [-23.5, -27, 1.2, 4, 3],
-    [-27, -23, 4, 1.2, 3],
-    [27, -13, 4, 1.2, 3],
-    [23, -9, 1.2, 4, 3],
-    [-27, -13, 4, 1.2, 3],
-    [-23, -9, 1.2, 4, 3],
-    [12, -17.5, 4, 1.2, 3],
-    [-12, -17.5, 4, 1.2, 3],
-  ]),
-  hazards: mirrorHaz([[0, 0, 6]]),
-  theme: { ...foundry.theme },
+  ffaSpawns: DUST2_SPAWNS,
+  walls: unpackPieces(DUST2_PIECES),
+  hazards: [],
+  style: 'dust',
+  theme: THEME({
+    haze: 0x9a8260,
+    sky: [[0, '#3a6aa8'], [0.3, '#6aa0d8'], [0.46, '#b8d4ee'], [0.5, '#f4e6c0'], [0.56, '#c8a672'], [1, '#9a8260']],
+    marble: 0xc8a878, marbleDark: 0x8a6a48, sand: 0xc09050, sandDark: 0x8a6232, gold: 0xe8c070,
+    floor: '#a08050', floorTint: 'rgba(255,225,170,.05)', hemi: [0xfff0d0, 0x6a5030, 0.95], moon: [0xfff0d8, 1.5], moonDisc: 0xfffbe8, moonHalo: 0xffe0a0,
+    torch: 0xffb060, ground: 0x6a5030, mountain: 0x8a6a48, cloud: 0xf0e0c0, accent: 0xe8c070,
+  }),
 };
 
 // ---------------------------------------------------------------- range (size 22, solo practice)
@@ -513,12 +246,18 @@ const range = {
     [11, -10, 4, 1.2, 3], [-6, -12, 1.2, 4, 3], [14, 10, 3, 3, 1.0], [4, -4, 3, 1.2, 1.0], [-14, 4, 1.2, 6, 3],
   ]),
   hazards: [],
-  theme: { ...olympus.theme },
+  style: 'dust',
+  theme: { ...hubplaza.theme },
 };
 
-export const MAPS = { olympus, foundry, frostpeak, colosseum, agora, dunes, necropolis, ashpit, range };
+export const MAPS = { hubplaza, cellblock, highline, dust2, range };
 export const MAP_IDS = Object.keys(MAPS);
-export const DEFAULT_MAP = 'olympus';
+export const DEFAULT_MAP = 'hubplaza';
+/** The maps this game had before 0.27: saved custom maps, replays and old settings that still name them are moved to the closest new map. */
+export const LEGACY_MAPS = { olympus: 'hubplaza', agora: 'hubplaza', colosseum: 'hubplaza', foundry: 'cellblock', frostpeak: 'highline', dunes: 'highline', necropolis: 'dust2', ashpit: 'dust2' };
+/** What the retired maps were called (match history and old replays still name them). */
+export const LEGACY_NAMES = { olympus: 'Temple of Zeus', foundry: "Hades' Foundry", frostpeak: 'Frostpeak Ruins', colosseum: 'Gladiator Colosseum', agora: 'Agora Market', dunes: 'Ember Dunes', necropolis: 'Necropolis', ashpit: 'Ashpit' };
+export const mapIdOf = (id) => (MAPS[id] ? id : LEGACY_MAPS[id] || DEFAULT_MAP);
 export const TEAM_MAP_IDS = MAP_IDS.filter((id) => !MAPS[id].ffa);
 export const FFA_MAP_IDS = MAP_IDS.filter((id) => MAPS[id].ffa && !MAPS[id].range);
 
@@ -529,10 +268,11 @@ export const FFA_MAP_IDS = MAP_IDS.filter((id) => MAPS[id].ffa && !MAPS[id].rang
 export const MAX_CUSTOM_MAPS = 24;
 export function registerCustomMap(def) {
   if (!def || typeof def.id !== 'string' || !/^c_[a-z0-9]{4,10}$/.test(def.id)) return false;
-  const base = MAPS[def.from];
+  const base = MAPS[LEGACY_MAPS[def.from] || def.from];
   if (!base || base.custom || base.range) return false;
   const copy = (o) => JSON.parse(JSON.stringify(o));
-  const map = { ...copy({ ...base, theme: undefined, walls: undefined }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from: def.from, walls: copy(def.walls) };
+  const from = MAPS[def.from] ? def.from : LEGACY_MAPS[def.from];
+  const map = { ...copy({ ...base, theme: undefined, walls: undefined, colors: base.colors }), theme: { ...base.theme }, id: def.id, name: String(def.name || 'Custom map').slice(0, 28), tagline: 'Custom map', custom: true, from, walls: copy(def.walls) };
   const look = cleanLook(def); // optional own style and colours; old maps without them keep the look of `from`
   if (look.style) map.style = look.style;
   if (look.colors) { map.colors = look.colors; for (const [k, v] of Object.entries(look.colors)) if (!['stone', 'sand', 'floor'].includes(k)) map.theme[k] = parseInt(v.slice(1), 16); } // stone / sand / floor only tint textures (map.colors)
@@ -579,7 +319,7 @@ export function applyMapOff(raw) { MAP_OFF = cleanMapOff(raw); relist(); return 
 // in a browser the owner's switches come from the server (the lists are shared module state, so every menu sees them)
 if (typeof location !== 'undefined' && typeof fetch === 'function') fetch('/api/tuning').then((r) => r.json()).then((j) => { if (j && j.mapoff) applyMapOff(j.mapoff); }).catch(() => {});
 /** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
-export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone'];
+export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone', 'dust', 'duststeel', 'dustcobble'];
 export const CUSTOM_COLORS = ['haze', 'gold', 'accent', 'torch', 'stone', 'sand', 'floor']; // stone / sand / floor tint the style's textures (see world.js)
 /** The optional look of a custom map from a saved or posted definition: { style?, colors?: {key: '#rrggbb'}, hidden? }. */
 export function cleanLook(raw) {
@@ -597,6 +337,8 @@ export function cleanLook(raw) {
 export function hideCustomMap(id) { UNLISTED.add(id); relist(); }
 
 // ---------------------------------------------------------------- wall pieces from the editor (shared by the server, the dev panel and the tests)
+export const MAX_PIECES = 1600; // pieces on one map (the big Dust 2 map needs a lot of small ones)
+export const MAX_PIECE_H = 16; // the tallest piece
 export const WALKWAY_MIN = 2.2; // the lowest a walkway's underside may be (a player is 1.8 tall)
 export const RAMP_DIRS = ['px', 'nx', 'pz', 'nz'];
 export const WALL_KINDS_BASIC = ['cover', 'low', 'shield', 'temple', 'walkway', 'ramp'];
@@ -607,7 +349,7 @@ export const WALL_KINDS_BASIC = ['cover', 'low', 'shield', 'temple', 'walkway', 
 export function cleanWallPiece(w, lim) {
   if (!w || typeof w !== 'object') return { error: 'A piece is not valid.' };
   const [minX, maxX, minZ, maxZ, h] = [w.minX, w.maxX, w.minZ, w.maxZ, w.h].map(Number);
-  if (![minX, maxX, minZ, maxZ, h].every(Number.isFinite) || minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > 8) return { error: 'A piece has a size or position that does not fit the arena.' };
+  if (![minX, maxX, minZ, maxZ, h].every(Number.isFinite) || minX >= maxX || minZ >= maxZ || Math.abs(minX) > lim || Math.abs(maxX) > lim || Math.abs(minZ) > lim || Math.abs(maxZ) > lim || h < 0.4 || h > MAX_PIECE_H) return { error: 'A piece has a size or position that does not fit the arena.' };
   const out = { minX: +minX.toFixed(2), maxX: +maxX.toFixed(2), minZ: +minZ.toFixed(2), maxZ: +maxZ.toFixed(2), h: +h.toFixed(2) };
   if (typeof w.tint === 'string' && /^#[0-9a-fA-F]{6}$/.test(w.tint)) out.tint = w.tint.toLowerCase(); // optional own colour of this piece
   const y0 = Number(w.y0) || 0;

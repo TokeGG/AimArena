@@ -1,13 +1,13 @@
 // Free-for-all deathmatch: bots only, respawns, kill limit / timer, spawn safety.
 import assert from 'node:assert/strict';
 import { Room, FFA_PLAYERS, FFA_KILLS, FFA_TIME } from '../game.js';
-import { WALLS, ARENA, HAZARDS, useMap, ffaSpawn, ffaSpawnCount, wallTop, PLAYER_H, STEP_UP } from '../sim.js';
+import { WALLS, ARENA, HAZARDS, useMap, ffaSpawn, ffaSpawnCount, wallTop, PLAYER_H, STEP_UP, STEP_DECK } from '../sim.js';
 
-const room = new Room('ffa', 'necropolis');
+const room = new Room('ffa', 'dust2');
 assert.equal(room.players.length, FFA_PLAYERS);
 assert.equal(new Set(room.players.map((p) => p.team)).size, FFA_PLAYERS);
-useMap('necropolis');
-assert.equal(ARENA, 48, 'ARENA must follow the current map');
+useMap('dust2');
+assert.equal(ARENA, 59, 'ARENA must follow the current map');
 assert.ok(ffaSpawnCount() >= 12);
 
 let respawns = 0, kills = 0, matchEnds = 0, prev = room.phase;
@@ -23,7 +23,7 @@ for (let i = 0; i < 60 * (FFA_TIME + 40) && matchEnds < 1; i++) {
     if (!p.alive) wasDead.add(p.id); else if (wasDead.delete(p.id)) sawDeadThenAlive = true;
     if (p.alive) for (const w of WALLS) {
       // ramps are solid below their slope, walkways only between their underside and top
-      if (w.ramp ? p.y >= wallTop(w, p.x, p.z) - STEP_UP : w.y0 ? p.y + PLAYER_H <= w.y0 + 0.05 || p.y >= w.h - 0.05 : p.y >= 0.05) continue;
+      if (w.ramp ? p.y >= wallTop(w, p.x, p.z) - STEP_UP : w.y0 ? p.y + PLAYER_H <= w.y0 + 0.05 || p.y >= w.h - STEP_DECK : p.y >= 0.05) continue;
       assert.ok(!(p.x > w.minX + 0.05 && p.x < w.maxX - 0.05 && p.z > w.minZ + 0.05 && p.z < w.maxZ - 0.05 && w.h > 1.2), 'player inside a wall');
     }
   }
@@ -40,7 +40,7 @@ assert.ok(best && best.kills === top, 'winner is not the top scorer');
 
 // respawn safety: invulnerable briefly and placed on a real spawn point
 {
-  const r = new Room('ffa', 'necropolis');
+  const r = new Room('ffa', 'dust2');
   r.phase = 'live'; r.phaseT = 0;
   const v = r.players[0], a = r.players[1];
   r.damage(v, 9999, a, false);
@@ -54,7 +54,7 @@ assert.ok(best && best.kills === top, 'winner is not the top scorer');
 
 // ffa slots: humans take bots, never a team slot
 {
-  const r = new Room('ffa', 'necropolis');
+  const r = new Room('ffa', 'dust2');
   assert.deepEqual(r.openSlots(), [FFA_PLAYERS, 0]);
   const p = r.addHuman({}, 'H', ['dash', 'heal', 'shield'], 'striker', { team: 1 });
   assert.ok(p && !p.isBot);

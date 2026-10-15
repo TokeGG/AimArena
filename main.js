@@ -4,6 +4,7 @@ import {
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
   MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
+import { LEGACY_NAMES } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
 import { buildViewHand as vmBuildHand, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
@@ -16,7 +17,7 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.26.2';
+const CLIENT_VERSION = '0.27.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1471,7 +1472,7 @@ async function renderProfileMatches(box) {
     const mp = MAPS[m.map], res = m.res === 'win' ? 'Victory' : m.res === 'draw' ? 'Draw' : 'Defeat';
     const sc = m.mode === 'ffa' ? `${m.k} kills` : `${(m.sc || [0, 0]).join(' \u2013 ')}`;
     const r = m.r === undefined ? '' : `<b class="${m.r >= 0 ? 'up' : 'down'}">${m.r >= 0 ? '+' : ''}${m.r}</b>`;
-    return `<div class="mrow ${m.res}"><span class="mres">${res}</span><span class="mwhat">${esc(mp ? mp.name : m.map)} <em>${m.mode === 'ffa' ? 'Free-for-all' : `${m.mode} v ${m.mode}`}${m.ranked ? ' \u00b7 ranked' : ''}</em></span><span>${sc}</span><span class="mkd">${m.k}/${m.d}</span>${r}<small>${new Date(m.at).toLocaleDateString()}</small></div>`;
+    return `<div class="mrow ${m.res}"><span class="mres">${res}</span><span class="mwhat">${esc(mp ? mp.name : LEGACY_NAMES[m.map] || m.map)} <em>${m.mode === 'ffa' ? 'Free-for-all' : `${m.mode} v ${m.mode}`}${m.ranked ? ' \u00b7 ranked' : ''}</em></span><span>${sc}</span><span class="mkd">${m.k}/${m.d}</span>${r}<small>${new Date(m.at).toLocaleDateString()}</small></div>`;
   }).join('');
 }
 async function renderProfileBoard(box) {
@@ -1776,6 +1777,7 @@ async function startReplay(id) {
   try { const r = await fetch('/api/admin/replay?id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } }); if (r.ok) j = await r.json(); } catch { j = null; }
   if (!j || !j.frames || !j.frames.length) { showMessage('Replay', 'Could not load that replay.'); return; }
   const m = j.meta, hz = m.hz || 10, n = j.frames.length;
+  if (!MAPS[m.map]) { showMessage('Replay', `This match was played on ${LEGACY_NAMES[m.map] || m.map}, a map that is no longer in the game, so it cannot be shown.`); return; }
   wsHandler({ data: JSON.stringify({ t: 'welcome', spec: true, id: -1, team: 0, mode: m.mode, map: m.map, ranked: !!m.ranked, loadout: [], name: 'Replay' }) });
   let pos = 0, playingR = true, speed = 1, last = performance.now(), shown = -1;
   const bar = document.createElement('div');
@@ -2107,7 +2109,7 @@ $('quick').onclick = () => startGame('quick');
 $('ranked').onclick = () => startGame('ranked');
 
 // ------------------------------------------------------------------ practice: aim range + custom match settings
-const DEFAULT_CUSTOM = { mode: 2, map: 'olympus', bots: 'normal', rounds: 3, time: 90, ffaTime: 300, kills: 20, skills: true, hs: false, inf: false };
+const DEFAULT_CUSTOM = { mode: 2, map: DEFAULT_MAP, bots: 'normal', rounds: 3, time: 90, ffaTime: 300, kills: 20, skills: true, hs: false, inf: false };
 const cust = { ...DEFAULT_CUSTOM };
 {
   const s = store.get('custom', {});

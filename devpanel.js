@@ -1,7 +1,7 @@
 // Staff panel (owner only), laid out like MMO Arena's: Dev | Admin tabs, a step row of pages, a searchable list on the left and the
 // editor on the right. The pages are made for Aim Arena's assets: skills, icons and maps (and, on Admin, players, bans, announcements).
 import { STEP_UP, applyRules, registerCustomMap, hideCustomMap, TEAM_MAP_IDS, FFA_MAP_IDS, cleanWallPiece } from '/sim.js';
-import { CUSTOM_STYLES, CUSTOM_COLORS, cleanLook, MAP_OFF, applyMapOff } from '/maps.js';
+import { CUSTOM_STYLES, CUSTOM_COLORS, cleanLook, MAP_OFF, applyMapOff, MAX_PIECES } from '/maps.js';
 import { modelsPage, animPage, soundsPage, previewSound } from '/devmodels.js';
 import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
@@ -105,7 +105,7 @@ const TEMPLATES = [
   ['Barricade row', 'Three low walls with gaps, for peeking and ducking', [-5, 0, 5].map((x) => ({ kind: 'low', cx: x, cz: 0, w: 3.5, d: 1.2, h: 1 }))],
   ['Plaza block', 'A temple block ringed with low walls', [{ kind: 'temple', cx: 0, cz: 0, w: 4, d: 4, h: 3.5 }, { kind: 'low', cx: 0, cz: -4.5, w: 6, d: 1.2, h: 1 }, { kind: 'low', cx: 0, cz: 4.5, w: 6, d: 1.2, h: 1 }]],
 ];
-const STYLE_LABELS = { marble: 'Marble (Olympus)', forge: 'Forge (Foundry, Ashpit)', ice: 'Ice (Frostpeak)', brick: 'Mossy brick', crypt: 'Crypt (Necropolis)', sandstone: 'Sandstone (Colosseum, Dunes)' };
+const STYLE_LABELS = { marble: 'Marble', forge: 'Forge', ice: 'Ice', brick: 'Mossy brick', crypt: 'Crypt', sandstone: 'Sandstone', dust: 'Dust: brick, crates, sand (Hub Plaza, Dust 2)', duststeel: 'Dust: steel and rust (Cellblock)', dustcobble: 'Dust: brick and cobble (Highline)' };
 const COLOR_LABELS = { haze: 'Sky haze', gold: 'Trim', accent: 'Glow', torch: 'Torch light', stone: 'Stone tint', sand: 'Low-wall tint', floor: 'Floor tint' };
 const TINT_ONLY = ['stone', 'sand', 'floor']; // these multiply the textures: unset means no tint (white)
 const hex6 = (n) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : /^#[0-9a-f]{6}$/i.test(n) ? n : '#888888');
@@ -574,7 +574,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     let auditKey = '', auditOut = [];
     const audit = () => {
       const key = JSON.stringify([rows, spSt, curFrom]); if (key === auditKey) return auditOut; auditKey = key; auditOut = [];
-      const pts = spawnPts(); if (!pts.length || rows.length > 120) return auditOut;
+      const pts = spawnPts(); if (!pts.length || rows.length > MAX_PIECES) return auditOut;
       const walls = toWalls().map((w) => cleanWallPiece(w, SZ + 4).wall).filter(Boolean);
       try {
         registerCustomMap({ id: 'c_prevw1', name: 'audit', from: curFrom, walls, spawns: spSt.team, ffaSpawns: spSt.ffa }); hideCustomMap('c_prevw1');
@@ -651,7 +651,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         for (const sp of spawnPts()) if (Math.abs(sp.x - r.cx) < r.w / 2 + 0.6 && Math.abs(sp.z - r.cz) < r.d / 2 + 0.6) { out.push({ text: `Piece ${i + 1} ${Math.abs(sp.x - r.cx) < r.w / 2 && Math.abs(sp.z - r.cz) < r.d / 2 ? 'is on top of' : 'covers'} ${sp.label.toLowerCase()}.`, piece: i, at: [sp.x, sp.z] }); break; }
       });
       rows.forEach((r, i) => { const c = cleanWallPiece({ minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, y0: r.y0, ramp: r.ramp, kind: r.kind }, SZ + 4); if (c.error) out.push({ text: `Piece ${i + 1}: ${c.error}`, piece: i }); });
-      if (rows.length > 120) out.push({ text: 'Too many pieces (120 at most).' });
+      if (rows.length > MAX_PIECES) out.push({ text: `Too many pieces (${MAX_PIECES} at most).` });
       if (!spList().length) out.push({ text: 'The map has no spawn points.' });
       out.push(...audit());
       return out;

@@ -204,7 +204,7 @@ console.log(`tunables: ${SPELL_FIELDS.length} skill fields change behaviour and 
   assert.equal(r.phase, 'live');
   const f = new Room('ffa');
   assert.equal(f.ffaKills, 7); assert.equal(f.roundT, 120);
-  const cust = new Room(2, 'olympus', { custom: { rounds: 4, time: 100 } });
+  const cust = new Room(2, 'hubplaza', { custom: { rounds: 4, time: 100 } });
   assert.equal(cust.winRounds, 4); assert.equal(cust.roundTime, 100, 'custom matches keep their own');
   r.round = 1; r.scores = [1, 0]; r.endRound(0); assert.equal(r.phase, 'matchEnd', 'WIN_ROUNDS 2 ends the match after the second round win');
   applyRules({ ROUND_END_TIME: 9 });
@@ -269,7 +269,7 @@ console.log('tunables: client and server agree');
     const casts = {};
     let shots = 0, hits = 0;
     for (const m of [2, 3]) {
-      const rm = new Room(m, m === 2 ? 'olympus' : 'foundry');
+      const rm = new Room(m, m === 2 ? 'hubplaza' : 'cellblock');
       for (const p of rm.players) p.loadout = Object.keys(SPELLS).filter((id) => SPELLS[id].cost <= 2).slice(0, 3);
       const ids = Object.keys(SPELLS);
       rm.players.forEach((p, i) => { p.loadout = [ids[(i * 3) % ids.length], ids[(i * 3 + 1) % ids.length], ids[(i * 3 + 2) % ids.length]]; });

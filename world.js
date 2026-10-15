@@ -25,7 +25,7 @@ let STYLE = 'marble';
 let floorTint = null, curMapId = null;
 const tintCache = new Map(); // '#rrggbb' -> the stone materials of a piece with its own tint
 let texList = []; // textures of the current arena (disposed with it, anisotropy set by setQuality)
-const STYLE_BY_MAP = { olympus: 'marble', foundry: 'forge', frostpeak: 'ice', colosseum: 'sandstone', agora: 'marble', dunes: 'sandstone', necropolis: 'crypt', ashpit: 'forge', range: 'marble' };
+const STYLE_BY_MAP = { hubplaza: 'dust', cellblock: 'duststeel', highline: 'dustcobble', dust2: 'dust', range: 'dust' };
 function tex(canvas, repeat = true, srgb = true) {
   const t = new THREE.CanvasTexture(canvas);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -109,7 +109,8 @@ function decalTexture(t, map) {
       spot(-sp.x, -sp.z, 3.2, 'rgba(255,84,54,.34)');
     }
     for (const sp of map.ffaSpawns || []) spot(sp.x, sp.z, 1.6, 'rgba(212,167,58,.26)');
-    // centre emblem: accent rings + rays
+    // centre emblem: accent rings + rays (not on the Dust2 styles)
+    if (!(map.style || '').startsWith('dust')) {
     g.save();
     g.translate(S / 2, S / 2);
     const ek = Math.min(1, size / 30);
@@ -123,6 +124,7 @@ function decalTexture(t, map) {
       g.beginPath(); g.moveTo(Math.cos(a) * 8.6 * ek * k, Math.sin(a) * 8.6 * ek * k); g.lineTo(Math.cos(a) * 10.1 * ek * k, Math.sin(a) * 10.1 * ek * k); g.stroke();
     }
     g.restore();
+    }
     // darker edge so the arena sits inside its walls
     const vg = g.createRadialGradient(S / 2, S / 2, S * 0.38, S / 2, S / 2, S * 0.75);
     vg.addColorStop(0, 'rgba(0,0,10,0)');
@@ -193,6 +195,17 @@ function flushBatches(scene) {
     }
     map.clear();
   });
+  for (const [material, list] of rampBatches) {
+    const pos = [], uv = [];
+    for (const g of list) { pos.push(...g.attributes.position.array); uv.push(...g.attributes.uv.array); g.dispose(); }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    out.computeVertexNormals();
+    const m = new THREE.Mesh(out, material); m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+  }
+  rampBatches.clear();
   batchScene = null;
 }
 
@@ -259,7 +272,7 @@ function styleAccent(scene, w, cx, cz, sx, sz) {
   else if (STYLE === 'brick') box(scene, sx + 0.16, 0.14, sz + 0.16, cx, w.h + 0.07, cz, SAND_DARK);
 }
 /** A ramp: a wedge from the ground (or `y0`) up to `h`, rising the way `w.ramp` says. Flat-shaded, with world-space texture coordinates. */
-function rampMesh(w, material) {
+function rampGeometry(w) {
   const top = (x, z) => wallTop(w, x, z);
   const C = [[w.minX, w.minZ], [w.maxX, w.minZ], [w.maxX, w.maxZ], [w.minX, w.maxZ]];
   const P = (i, up) => [C[i][0], up ? top(C[i][0], C[i][1]) : 0, C[i][1]];
@@ -284,8 +297,15 @@ function rampMesh(w, material) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
-  const m = new THREE.Mesh(g, material); m.castShadow = true; m.receiveShadow = true;
-  return m;
+  return g;
+}
+const rampMesh = (w, material) => { const m = new THREE.Mesh(rampGeometry(w), material); m.castShadow = true; m.receiveShadow = true; return m; };
+const rampBatches = new Map(); // material -> geometries (a big map has hundreds of ramps: they are merged like the boxes)
+/** Add a ramp to the arena: merged into one mesh per material while the arena is being built, a mesh of its own otherwise. */
+function addRamp(parent, w, material) {
+  if (parent !== batchScene) { parent.add(rampMesh(w, material)); return; }
+  if (!rampBatches.has(material)) rampBatches.set(material, []);
+  rampBatches.get(material).push(rampGeometry(w));
 }
 /** The four stone materials in one piece's own tint (made once per colour; the kit textures are put on them too). */
 function tintedSet(hex) {
@@ -302,11 +322,27 @@ function buildWallMesh(scene, w) {
   [MARBLE, MARBLE_DARK, SAND, SAND_DARK] = tintedSet(w.tint);
   try { return buildWallMesh0(scene, w); } finally { [MARBLE, MARBLE_DARK, SAND, SAND_DARK] = keep; }
 }
+/** The Dust2 styles: plain textured blocks (brick walls, crates, plank decks) without the marble trim of the other arenas. */
+function buildDustMesh(scene, w) {
+  const sx = w.maxX - w.minX, sz = w.maxZ - w.minZ;
+  const cx = (w.minX + w.maxX) / 2, cz = (w.minZ + w.maxZ) / 2;
+  if (w.ramp) { addRamp(scene, w, MARBLE_DARK); return true; }
+  if (w.y0) { // a deck: a plaster slab with a plank top
+    const th = w.h - w.y0;
+    box(scene, sx, th - 0.06, sz, cx, w.y0 + (th - 0.06) / 2, cz, MARBLE_DARK);
+    box(scene, sx + 0.04, 0.08, sz + 0.04, cx, w.h - 0.04, cz, SAND_DARK);
+    return true;
+  }
+  if (w.kind === 'low') { box(scene, sx, w.h, sz, cx, w.h / 2, cz, SAND); return true; } // crates
+  if (w.kind === 'cover') { box(scene, sx, w.h, sz, cx, w.h / 2, cz, MARBLE); return true; }
+  return false; // shields and blocks keep their trim (team stripes, stepped base)
+}
 function buildWallMesh0(scene, w) {
   const sx = w.maxX - w.minX, sz = w.maxZ - w.minZ;
   const cx = (w.minX + w.maxX) / 2, cz = (w.minZ + w.maxZ) / 2;
+  if (STYLE.startsWith('dust') && buildDustMesh(scene, w)) return;
   if (w.ramp) { // a ramp: marble slope with a gold lip along its high edge
-    scene.add(rampMesh(w, MARBLE));
+    addRamp(scene, w, MARBLE);
     const alongX = w.ramp === 'px' || w.ramp === 'nx';
     const sgn = w.ramp === 'px' || w.ramp === 'pz' ? 1 : -1;
     if (alongX) box(scene, 0.25, 0.2, sz + 0.1, sgn > 0 ? w.maxX - 0.125 : w.minX + 0.125, w.h + 0.1, cz, GOLD_MAT);
@@ -430,7 +466,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   const floorMap = tex(SURF.floor.color), floorBump = tex(SURF.floor.bump, true, false);
   floorMap.repeat.set(reps, reps); floorBump.repeat.set(reps, reps);
   const floorMat = new THREE.MeshStandardMaterial({ color: floorTint || 0xffffff, map: floorMap, bumpMap: floorBump, bumpScale: 1.2, roughness: 0.88 });
-  if (SURF.floor.emissive) { // glowing cracks (foundry)
+  if (SURF.floor.emissive) { // glowing cracks (forge style)
     const em = tex(SURF.floor.emissive);
     em.repeat.set(reps, reps);
     floorMat.emissiveMap = em; floorMat.emissive = new THREE.Color(0xffffff); floorMat.emissiveIntensity = 0.9;
@@ -462,13 +498,15 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
     [0, -ARENA - T / 2, ARENA * 2 + T * 2, T], [0, ARENA + T / 2, ARENA * 2 + T * 2, T],
     [-ARENA - T / 2, 0, T, ARENA * 2], [ARENA + T / 2, 0, T, ARENA * 2],
   ];
+  const plain = STYLE.startsWith('dust'); // the Dust2 styles have a plain wall: no gold frieze, no pilasters
   for (const [x, z, w, d] of sides) {
+    if (plain) { box(scene, w, H + 2, d, x, (H + 2) / 2, z, MARBLE); box(scene, w + 0.3, 0.5, d + 0.3, x, H + 2.25, z, SAND_DARK); continue; }
     box(scene, w, H, d, x, H / 2, z, MARBLE_DARK);
     box(scene, w + 0.3, 0.4, d + 0.3, x, H + 0.2, z, GOLD_MAT);
     box(scene, w + 0.1, 0.25, d + 0.1, x, H - 1.2, z, GOLD_MAT);
     box(scene, w + 0.5, 0.6, d + 0.5, x, 0.3, z, SAND_DARK); // plinth along the foot of the wall
   }
-  for (let i = -ARENA + 3; i <= ARENA - 3; i += 6) {
+  if (!plain) for (let i = -ARENA + 3; i <= ARENA - 3; i += 6) {
     for (const [px, pz] of [[i, -ARENA + 0.45], [i, ARENA - 0.45], [-ARENA + 0.45, i], [ARENA - 0.45, i]]) {
       box(scene, 0.9, H - 1.7, 0.9, px, (H - 1.7) / 2 + 0.6, pz, MARBLE);
       box(scene, 1.3, 0.6, 1.3, px, 0.3, pz, SAND);        // base block

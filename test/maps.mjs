@@ -1,9 +1,13 @@
 // Map checks for every entry in maps.js (own ray/BFS helpers; reads map data directly, no sim.js).
 import assert from 'node:assert/strict';
-import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, cleanLook, CUSTOM_STYLES } from '../maps.js';
+import { cleanCustomMap } from '../devdata.js';
+import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, cleanLook, CUSTOM_STYLES, MAX_PIECES, LEGACY_MAPS, mapIdOf } from '../maps.js';
+import { useMap, wallTop, spawnHeight, floorAt, PLAYER_R, PLAYER_H, STEP_UP } from '../sim.js';
+import { useNav, navFieldFrom, navNodeAt, G } from '../nav.js';
 
 const EYE = 1.6, GAP_MIN = 2.2, CLEAR = 0.6, EPS = 1e-6;
 const KINDS = ['temple', 'shield', 'cover', 'low', 'ramp', 'walkway'];
+const HAND_BUILT = (map) => !map.ffa || map.range; // the team maps and the practice yard are drawn by hand (point-symmetric); Dust 2 is derived from a model
 const THEME_KEYS = ['haze', 'sky', 'stars', 'marble', 'marbleDark', 'sand', 'sandDark', 'gold', 'floor', 'floorTint',
   'floorLine', 'hemi', 'moon', 'moonDisc', 'moonHalo', 'torch', 'ground', 'mountain', 'cloud', 'accent'];
 const near = (a, b) => Math.abs(a - b) < EPS;
@@ -30,32 +34,18 @@ function rayHit(walls, ox, oz, dx, dz, y, maxT = Infinity) {
 const startPoints = (map) => (map.ffa ? map.ffaSpawns : map.spawns.flatMap((s) => [{ x: s.x, z: s.z }, { x: -s.x, z: -s.z }]));
 
 function reachability(map) {
-  const A = map.size, N = A * 2;
-  const blocked = new Uint8Array(N * N);
-  for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
-    const cx = -A + ix + 0.5, cz = -A + iz + 0.5;
-    const inWall = map.walls.some((w) => cx > w.minX - CLEAR && cx < w.maxX + CLEAR && cz > w.minZ - CLEAR && cz < w.maxZ + CLEAR);
-    const inHaz = map.hazards.some((h) => Math.hypot(cx - h.x, cz - h.z) < h.r);
-    blocked[iz * N + ix] = inWall || inHaz ? 1 : 0;
+  useMap(map.id); useNav(map.id);
+  const nodeOf = (p) => { const y = spawnHeight(p.x, p.z); return navNodeAt(p.x, y, p.z); };
+  const pts = startPoints(map);
+  const f = navFieldFrom(nodeOf(pts[0]));
+  for (const p of pts) assert.ok(f[nodeOf(p)] >= 0, `${map.id}: spawn ${p.x},${p.z} cannot walk to spawn ${pts[0].x},${pts[0].z}`);
+  // every place a player can stand: free ground cells (not the hollow under a raised floor that is sealed off) and the tops of ramps and decks
+  let free = 0, reached = 0;
+  for (let c = 0; c < G.NN; c++) {
+    if (!G.blocked[c] && !G.up[c]) { free++; if (f[c] >= 0) reached++; }
+    if (G.up[c]) { free++; if (f[G.NN + c] >= 0) reached++; }
   }
-  const seen = new Uint8Array(N * N), queue = [];
-  for (const s of startPoints(map)) {
-    const c = Math.floor(s.z + A) * N + Math.floor(s.x + A);
-    assert.ok(!blocked[c], `spawn cell blocked in ${map.id} at ${s.x},${s.z}`);
-    if (!seen[c]) { seen[c] = 1; queue.push(c); }
-  }
-  for (let q = 0; q < queue.length; q++) {
-    const c = queue[q], ix = c % N, iz = (c - ix) / N;
-    for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const jx = ix + ax, jz = iz + az;
-      if (jx < 0 || jz < 0 || jx >= N || jz >= N) continue;
-      const j = jz * N + jx;
-      if (!blocked[j] && !seen[j]) { seen[j] = 1; queue.push(j); }
-    }
-  }
-  let free = 0;
-  for (let i = 0; i < N * N; i++) if (!blocked[i]) free++;
-  return { pct: 100 * queue.length / free, free, reached: queue.length };
+  return { pct: 100 * reached / free, free, reached };
 }
 
 // Longest unobstructed eye-height line anywhere in the arena (origins on a 1 m grid, every 3 degrees).
@@ -76,17 +66,25 @@ function longestLine(map) {
   return best;
 }
 
-assert.deepEqual(MAP_IDS, ['olympus', 'foundry', 'frostpeak', 'colosseum', 'agora', 'dunes', 'necropolis', 'ashpit', 'range']);
-assert.equal(DEFAULT_MAP, 'olympus');
-assert.deepEqual(TEAM_MAP_IDS, ['olympus', 'foundry', 'frostpeak', 'colosseum', 'agora', 'dunes']);
-assert.deepEqual(FFA_MAP_IDS, ['necropolis', 'ashpit']);
+assert.deepEqual(MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'dust2', 'range']);
+assert.equal(DEFAULT_MAP, 'hubplaza');
+assert.deepEqual(TEAM_MAP_IDS, ['hubplaza', 'cellblock', 'highline']);
+assert.deepEqual(FFA_MAP_IDS, ['dust2']);
+// the three team maps are three sizes (small, medium, large) and three looks
+assert.deepEqual(TEAM_MAP_IDS.map((id) => MAPS[id].size).sort((a, b) => a - b), [22, 30, 42]);
+assert.equal(new Set(TEAM_MAP_IDS.map((id) => MAPS[id].style)).size, 3, 'each team map has its own texture style');
+// every map the game used to have is mapped to a new one
+for (const [old, now] of Object.entries(LEGACY_MAPS)) { assert.ok(!MAPS[old] && MAPS[now], `${old} -> ${now}`); assert.equal(mapIdOf(old), now); }
+assert.equal(mapIdOf('nonsense'), DEFAULT_MAP); assert.equal(mapIdOf('dust2'), 'dust2');
 
 for (const id of MAP_IDS) {
   const map = MAPS[id];
   const ARENA = map.size;
+  useMap(id);
   assert.ok(Number.isFinite(ARENA) && ARENA >= 15 && ARENA <= 60, `${id} size`);
   assert.equal(typeof map.ffa, 'boolean', `${id} ffa`);
-  assert.ok(map.walls.length <= 130, `${id} too many walls (${map.walls.length})`);
+  assert.ok(map.walls.length <= (HAND_BUILT(map) ? 130 : MAX_PIECES), `${id} too many walls (${map.walls.length})`);
+  if (map.style) assert.ok(CUSTOM_STYLES.includes(map.style), `${id} style`);
   // keys / types
   assert.equal(map.id, id);
   assert.ok(typeof map.name === 'string' && map.name.length > 0, `${id} name`);
@@ -96,15 +94,19 @@ for (const id of MAP_IDS) {
     for (const k of ['minX', 'maxX', 'minZ', 'maxZ', 'h']) assert.ok(Number.isFinite(w[k]), `${id} wall ${k}`);
     assert.ok(w.minX < w.maxX && w.minZ < w.maxZ, `${id} degenerate wall`);
     assert.ok(KINDS.includes(w.kind), `${id} bad kind ${w.kind}`);
-    assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield' || w.kind === 'ramp' || w.kind === 'walkway', `${id} bad height ${w.h}`);
-    if (w.kind === 'low') assert.equal(w.h, 1);
-    if (w.kind === 'cover') assert.equal(w.h, 3);
+    if (HAND_BUILT(map)) {
+      assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield' || w.kind === 'ramp' || w.kind === 'walkway', `${id} bad height ${w.h}`);
+      if (w.kind === 'low') assert.equal(w.h, 1);
+      if (w.kind === 'cover') assert.equal(w.h, 3);
+    } else assert.ok(w.h >= 0.3 && w.h <= 16, `${id} height ${w.h}`);
+    if (w.kind === 'ramp') { assert.ok(['px', 'nx', 'pz', 'nz'].includes(w.ramp) && w.y0 >= 0 && w.h - w.y0 >= 0.3 - EPS, `${id} ramp ${JSON.stringify(w)}`); const run = w.ramp[1] === 'x' ? w.maxX - w.minX : w.maxZ - w.minZ; assert.ok((w.h - w.y0) / run <= 1 + EPS, `${id}: a ramp is steeper than 1:1`); }
+    if (w.kind === 'walkway') assert.ok(w.y0 >= 2.2 - EPS && w.h - w.y0 >= 0.2 - EPS, `${id} walkway ${JSON.stringify(w)}`);
     // bounds
     assert.ok(w.minX >= -ARENA - EPS && w.maxX <= ARENA + EPS && w.minZ >= -ARENA - EPS && w.maxZ <= ARENA + EPS, `${id} wall outside arena`);
   }
   // point symmetry (walls and hazards)
-  for (const w of map.walls) {
-    assert.ok(map.walls.some((o) => near(o.minX, -w.maxX) && near(o.maxX, -w.minX) && near(o.minZ, -w.maxZ) && near(o.maxZ, -w.minZ) && near(o.h, w.h) && o.kind === w.kind),
+  if (HAND_BUILT(map)) for (const w of map.walls) {
+    assert.ok(map.walls.some((o) => near(o.minX, -w.maxX) && near(o.maxX, -w.minX) && near(o.minZ, -w.maxZ) && near(o.maxZ, -w.minZ) && near(o.h, w.h) && o.kind === w.kind && near(o.y0 || 0, w.y0 || 0)),
       `${id}: wall at ${w.minX},${w.minZ} has no mirror`);
   }
   for (const h of map.hazards) {
@@ -136,7 +138,17 @@ for (const id of MAP_IDS) {
   const pts = startPoints(map);
   for (const s of pts) {
     assert.ok(Math.abs(s.x) < ARENA - 0.5 && Math.abs(s.z) < ARENA - 0.5, `${id} spawn outside arena`);
-    for (const w of map.walls) assert.ok(!(s.x > w.minX - 0.5 && s.x < w.maxX + 0.5 && s.z > w.minZ - 0.5 && s.z < w.maxZ + 0.5), `${id} spawn ${s.x},${s.z} inside a wall`);
+    // no solid at the spawn: not inside or within a body's width of any piece the spawn is not standing on
+    const sy = spawnHeight(s.x, s.z);
+    for (const w of map.walls) {
+      const standsOn = (w.ramp || w.y0) && s.x >= w.minX && s.x <= w.maxX && s.z >= w.minZ && s.z <= w.maxZ;
+      if (standsOn) continue;
+      if (w.y0 && !w.ramp && sy + PLAYER_H <= w.y0 + 0.05) continue; // under a deck
+      const top = w.ramp ? wallTop(w, Math.min(Math.max(s.x, w.minX), w.maxX), Math.min(Math.max(s.z, w.minZ), w.maxZ)) : w.h;
+      if (sy >= top - (w.ramp ? STEP_UP : 0.05)) continue;
+      assert.ok(!(s.x > w.minX - 0.5 && s.x < w.maxX + 0.5 && s.z > w.minZ - 0.5 && s.z < w.maxZ + 0.5), `${id} spawn ${s.x},${s.z} inside a wall`);
+    }
+    if (map.ffa && !map.range) assert.ok(!(map.walls.some((w) => w.y0 && !w.ramp && s.x > w.minX && s.x < w.maxX && s.z > w.minZ && s.z < w.maxZ) && sy < 2.2), `${id} spawn ${s.x},${s.z} is under a deck`);
     for (const h of map.hazards) assert.ok(Math.hypot(s.x - h.x, s.z - h.z) > h.r + 0.5, `${id} spawn in hazard`);
   }
   if (!map.ffa) {
@@ -158,8 +170,9 @@ for (const id of MAP_IDS) {
   // Minimum gap: for two walls whose extents overlap along one axis, the free gap between them along
   // the other axis must be 0 (touching) or >= 2.2 m, so a player (and a 0.6 m-clearance bot) can pass.
   // If a third wall fills the gap rectangle, there is no free gap to measure and the pair is skipped.
+  const gapCheck = HAND_BUILT(map);
   const filled = (x0, x1, z0, z1) => map.walls.some((w) => w.minX < x1 - 0.01 && w.maxX > x0 + 0.01 && w.minZ < z1 - 0.01 && w.maxZ > z0 + 0.01);
-  for (let i = 0; i < map.walls.length; i++) for (let j = i + 1; j < map.walls.length; j++) {
+  if (gapCheck) for (let i = 0; i < map.walls.length; i++) for (let j = i + 1; j < map.walls.length; j++) {
     const a = map.walls[i], b = map.walls[j];
     const z0 = Math.max(a.minZ, b.minZ), z1 = Math.min(a.maxZ, b.maxZ), x0 = Math.max(a.minX, b.minX), x1 = Math.min(a.maxX, b.maxX);
     const ctx = `(${a.minX},${a.minZ}) (${b.minX},${b.minZ})`;
@@ -181,8 +194,7 @@ for (const id of MAP_IDS) {
   const r = reachability(map);
   assert.ok(r.pct >= 95, `${id}: only ${r.pct.toFixed(1)}% of free cells reachable`);
   let extra = '';
-  const L = longestLine(map);
-  extra = ` longest line ${L.toFixed(1)}m`;
+  if (map.walls.length < 200) extra = ` longest line ${longestLine(map).toFixed(1)}m`;
   console.log(`${id}: size ${ARENA}, ${map.ffa ? 'ffa' : 'team'}, ${map.walls.length} walls, ${map.hazards.length} hazards, ${r.pct.toFixed(1)}% reachable${extra}`);
 }
 
@@ -191,11 +203,30 @@ for (const id of MAP_IDS) {
   assert.deepEqual(cleanLook({ style: 'nope', colors: { gold: 'red', accent: '#AABBCC', bogus: '#000000' }, hidden: 'yes' }), { colors: { accent: '#aabbcc' } });
   assert.ok(CUSTOM_STYLES.includes('sandstone'));
   const w = [{ minX: -2, maxX: 2, minZ: -1, maxZ: 1, h: 3, kind: 'cover' }];
-  assert.ok(registerCustomMap({ id: 'c_look01', name: 'Old', from: 'colosseum', walls: w }));
-  assert.equal(MAPS.c_look01.style, undefined); assert.equal(MAPS.c_look01.theme.gold, MAPS.colosseum.theme.gold); assert.ok(TEAM_MAP_IDS.includes('c_look01'));
-  assert.ok(registerCustomMap({ id: 'c_look01', name: 'New', from: 'colosseum', walls: w, style: 'ice', colors: { gold: '#102030' }, hidden: true }));
-  assert.equal(MAPS.c_look01.style, 'ice'); assert.equal(MAPS.c_look01.theme.gold, 0x102030); assert.notEqual(MAPS.colosseum.theme.gold, 0x102030, 'the base map is untouched');
+  assert.ok(registerCustomMap({ id: 'c_look01', name: 'Old', from: 'hubplaza', walls: w }));
+  assert.equal(MAPS.c_look01.style, MAPS.hubplaza.style); assert.equal(MAPS.c_look01.theme.gold, MAPS.hubplaza.theme.gold); assert.ok(TEAM_MAP_IDS.includes('c_look01'));
+  assert.ok(registerCustomMap({ id: 'c_look01', name: 'New', from: 'hubplaza', walls: w, style: 'ice', colors: { gold: '#102030' }, hidden: true }));
+  assert.equal(MAPS.c_look01.style, 'ice'); assert.equal(MAPS.c_look01.theme.gold, 0x102030); assert.notEqual(MAPS.hubplaza.theme.gold, 0x102030, 'the base map is untouched');
   assert.ok(!TEAM_MAP_IDS.includes('c_look01'), 'a draft is not in the pick list');
   hideCustomMap('c_look01');
 }
+
+// the map editor round trip: every built-in map (Dust 2 with its 1200+ pieces too) can be copied to a custom map, saved, registered and
+// saved again without a piece changing, and a custom map made from a retired map id lands on the map that replaced it
+for (const id of MAP_IDS.filter((i) => !MAPS[i].range && !MAPS[i].custom)) {
+  const m = MAPS[id];
+  const post = { from: id, name: 'Round trip', walls: m.walls.map((w) => ({ ...w })), ...(m.ffa ? { ffaSpawns: m.ffaSpawns } : { spawns: m.spawns }) };
+  const c = cleanCustomMap(post, MAPS);
+  assert.ok(!c.error, `${id}: ${c.error}`);
+  assert.equal(c.walls.length, m.walls.length, `${id}: the editor drops no piece`);
+  m.walls.forEach((w, i) => { for (const k of ['minX', 'maxX', 'minZ', 'maxZ', 'h']) assert.ok(Math.abs(c.walls[i][k] - w[k]) < 0.0051, `${id} piece ${i} ${k}: ${c.walls[i][k]} vs ${w[k]}`); assert.equal(c.walls[i].kind, w.kind); assert.equal(c.walls[i].ramp, w.ramp); });
+  assert.ok(registerCustomMap({ id: 'c_rt' + id.slice(0, 4).padEnd(4, 'x'), name: c.name, from: c.from, walls: c.walls, spawns: c.spawns, ffaSpawns: c.ffaSpawns }), `${id} registers as a custom map`);
+  const rid = 'c_rt' + id.slice(0, 4).padEnd(4, 'x');
+  assert.equal(MAPS[rid].style, m.style, `${id}: a copy keeps its textures`); assert.equal(MAPS[rid].size, m.size); assert.equal(MAPS[rid].walls.length, m.walls.length);
+  const c2 = cleanCustomMap({ from: rid.startsWith('c_') ? id : id, name: 'again', walls: MAPS[rid].walls, ...(m.ffa ? { ffaSpawns: MAPS[rid].ffaSpawns } : { spawns: MAPS[rid].spawns }) }, MAPS);
+  assert.deepEqual(c2.walls, c.walls, `${id}: saving a loaded copy changes nothing`);
+  hideCustomMap(rid);
+}
+assert.ok(registerCustomMap({ id: 'c_legacy', name: 'Old', from: 'necropolis', walls: [{ minX: -2, maxX: 2, minZ: -1, maxZ: 1, h: 3, kind: 'cover' }] }) && MAPS.c_legacy.from === 'dust2' && MAPS.c_legacy.ffa, 'a custom map made on a retired map moves to its replacement');
+hideCustomMap('c_legacy');
 console.log('maps: ok');

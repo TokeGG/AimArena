@@ -5,7 +5,7 @@ import { DT, EYE_H } from '../sim.js';
 import { nameAllowed, isBlockedName, guestName, ipHash, createModeration } from '../safety.js';
 
 function human(opts = {}) {
-  const room = new Room(2, 'olympus', opts);
+  const room = new Room(2, 'hubplaza', opts);
   const p = room.players.find((x) => x.team === 0);
   p.isBot = false;
   for (const o of room.players) if (o !== p) o.alive = false;
