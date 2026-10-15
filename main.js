@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { AMMO_MAX,
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
-  MOVE_SPEED, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
+  MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
 } from '/sim.js';
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
@@ -18,7 +18,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.8';
+const CLIENT_VERSION = '0.29.9';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1944,6 +1944,7 @@ function onSnapshot(d) {
   snaps.push({ t: now, d });
   if (snaps.length > 110) snaps.shift(); // ~3.5 s of history for the kill-cam
   latest = d; snapAt = now;
+  gateSnap = d.gt === undefined ? -1 : d.gt; gateSnapAt = now;
   if (!!d.pz !== specPaused) { specPaused = !!d.pz; $('pausedbar').classList.toggle('hidden', !specPaused); $('specpause').textContent = specPaused ? 'Resume' : 'Pause'; }
   phase = phaseOverride || d.ph; phaseT = d.pt;
 
@@ -2567,7 +2568,14 @@ function trackPerformance(rawMs) {
   } else slowWindows = 0;
 }
 
+let gateSnap = -1, gateSnapAt = 0; // the gate clock from the newest snapshot (see gate.js); a little extrapolation keeps the gate moving smoothly between snapshots
+function syncGate(now) {
+  const t = gateSnap < 0 ? -1 : gateSnap + Math.min(0.12, (now - gateSnapAt) / 1000);
+  setGateTime(t);
+  if (world && world.setGate) world.setGate(t);
+}
 function frame(now) {
+  syncGate(now);
   trackPerformance(now - last);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;

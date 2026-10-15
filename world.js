@@ -1,7 +1,7 @@
 // Visual themes for every arena (see maps.js for the theme data): night sky, dark stone, gold trim, torch light.
 // Everything here is decoration; collision comes from the map's walls in maps.js.
 import * as THREE from 'three';
-import { MAPS, DEFAULT_MAP, wallTop } from './sim.js';
+import { MAPS, DEFAULT_MAP, wallTop, gateFrac, gateBox } from './sim.js';
 import { makeSurfaceSet, TILE } from './textures.js';
 import { dressMaterial } from './kit.js';
 import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './character.js';
@@ -513,7 +513,29 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   // gameplay walls (or the real model)
   let highQuality = false, arenaModel = null;
   if (visual) arenaModel = addArenaModel(scene, visual, () => highQuality, map.walls, wallTop);
-  else for (const w of map.walls) buildWallMesh(scene, w);
+  else for (const w of map.walls) if (!w.gate) buildWallMesh(scene, w);
+  // gates are not merged into the static batches: each is a slab (and two light strips) that the gate clock reshapes every frame
+  const gates = [];
+  for (const w of map.walls) if (w.gate) {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), MARBLE_DARK);
+    slab.castShadow = slab.receiveShadow = true;
+    const strips = [0.3, 0.7].map(() => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: T0.accent })));
+    scene.add(slab, ...strips);
+    gates.push({ w, slab, strips });
+  }
+  /** Show every gate as it is at gate clock t (-1 = closed). */
+  function setGate(t) {
+    for (const { w, slab, strips } of gates) {
+      const e = gateBox(w, w.gate, gateFrac(w.gate, t));
+      slab.visible = !e.off;
+      for (const st of strips) st.visible = !e.off;
+      if (e.off) continue;
+      const sx = e.maxX - e.minX, sz = e.maxZ - e.minZ, th = e.h - e.y0, cx = (e.minX + e.maxX) / 2, cz = (e.minZ + e.maxZ) / 2;
+      slab.scale.set(sx, th, sz); slab.position.set(cx, e.y0 + th / 2, cz);
+      strips.forEach((st, i) => { const y = e.y0 + th * (i ? 0.78 : 0.22); st.scale.set(sx + 0.06, 0.18, sz + 0.06); st.position.set(cx, y, cz); });
+    }
+  }
+  setGate(-1);
 
   const clearProp = (x, z) => !map.walls.some((w) => x > w.minX - 1.2 && x < w.maxX + 1.2 && z > w.minZ - 1.2 && z < w.maxZ + 1.2) && !(map.spawns || map.ffaSpawns || []).some((q) => Math.hypot(x - q.x, z - q.z) < 3);
   // outer colonnade wall with pilasters and a gold frieze
@@ -691,7 +713,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   /** Remove this arena from the scene (used when the next match is on another map). */
   function dispose() { parent.remove(scene); flames.length = 0; torchLights.length = 0; for (const t of texList) t.dispose(); texList = []; }
 
-  return { update, setQuality, sun, dispose, map, ready: arenaModel ? arenaModel.ready : Promise.resolve() }; // ready: the arena's model (if the map has one) is in
+  return { update, setQuality, setGate, sun, dispose, map, ready: arenaModel ? arenaModel.ready : Promise.resolve() }; // ready: the arena's model (if the map has one) is in
 }
 
 // ------------------------------------------------------------------ menu showroom

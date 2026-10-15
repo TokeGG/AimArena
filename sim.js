@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.29.8'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.29.9'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -104,6 +104,8 @@ export let SLOW_FACTOR = 0.55;
 // Map layouts live in maps.js. The sim works on ONE "current" map at a time (WALLS / HAZARDS):
 // the server calls useMap(room.mapId) before it steps a room, the browser calls it once on join.
 import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, WALKWAY_MIN, RAMP_DIRS, cleanWallPiece } from './maps.js';
+import { gateFrac, gateBox, gateDoneAt } from './gate.js';
+export { gateFrac, gateBox, gateDoneAt };
 export { WALKWAY_MIN, RAMP_DIRS, cleanWallPiece, MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS };
 export const SHIELD_WALL_H = 3.5;
 export let WALLS = MAPS[DEFAULT_MAP].walls;
@@ -112,7 +114,7 @@ export let ARENA = MAPS[DEFAULT_MAP].size; // half-extent of the current map's s
 let curMap = DEFAULT_MAP;
 let curDef = MAPS[DEFAULT_MAP];
 export function useMap(id) {
-  if (id !== curMap) {
+  if (id !== curMap || (MAPS[id] && MAPS[id] !== curDef)) {
     const m = MAPS[id] || MAPS[DEFAULT_MAP];
     curMap = MAPS[id] ? id : DEFAULT_MAP;
     WALLS = m.walls;
@@ -125,13 +127,29 @@ export function useMap(id) {
 
 // A big map (Dust2 has over a thousand pieces) is indexed in a coarse grid so a move, a floor lookup or a shot only looks at the pieces
 // near it. Small maps are scanned as before. The index is rebuilt when the pieces change.
+// Gates (pieces with a `gate`) move: the sim works on a copy of the map's pieces in which every gate is a live box that setGateTime() reshapes
+// (the map's own pieces are never touched, so saving, the editor and the nav grid keep seeing the closed gate). A gate only ever shrinks or lifts
+// inside its closed footprint, so the grid index built from the closed boxes stays valid.
 const GRID_CELL = 4, GRID_PAD = 1.2, GRID_MIN = 30;
 const GRIDS = new WeakMap();
+const DERIVED = new WeakMap(); // the map's piece list -> { sig, walls, gates }
 let GRID = null;
-const wallSig = (W) => { let s = W.length; for (const w of W) s += w.minX * 3 + w.maxX * 5 + w.minZ * 7 + w.maxZ * 11 + w.h * 13 + (w.y0 || 0) * 17 + (w.ramp ? 19 : 0); return s; };
+let GATES = []; // the live gate boxes of the current map: { ...piece, _b: the map's own piece }
+let GATE_T = -1;
+const wallSig = (W) => { let s = W.length; for (const w of W) s += w.minX * 3 + w.maxX * 5 + w.minZ * 7 + w.maxZ * 11 + w.h * 13 + (w.y0 || 0) * 17 + (w.ramp ? 19 : 0) + (w.gate ? 23 + w.gate.open + w.gate.dur * 3 : 0); return s; };
 function syncGrid() {
+  const base = curDef.walls;
+  const bsig = wallSig(base) + ARENA * 1000;
+  let dv = DERIVED.get(base);
+  if (!dv || dv.sig !== bsig) {
+    const walls = base.some((w) => w.gate) ? base.map((w) => (w.gate ? { ...w, _b: w } : w)) : base;
+    dv = { sig: bsig, walls, gates: walls === base ? [] : walls.filter((w) => w._b) };
+    DERIVED.set(base, dv);
+  }
+  WALLS = dv.walls; GATES = dv.gates;
+  if (GATES.length) applyGates();
   if (WALLS.length < GRID_MIN) { GRID = null; return; }
-  const sig = wallSig(WALLS) + ARENA * 1000;
+  const sig = dv.sig;
   let g = GRIDS.get(WALLS);
   if (!g || g.sig !== sig) {
     const o = -ARENA - 4, n = Math.ceil((2 * ARENA + 8) / GRID_CELL), lists = Array.from({ length: n * n }, () => []);
@@ -146,6 +164,28 @@ function syncGrid() {
   }
   GRID = g;
 }
+/** Set the gate clock (seconds since the round went live, -1 = closed) and reshape every gate of the current map. */
+export function setGateTime(t) {
+  GATE_T = t;
+  if (GATES.length) applyGates();
+}
+function applyGates() {
+  for (const w of GATES) {
+    const b = w._b, e = gateBox(b, b.gate, gateFrac(b.gate, GATE_T));
+    if (e.off) { w.minX = w.maxX = w.minZ = w.maxZ = 1e5; w.h = 0.1; w.y0 = 0; continue; } // fully open and out of the way
+    w.minX = e.minX; w.maxX = e.maxX; w.minZ = e.minZ; w.maxZ = e.maxZ; w.h = e.h; w.y0 = e.y0;
+  }
+}
+/** The gate clock now, and whether the current map has gates. */
+export const gateTime = () => GATE_T;
+export const hasGates = () => GATES.length > 0;
+/** The gates of the current map as the map data has them: [{ open, dur, dir }]. */
+export const gateList = () => GATES.map((w) => w._b.gate);
+/** Seconds on the gate clock when every gate of the current map is open (0 without gates). */
+export const gatesOpenAt = () => gateDoneAt(gateList());
+/** Are all gates of the current map fully open at clock t? (A map without gates is always open.) */
+export const gatesOpen = (t) => t >= 0 && t >= gatesOpenAt() - 1e-9;
+
 /** The pieces that can touch a point (all of them on a small map). */
 function wallsNear(x, z) {
   if (!GRID) return WALLS;

@@ -6,7 +6,7 @@ import { useMap, wallTop, spawnHeight, floorAt, PLAYER_R, PLAYER_H, STEP_UP } fr
 import { useNav, navFieldFrom, navNodeAt, G } from '../nav.js';
 
 const EYE = 1.6, GAP_MIN = 2.2, CLEAR = 0.6, EPS = 1e-6;
-const KINDS = ['temple', 'shield', 'cover', 'low', 'ramp', 'walkway'];
+const KINDS = ['temple', 'shield', 'cover', 'low', 'ramp', 'walkway', 'gate'];
 const HAND_BUILT = (map) => !map.ffa || map.range; // the team maps and the practice yard are drawn by hand (point-symmetric); Dust 2 is derived from a model
 const THEME_KEYS = ['haze', 'sky', 'stars', 'marble', 'marbleDark', 'sand', 'sandDark', 'gold', 'floor', 'floorTint',
   'floorLine', 'hemi', 'moon', 'moonDisc', 'moonHalo', 'torch', 'ground', 'mountain', 'cloud', 'accent', 'fog', 'sunDir'];
@@ -34,7 +34,7 @@ function rayHit(walls, ox, oz, dx, dz, y, maxT = Infinity) {
 const startPoints = (map) => (map.ffa ? map.ffaSpawns : map.spawns.flatMap((s) => [{ x: s.x, z: s.z }, { x: -s.x, z: -s.z }]));
 
 function reachability(map) {
-  useMap(map.id); useNav(map.id);
+  useMap(map.id); useNav(map.id, true); // (gates open: the spawns must connect once they are)
   const nodeOf = (p) => { const y = spawnHeight(p.x, p.z); return navNodeAt(p.x, y, p.z); };
   const pts = startPoints(map);
   const f = navFieldFrom(nodeOf(pts[0]));
@@ -66,13 +66,13 @@ function longestLine(map) {
   return best;
 }
 
-assert.deepEqual(MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'dust2', 'range']);
+assert.deepEqual(MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate', 'dust2', 'frozenlake', 'overgrown', 'range']);
 assert.equal(DEFAULT_MAP, 'hubplaza');
-assert.deepEqual(TEAM_MAP_IDS, ['hubplaza', 'cellblock', 'highline']);
-assert.deepEqual(FFA_MAP_IDS, ['dust2']);
+assert.deepEqual(TEAM_MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate']);
+assert.deepEqual(FFA_MAP_IDS, ['dust2', 'frozenlake', 'overgrown']);
 // the three team maps are three sizes (small, medium, large) and three looks
-assert.deepEqual(TEAM_MAP_IDS.map((id) => MAPS[id].size).sort((a, b) => a - b), [22, 30, 42]);
-assert.equal(new Set(TEAM_MAP_IDS.map((id) => MAPS[id].style)).size, 3, 'each team map has its own texture style');
+assert.deepEqual(TEAM_MAP_IDS.map((id) => MAPS[id].size).sort((a, b) => a - b), [22, 30, 32, 34, 36, 36, 38, 42]);
+assert.equal(new Set(TEAM_MAP_IDS.map((id) => MAPS[id].style)).size, TEAM_MAP_IDS.length, 'each team map has its own texture style');
 // every map the game used to have is mapped to a new one
 for (const [old, now] of Object.entries(LEGACY_MAPS)) { assert.ok(!MAPS[old] && MAPS[now], `${old} -> ${now}`); assert.equal(mapIdOf(old), now); }
 assert.equal(mapIdOf('nonsense'), DEFAULT_MAP); assert.equal(mapIdOf('dust2'), 'dust2');
@@ -95,7 +95,7 @@ for (const id of MAP_IDS) {
     assert.ok(w.minX < w.maxX && w.minZ < w.maxZ, `${id} degenerate wall`);
     assert.ok(KINDS.includes(w.kind), `${id} bad kind ${w.kind}`);
     if (HAND_BUILT(map)) {
-      assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield' || w.kind === 'ramp' || w.kind === 'walkway', `${id} bad height ${w.h}`);
+      assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield' || w.kind === 'ramp' || w.kind === 'walkway' || w.kind === 'gate', `${id} bad height ${w.h}`);
       if (w.kind === 'low') assert.equal(w.h, 1);
       if (w.kind === 'cover') assert.equal(w.h, 3);
     } else assert.ok(w.h >= 0.3 && w.h <= 20, `${id} height ${w.h}`);

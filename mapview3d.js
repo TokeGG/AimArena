@@ -27,6 +27,10 @@ export function mapView3D(getDef, opts = {}) {
   const modelBtn = el('button', '', ''); modelBtn.style.display = 'none';
   const setModelBtn = () => { modelBtn.textContent = showModel ? 'Real model: shown' : 'Real model: hidden'; modelBtn.title = showModel ? 'Hide the real model to see the pieces the game collides with' : 'Show the real model again'; modelBtn.classList.toggle('on', showModel); };
   setModelBtn(); bar.appendChild(modelBtn);
+  // gates: replay the opening (the round clock runs from 0 and the gates open at their own times)
+  const gateBtn = el('button', '', 'Play gates'); gateBtn.title = 'Show the gates opening, as at the start of a round'; bar.appendChild(gateBtn);
+  let gateAnim = null; // start time of the preview
+  gateBtn.onclick = () => { gateAnim = performance.now(); };
   const hint = el('span', 'dim dview3hint'); bar.appendChild(hint);
   const canvas = el('canvas'); canvas.tabIndex = 0;
   canvas.style.cssText = `position:static;inset:auto;display:block;width:100%;height:${opts.height || 440}px;border:1px solid #3d3352;border-radius:8px;background:#0f0d16;touch-action:none;outline:none`;
@@ -147,7 +151,14 @@ export function mapView3D(getDef, opts = {}) {
       walk.y = groundAt(walk.x, walk.z); applyWalk();
     }
     if (mode !== 'walk') controls.update();
-    if (world) world.update(now, camera);
+    if (world) {
+      world.update(now, camera);
+      if (world.setGate) {
+        let gt = -1;
+        if (gateAnim !== null) { gt = (now - gateAnim) / 1000 - 0.6; if (gt > 24) { gateAnim = null; gt = -1; } }
+        world.setGate(gt);
+      }
+    }
     renderer.render(scene, camera);
   };
   const api = {
@@ -156,6 +167,7 @@ export function mapView3D(getDef, opts = {}) {
     refresh() { const s = JSON.stringify(getDef()); if (s === sig) return; sig = s; dirty = true; },
     setSelection(walls) { selection = walls || []; drawOverlay(); },
     setMode,
+    playGates() { gateAnim = performance.now(); },
     dispose() { dead = true; cancelAnimationFrame(api.raf); try { if (world) world.dispose(); controls.dispose(); renderer.dispose(); } catch { /* gone */ } },
   };
   api.raf = requestAnimationFrame(loop);

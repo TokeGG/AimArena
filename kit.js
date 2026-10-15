@@ -75,6 +75,12 @@ export const KIT_STYLES = {
   // the Dust2 textures (dust.pak, made by scripts/dust2-pack.mjs): the plain ones, and two other mixes of them that maps tint further
   dust: { pack: 'dust.pak', wall: 'brick', wallDark: 'plaster', sand: 'crate', sandDark: 'plank', floor: 'sand' },
   duststeel: { pack: 'dust.pak', wall: 'steel', wallDark: 'rust', sand: 'steelhazard', sandDark: 'steelb', floor: 'rock' },
+  forum: { pack: 'kit.pak', wall: 'carved', wallDark: 'sandstone', sand: 'sandbrick', sandDark: 'obeliskstone', floor: 'sand' },
+  dustroof: { pack: 'dust.pak', wall: 'brickvent', wallDark: 'steelb', sand: 'plywood', sandDark: 'steel', floor: 'rock' },
+  glacier: { pack: 'kit.pak', wall: 'ice', wallDark: 'frostbrick', sand: 'snow', sandDark: 'frostbrick', floor: 'snow' },
+  smelter: { pack: 'forge.pak', wall: 'greybrick', wallDark: 'blackbrick', sand: 'basalt', sandDark: 'blackbrick', floor: 'basalt' },
+  dustplaza: { pack: 'dust.pak', wall: 'plasterx', wallDark: 'brickB', sand: 'cratedark', sandDark: 'plank', floor: 'sandfine' },
+  overgrown: { pack: 'kit.pak', wall: 'mossbrick', wallDark: 'cobble', sand: 'dirt', sandDark: 'planks', floor: 'flagstone' },
   dustcobble: { pack: 'dust.pak', wall: 'plaster', wallDark: 'brick', sand: 'cratedark', sandDark: 'plank', floor: 'cobble' },
 };
 

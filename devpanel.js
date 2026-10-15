@@ -85,17 +85,18 @@ const GROUPS = [
   ['Offence', ['firepool', 'barbed', 'overcharge', 'mark']],
 ];
 const ICON_PICKS = ['⚡', '✨', '❤️', '🛡️', '💨', '🔥', '❄️', '🌀', '🎯', '💥', '🧲', '🪝', '🐑', '👁️', '🗡️', '🏹', '💣', '🧪', '☠️', '💀', '💎', '⭐', '🌑', '🌩️', '🧙', '👹', '🥷', '🪄', '🔮', '🧿'];
-const KINDS = ['cover', 'low', 'shield', 'temple', 'ramp', 'walkway'];
+const KINDS = ['cover', 'low', 'shield', 'temple', 'ramp', 'walkway', 'gate'];
 /** The map editor's palette: what a new piece is (kind, height, and the size a plain click places; dragging draws any size). */
 const PIECES = [
   ['Wall', 'cover', 3, 4, 0.5], ['Tall wall', 'cover', 5, 6, 0.6], ['Low wall', 'low', 1, 4, 0.5], ['Pillar', 'cover', 4.5, 1, 1], ['Thick pillar', 'cover', 4.5, 2, 2],
   ['Crate', 'low', 1.3, 1.5, 1.5], ['Big block', 'cover', 3, 4, 4], ['Barrier', 'low', 1.1, 3, 0.6], ['Shield', 'shield', 2.4, 2.5, 0.4], ['Temple block', 'temple', 3.5, 3, 3], ['Long corridor wall', 'cover', 3.5, 10, 0.5],
   ['Jump-up platform', 'low', 1.1, 6, 6],
   ['Ramp (2 m up)', 'ramp', 2, 6, 3, { ramp: 'px', y0: 0 }], ['Long ramp (3 m up)', 'ramp', 3, 9, 3, { ramp: 'px', y0: 0 }], ['Wide ramp (1.5 m up)', 'ramp', 1.5, 5, 6, { ramp: 'px', y0: 0 }],
+  ['Gate (opens after 3 s)', 'gate', 5, 12, 1.6, { gate: { open: 3, dur: 2.5, dir: 'up' } }],
   ['Walkway (raised, 2.6 m)', 'walkway', 3, 10, 3, { y0: 2.6 }], ['Long walkway', 'walkway', 3, 18, 3, { y0: 2.6 }], ['High walkway (4 m)', 'walkway', 4.4, 10, 3, { y0: 4 }],
 ];
 let tool = 0;
-const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a', ramp: '#b0a070', walkway: '#6fa5a0', roof: '#3fb0c0' };
+const COLORS = { cover: '#8a7a5a', low: '#5a7a8a', shield: '#6a5aa0', temple: '#a07a3a', ramp: '#b0a070', walkway: '#6fa5a0', gate: '#d0603a', roof: '#3fb0c0' };
 /** Ready-made groups for the map editor ("Insert template"): pieces relative to the group's centre, all in the editor's row format. */
 const TEMPLATES = [
   ['Overlook: deck with ramp', 'A raised deck (walk under it, stand on it) with a ramp up its south side', [{ kind: 'walkway', cx: 0, cz: 0, w: 9, d: 7, h: 2.5, y0: 2.2 }, { kind: 'ramp', cx: 0, cz: 6.75, w: 3, d: 6.5, h: 2.95, y0: 0, ramp: 'nz' }]],
@@ -106,7 +107,7 @@ const TEMPLATES = [
   ['Barricade row', 'Three low walls with gaps, for peeking and ducking', [-5, 0, 5].map((x) => ({ kind: 'low', cx: x, cz: 0, w: 3.5, d: 1.2, h: 1 }))],
   ['Plaza block', 'A temple block ringed with low walls', [{ kind: 'temple', cx: 0, cz: 0, w: 4, d: 4, h: 3.5 }, { kind: 'low', cx: 0, cz: -4.5, w: 6, d: 1.2, h: 1 }, { kind: 'low', cx: 0, cz: 4.5, w: 6, d: 1.2, h: 1 }]],
 ];
-const STYLE_LABELS = { marble: 'Marble', forge: 'Forge', ice: 'Ice', brick: 'Mossy brick', crypt: 'Crypt', sandstone: 'Sandstone', dust: 'Dust: brick, crates, sand (Hub Plaza, Dust 2)', duststeel: 'Dust: steel and rust (Cellblock)', dustcobble: 'Dust: brick and cobble (Highline)' };
+const STYLE_LABELS = { marble: 'Marble', forge: 'Forge', ice: 'Ice', brick: 'Mossy brick', crypt: 'Crypt', sandstone: 'Sandstone', dust: 'Dust: brick, crates, sand (Hub Plaza, Dust 2)', duststeel: 'Dust: steel and rust (Cellblock)', dustcobble: 'Dust: brick and cobble (Highline)', forum: 'Forum: carved stone and sand (Sunken Forum)', dustroof: 'Rooftop: vents and steel (Skybridge)', glacier: 'Glacier: ice and snow (Frostfield)', smelter: 'Smelter: basalt and black brick', dustplaza: 'Plaza: plaster and crates (THE GATE)', overgrown: 'Overgrown: moss and dirt' };
 const COLOR_LABELS = { haze: 'Sky haze', gold: 'Trim', accent: 'Glow', torch: 'Torch light', stone: 'Stone tint', sand: 'Low-wall tint', floor: 'Floor tint' };
 const TINT_ONLY = ['stone', 'sand', 'floor']; // these multiply the textures: unset means no tint (white)
 const hex6 = (n) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : /^#[0-9a-f]{6}$/i.test(n) ? n : '#888888');
@@ -355,8 +356,8 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 
   // ---- maps
   let rows = [], focus = -1, cv = null, spSt = null, lookSt = null; // spSt: the spawn points being edited { id, team: [{x,z,yaw}], ffa: [{x,z}] }
-  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h, ...(w.ramp ? { ramp: w.ramp } : {}), ...(w.y0 ? { y0: w.y0 } : {}), ...(w.roof ? { roof: true } : {}), ...(w.tint ? { tint: w.tint } : {}) }));
-  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, ...(r.ramp ? { ramp: r.ramp } : {}), ...(r.y0 ? { y0: r.y0 } : {}), ...(r.roof ? { roof: true } : {}), ...(r.tint ? { tint: r.tint } : {}) }));
+  const toRows = (walls) => walls.map((w) => ({ kind: w.kind, cx: +((w.minX + w.maxX) / 2).toFixed(2), cz: +((w.minZ + w.maxZ) / 2).toFixed(2), w: +(w.maxX - w.minX).toFixed(2), d: +(w.maxZ - w.minZ).toFixed(2), h: w.h, ...(w.ramp ? { ramp: w.ramp } : {}), ...(w.y0 ? { y0: w.y0 } : {}), ...(w.roof ? { roof: true } : {}), ...(w.tint ? { tint: w.tint } : {}), ...(w.gate ? { gate: { ...w.gate } } : {}) }));
+  const toWalls = () => rows.map((r) => ({ kind: r.kind, minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, ...(r.ramp ? { ramp: r.ramp } : {}), ...(r.y0 ? { y0: r.y0 } : {}), ...(r.roof ? { roof: true } : {}), ...(r.tint ? { tint: r.tint } : {}), ...(r.gate ? { gate: { ...r.gate } } : {}) }));
   const drawMap = () => {
     const m = MAPS[mapSel]; if (!m || !cv) return;
     const g = cv.getContext('2d'), S = cv.width, sc = (S - 20) / (2 * m.size);
@@ -439,7 +440,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
 #devp .dmapside .dsidebtns{display:flex;flex-wrap:wrap;gap:6px}
 @media (max-width:1100px){#devp .dmapwrap{grid-template-columns:1fr}}`;
   const flipDir = (d) => ({ px: 'nx', nx: 'px', pz: 'nz', nz: 'pz' }[d]);
-  const mirrorRow = (r) => ({ ...r, cx: -r.cx, cz: -r.cz, ...(r.ramp ? { ramp: flipDir(r.ramp) } : {}) });
+  const mirrorRow = (r) => ({ ...r, cx: -r.cx, cz: -r.cz, ...(r.ramp ? { ramp: flipDir(r.ramp) } : {}), ...(r.gate ? { gate: { ...r.gate, dir: flipDir(r.gate.dir) || r.gate.dir } } : {}) });
   const css = (n) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : n);
   const mapDetail = () => {
     detail.innerHTML = '';
@@ -707,7 +708,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
         if (!solidAt(r)) return;
         for (const sp of spawnPts()) if (Math.abs(sp.x - r.cx) < r.w / 2 + 0.6 && Math.abs(sp.z - r.cz) < r.d / 2 + 0.6) { out.push({ text: `Piece ${i + 1} ${Math.abs(sp.x - r.cx) < r.w / 2 && Math.abs(sp.z - r.cz) < r.d / 2 ? 'is on top of' : 'covers'} ${sp.label.toLowerCase()}.`, piece: i, at: [sp.x, sp.z] }); break; }
       });
-      rows.forEach((r, i) => { const c = cleanWallPiece({ minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, y0: r.y0, ramp: r.ramp, kind: r.kind, roof: r.roof }, SZ + 4); if (c.error) out.push({ text: `Piece ${i + 1}: ${c.error}`, piece: i }); });
+      rows.forEach((r, i) => { const c = cleanWallPiece({ minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, y0: r.y0, ramp: r.ramp, kind: r.kind, roof: r.roof, gate: r.gate }, SZ + 4); if (c.error) out.push({ text: `Piece ${i + 1}: ${c.error}`, piece: i }); });
       if (rows.length > MAX_PIECES) out.push({ text: `Too many pieces (${MAX_PIECES} at most).` });
       if (!spList().length) out.push({ text: 'The map has no spawn points.' });
       out.push(...audit());
@@ -853,6 +854,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
             const t2 = twinMap([one]);
             r.kind = ks.value;
             if (r.kind === 'ramp') { r.ramp = r.ramp || 'px'; r.y0 = 0; r.h = Math.min(r.h, 2); } else delete r.ramp;
+            if (r.kind === 'gate') { r.gate = r.gate || { open: 3, dur: 2.5, dir: 'up' }; r.h = Math.max(r.h, 3); delete r.y0; delete r.roof; } else delete r.gate;
             if (r.kind === 'walkway') { r.y0 = r.y0 || 2.6; r.h = Math.max(r.h, r.y0 + 0.4); } else { delete r.roof; if (r.kind !== 'ramp') delete r.y0; }
             syncTwins(t2); commit();
           };
@@ -861,7 +863,13 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
           ti.onchange = () => { const t2 = twinMap([one]); r.tint = ti.value === '#ffffff' ? undefined : ti.value; if (!r.tint) delete r.tint; syncTwins(t2); commit(); };
           const tc = $el('button', '', 'Clear'); tc.onclick = () => { const t2 = twinMap([one]); delete r.tint; syncTwins(t2); commit(); }; tr.append(ti, tc); side.appendChild(tr);
           side.append(num('X', 'cx', -80, 80, 0.5), num('Z', 'cz', -80, 80, 0.5), num('Wide', 'w', 0.5, 80, 0.5), num('Deep', 'd', 0.5, 80, 0.5), num(r.ramp ? 'High end' : r.y0 ? 'Top' : 'High', 'h', 0.4, 20, 0.25));
-          if (r.ramp) {
+          if (r.gate) {
+            const gnum = (label, key, mn, mx, st) => { const i = document.createElement('input'); i.type = 'number'; i.min = mn; i.max = mx; i.step = st; i.value = r.gate[key]; i.onchange = () => { const n = Number(i.value); if (Number.isFinite(n)) { const tw = twinMap([one]); r.gate[key] = Math.min(mx, Math.max(mn, n)); syncTwins(tw); commit(); } }; const row = $el('label', 'dsideRow', label); row.appendChild(i); return row; };
+            const gs = document.createElement('select'); for (const [v, l] of [['up', 'Rises up'], ['down', 'Sinks down'], ['px', 'Slides right (+X)'], ['nx', 'Slides left (−X)'], ['pz', 'Slides down (+Z)'], ['nz', 'Slides up (−Z)']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; gs.appendChild(o); } gs.value = r.gate.dir; gs.onchange = () => { const tw = twinMap([one]); r.gate.dir = gs.value; syncTwins(tw); commit(); };
+            const gd = $el('label', 'dsideRow', 'Opens'); gd.appendChild(gs);
+            const pb = $el('button', '', 'Preview opening'); pb.title = 'Play the gates in the 3D view'; pb.onclick = () => { if (view) view.playGates(); else say('Open the 3D view first (3D view button).'); };
+            side.append(gnum('Opens after (s)', 'open', 0, 60, 0.5), gnum('Takes (s)', 'dur', 0.5, 10, 0.5), gd, pb, $el('div', 'dim', 'A solid wall until the round has been live for this long, then it opens for good (it closes again with the next round). Bots wait for it. A twin piece opens the same way.'));
+          } else if (r.ramp) {
             const ds = document.createElement('select'); for (const [v, l] of DIRS) { const o = document.createElement('option'); o.value = v; o.textContent = l; ds.appendChild(o); } ds.value = r.ramp; ds.onchange = () => { const t2 = twinMap([one]); r.ramp = ds.value; syncTwins(t2); commit(); };
             const dr = $el('label', 'dsideRow', 'Direction'); dr.appendChild(ds); side.append(dr, num('Low end', 'y0', 0, 19, 0.25), $el('div', 'dim', 'Players walk up it from the low end (R turns it). It must be at least as long as it is high. Low end = high end makes a raised floor you step onto.'));
           } else if (r.y0) {
@@ -913,7 +921,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
     const importText = (text) => {
       try {
         const j = JSON.parse(text); const list = Array.isArray(j) ? j : j && j.walls; if (!Array.isArray(list)) throw 0;
-        const ok = list.map((w) => cleanWallPiece({ minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3, ramp: w.ramp, y0: +w.y0 || 0, kind: w.kind, roof: w.roof, tint: w.tint }, SZ + 4)).filter((c) => c.wall).map((c) => c.wall);
+        const ok = list.map((w) => cleanWallPiece({ minX: +w.minX, maxX: +w.maxX, minZ: +w.minZ, maxZ: +w.maxZ, h: +w.h || 3, ramp: w.ramp, y0: +w.y0 || 0, kind: w.kind, roof: w.roof, tint: w.tint, gate: w.gate }, SZ + 4)).filter((c) => c.wall).map((c) => c.wall);
         if (!ok.length && list.length) throw 0;
         rows = toRows(ok); S = new Set(); let extra = '';
         const pts = (a, yaw) => (Array.isArray(a) ? a.slice(0, yaw ? 8 : 24).filter((p) => Math.abs(+p.x) <= SZ && Math.abs(+p.z) <= SZ).map((p) => ({ x: +p.x, z: +p.z, ...(yaw ? { yaw: +p.yaw || 0 } : {}) })) : []);
