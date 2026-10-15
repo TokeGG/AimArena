@@ -118,13 +118,13 @@ export function cleanActive(raw, ids) {
 
 /** A custom map from the editor: its look comes from the built-in map `from`; walls are checked against that map's size. */
 export const MAX_FFA_SPAWNS = 40; // free-for-all spawn points on one map
-export function cleanCustomMap(raw, MAPS) {
+export function cleanCustomMap(raw, MAPS, over = null) { // over: an imported map's own { size, ffa }
   if (!raw || typeof raw !== 'object') return { error: 'Nothing to save.' };
   const from = MAPS[raw.from] ? raw.from : LEGACY_MAPS[raw.from]; // a map that was retired is saved on the one that replaced it
   const base = MAPS[from];
   if (!base || base.custom || base.range) return { error: 'Pick a built-in map to start from.' };
   if (!Array.isArray(raw.walls) || raw.walls.length > MAX_PIECES) return { error: `Too many pieces (${MAX_PIECES} at most).` };
-  const lim = base.size + 4, walls = [];
+  const bsize = over ? over.size : base.size, bffa = over ? !!over.ffa : base.ffa, lim = bsize + 4, walls = [];
   for (const w of raw.walls) { const c = cleanWallPiece(w, lim); if (c.error) return { error: c.error }; walls.push(c.wall); }
   const out = { from, name: cleanName(raw.name, 'Custom map').slice(0, 28), walls };
   const pts = (list, yaw, cap) => {
@@ -132,13 +132,13 @@ export function cleanCustomMap(raw, MAPS) {
     const r = [];
     for (const p of list.slice(0, cap)) {
       const x = Number(p && p.x), z = Number(p && p.z);
-      if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > base.size || Math.abs(z) > base.size) continue;
+      if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > bsize || Math.abs(z) > bsize) continue;
       const o = { x: +x.toFixed(2), z: +z.toFixed(2) };
       if (yaw) { const y = Number(p.yaw); o.yaw = Number.isFinite(y) ? +(((y % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).toFixed(3) : 0; }
       r.push(o);
     }
     return r.length ? r : undefined;
   };
-  if (base.ffa) { const f = pts(raw.ffaSpawns, false, MAX_FFA_SPAWNS); if (f) out.ffaSpawns = f; } else { const t = pts(raw.spawns, true, 8); if (t) out.spawns = t; }
+  if (bffa) { const f = pts(raw.ffaSpawns, false, MAX_FFA_SPAWNS); if (f) out.ffaSpawns = f; } else { const t = pts(raw.spawns, true, 8); if (t) out.spawns = t; }
   return out;
 }

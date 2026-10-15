@@ -8,6 +8,7 @@ export const DEV_POWERS = [
   { id: 'tuneany', label: 'Commit any data', hint: 'Also put maps, custom maps and icon packs in those pull requests', on: true },
   { id: 'numberslive', label: 'Commit straight to main', hint: 'Skip the pull request: the commit goes onto the main branch and the game updates on the next deploy', on: false },
   { id: 'maps', label: 'Maps', hint: 'The map editor and custom maps: create, save, delete, edit built-in map walls', on: true },
+  { id: 'mapimport', label: 'Import map models', hint: 'Upload a .glb 3D model in the map editor and turn it into a playable custom map', on: true },
   { id: 'models', label: 'Models, animations and sounds', hint: 'Upload and choose the player body, gun, sounds and the Warrior animation numbers', on: true },
   { id: 'clips', label: 'Animation clips', hint: 'Upload Mixamo / glb animation clips and choose which one plays for each state (idle, walk, strafe, jump, hit, death ...)', on: true },
   { id: 'cinema', label: 'Cinematic view and recording', hint: 'Record clips (F9) and use the clips window while watching a match', on: true },

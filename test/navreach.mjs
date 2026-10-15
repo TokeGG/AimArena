@@ -1,11 +1,11 @@
 // Every spawn point can walk to every other spawn on every map (bots use the layered nav: ground, ramps and walkways), and on the big free-for-all
 // map nearly all of the floor the bots can stand on is connected to the spawns (no pocket the bots would never leave or reach).
 import { MAPS, MAP_IDS } from '../maps.js';
-import { useMap, spawnHeight } from '../sim.js';
+import { useMap, setGateTime, spawnHeight } from '../sim.js';
 import * as nav from '../nav.js';
 let bad = 0;
 for (const id of Object.keys(MAPS)) {
-  const m = MAPS[id]; useMap(id); nav.useNav(id);
+  const m = MAPS[id]; useMap(id); setGateTime(99); nav.useNav(id, true);
   const pts = m.ffa || m.range ? (m.ffaSpawns || []) : [...(m.spawns || []), ...(m.spawns || []).map((s) => ({ x: -s.x, z: -s.z }))];
   if (pts.length < 2) continue;
   const node = (p) => nav.navNodeAt(p.x, spawnHeight(p.x, p.z), p.z);

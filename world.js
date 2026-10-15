@@ -1,7 +1,7 @@
 // Visual themes for every arena (see maps.js for the theme data): night sky, dark stone, gold trim, torch light.
 // Everything here is decoration; collision comes from the map's walls in maps.js.
 import * as THREE from 'three';
-import { MAPS, DEFAULT_MAP, wallTop } from './sim.js';
+import { MAPS, DEFAULT_MAP, wallTop, gateFrac, gateBox } from './sim.js';
 import { makeSurfaceSet, TILE } from './textures.js';
 import { dressMaterial } from './kit.js';
 import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './character.js';
@@ -117,8 +117,9 @@ function decalTexture(t, map) {
     };
     for (const sp of map.spawns || []) {
       spot(sp.x, sp.z, 3.2, 'rgba(59,130,255,.34)');
-      spot(-sp.x, -sp.z, 3.2, 'rgba(255,84,54,.34)');
+      if (!map.spawns2) spot(-sp.x, -sp.z, 3.2, 'rgba(255,84,54,.34)');
     }
+    for (const sp of map.spawns2 || []) spot(sp.x, sp.z, 3.2, 'rgba(255,84,54,.34)');
     for (const sp of map.ffaSpawns || []) spot(sp.x, sp.z, 1.6, 'rgba(212,167,58,.26)');
     // centre emblem: accent rings + rays (not on the Dust2 styles)
     if (!(map.style || '').startsWith('dust')) {
@@ -441,7 +442,8 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   parent.add(scene);
   batchScene = scene;
   parent.background = new THREE.Color(T0.haze);
-  parent.fog = new THREE.Fog(T0.haze, 70 * bk, 230 * bk);
+  const fogR = map.theme.fog || [70, 230]; // [near, far] in metres per 30 of map size (never so thick it hides an enemy)
+  parent.fog = new THREE.Fog(T0.haze, fogR[0] * bk, fogR[1] * bk);
 
   // sky dome follows the camera
   const sky = new THREE.Mesh(
@@ -451,7 +453,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   sky.renderOrder = -10;
   scene.add(sky);
   // sun disc + halo, low on the horizon
-  const sunDir = new THREE.Vector3(-0.5, 0.42, -0.76).normalize();
+  const sunDir = new THREE.Vector3(...(map.theme.sunDir || [-0.5, 0.42, -0.76])).normalize();
   const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(11, 32), new THREE.MeshBasicMaterial({ color: T0.moonDisc, fog: false, depthWrite: false }));
   const halo = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: T0.moonHalo, transparent: true, opacity: 0.16, fog: false, depthWrite: false }));
   for (const m of [sunDisc, halo]) { m.position.copy(sunDir).multiplyScalar(240); m.lookAt(0, 0, 0); scene.add(m); }
@@ -461,7 +463,11 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   const hemi = new THREE.HemisphereLight(T0.hemi[0], T0.hemi[1], T0.hemi[2]);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(T0.moon[0], T0.moon[1]);
-  sun.position.set(-40 * bk, 48 * bk, -55 * bk);
+  sun.position.copy(sunDir).multiplyScalar(80 * bk);
+  // a soft cool/warm fill from the other side so soldiers keep a readable edge against walls and floor in every mood
+  const fill = new THREE.DirectionalLight(T0.accent || 0xffffff, 0.35);
+  fill.position.set(-sunDir.x * 50, 30, -sunDir.z * 50);
+  if (!map.visual) scene.add(fill);
   const sh = ARENA * 1.2 + 6;
   sun.shadow.camera.left = -sh; sun.shadow.camera.right = sh;
   sun.shadow.camera.top = sh; sun.shadow.camera.bottom = -sh;
@@ -508,8 +514,31 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   // gameplay walls (or the real model)
   let highQuality = false, arenaModel = null;
   if (visual) arenaModel = addArenaModel(scene, visual, () => highQuality, map.walls, wallTop);
-  else for (const w of map.walls) buildWallMesh(scene, w);
+  else for (const w of map.walls) if (!w.gate) buildWallMesh(scene, w);
+  // gates are not merged into the static batches: each is a slab (and two light strips) that the gate clock reshapes every frame
+  const gates = [];
+  for (const w of map.walls) if (w.gate) {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), MARBLE_DARK);
+    slab.castShadow = slab.receiveShadow = true;
+    const strips = [0.3, 0.7].map(() => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: T0.accent })));
+    scene.add(slab, ...strips);
+    gates.push({ w, slab, strips });
+  }
+  /** Show every gate as it is at gate clock t (-1 = closed). */
+  function setGate(t) {
+    for (const { w, slab, strips } of gates) {
+      const e = gateBox(w, w.gate, gateFrac(w.gate, t));
+      slab.visible = !e.off;
+      for (const st of strips) st.visible = !e.off;
+      if (e.off) continue;
+      const sx = e.maxX - e.minX, sz = e.maxZ - e.minZ, th = e.h - e.y0, cx = (e.minX + e.maxX) / 2, cz = (e.minZ + e.maxZ) / 2;
+      slab.scale.set(sx, th, sz); slab.position.set(cx, e.y0 + th / 2, cz);
+      strips.forEach((st, i) => { const y = e.y0 + th * (i ? 0.78 : 0.22); st.scale.set(sx + 0.06, 0.18, sz + 0.06); st.position.set(cx, y, cz); });
+    }
+  }
+  setGate(-1);
 
+  const clearProp = (x, z) => !map.walls.some((w) => x > w.minX - 1.2 && x < w.maxX + 1.2 && z > w.minZ - 1.2 && z < w.maxZ + 1.2) && !(map.spawns || map.ffaSpawns || []).some((q) => Math.hypot(x - q.x, z - q.z) < 3);
   // outer colonnade wall with pilasters and a gold frieze
   const T = 2, H = 9;
   const sides = [
@@ -531,9 +560,25 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
       box(scene, 1.25, 0.45, 1.25, px, H - 1.35, pz, SAND); // capital
     }
   }
+  // purely visual props along the foot of the outer wall (never in the playable area: they sit inside the wall's own margin, no collision)
+  if (!map.visual) {
+    const crate = STYLE.startsWith('dust') ? SAND_DARK : MARBLE_DARK;
+    let k = 0;
+    for (let i = -ARENA + 5; i <= ARENA - 5; i += 7.5, k++) {
+      for (const [px, pz, ax] of [[i, -ARENA + 0.45, 0], [i + 3, ARENA - 0.45, 0], [-ARENA + 0.45, i + 3, 1], [ARENA - 0.45, i, 1]]) {
+        const j = (k * 7 + Math.abs(Math.round(px * 3 + pz))) % 5;
+        if (j > 2 || Math.hypot(px, pz) < 3) continue;
+        if (!clearProp(px, pz)) continue;
+        const sz = 0.7 + j * 0.15;
+        box(scene, ax ? 0.8 : sz, sz, ax ? sz : 0.8, px, sz / 2, pz, crate);
+        box(scene, ax ? 0.86 : sz + 0.06, 0.08, ax ? sz + 0.06 : 0.86, px, sz * 0.8, pz, GOLD_MAT, false);
+        if (j === 0) box(scene, ax ? 0.6 : 0.6, 0.55, 0.6, px, sz + 0.28, pz, MARBLE);
+      }
+    }
+  }
   flushBatches(scene);
   // team banners on the wall behind each team's spawn (none in free-for-all)
-  if (map.spawns) {
+  if (map.spawns && !visual) {
     const cx = map.spawns.reduce((a, q) => a + q.x, 0) / map.spawns.length;
     const cz = map.spawns.reduce((a, q) => a + q.z, 0) / map.spawns.length;
     for (const team of [0, 1]) {
@@ -656,7 +701,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   /** Remove this arena from the scene (used when the next match is on another map). */
   function dispose() { parent.remove(scene); flames.length = 0; torchLights.length = 0; for (const t of texList) t.dispose(); texList = []; }
 
-  return { update, setQuality, sun, dispose, map, ready: arenaModel ? arenaModel.ready : Promise.resolve() }; // ready: the arena's model (if the map has one) is in
+  return { update, setQuality, setGate, sun, dispose, map, ready: arenaModel ? arenaModel.ready : Promise.resolve() }; // ready: the arena's model (if the map has one) is in
 }
 
 // ------------------------------------------------------------------ menu showroom

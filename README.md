@@ -21,13 +21,20 @@ Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pic
 - **Quick play**: drops you straight into the fullest open room with the same mode, map and a free slot on your team (or makes one). Bots fill empty slots.
 - **Ranked** (needs an account): searches for another player near your rating (band starts at 250 and widens 60 per second). After 8 seconds without a match, bots fill in. Elo K=32. Leaving a ranked match early counts as a loss.
 - **Free-for-all**: 8 players on the real Dust2 (152 m across), everyone for themselves. Respawn after 3 seconds with 1.5 seconds of spawn protection. First to 20 kills, or the best score after 5 minutes.
-- **Maps** (each has its own size, look and idea; the team maps are three sizes):
+- **Maps** (each has its own size, look and idea; the team maps come in several sizes):
 
 | Map | Size | Teams | Feel |
 |---|---|---|---|
 | Cellblock | 44 m | North / south | Small and tight: rings of narrow corridors round a central room, doors and corners. Steel and rust textures |
 | Hub Plaza | 60 m | North / south | Medium plaza with a raised hub in the middle (ramps on every side, a block to climb) that both teams fight for. Dust2 brick, crates and sand |
 | Highline | 84 m | West / east | Large and open and vertical: a bridge over the middle, lookout towers, catwalks along the edges, long ramps, long sight lines. Dust2 plaster and cobbles in blue |
+| Sunken Forum | 68 m | North / south | Medium and open: a raised dais with a block on top, ringed by pillars, a box seat on each flank. Carved forum stone |
+| Skybridge | 76 m | West / east | Large and open: a long catwalk over the middle, outer catwalks, vents and tanks, a night skyline. Rooftop steel |
+| Frostfield | 72 m | North / south | Wide open ice field at night with islands of cover, a monolith and a snow bank. Glacier ice |
+| Smelter | 64 m | North / south | Medium: a catwalk over a lava pit with lava on the flanks, foundry basalt |
+| THE GATE | 72 m | North / south | Closed start areas behind gates that open a few seconds into every round, then an open arena with four pillars. Plaza plaster |
+| Frozen Lake | 88 m | Free-for-all | Wide frozen lake with ice islands and snow banks |
+| Overgrown Ruins | 84 m | Free-for-all | Mossy ruins with open courts, a raised dais and broken walls |
 | Dust 2 | 152 m | Free-for-all | The real Dust2: its own model and textures (`models/arenas/dust2.pak`), with the collision derived from it as the editor's pieces (`scripts/dust2-build.mjs`): every level, stair slope, doorway, window and ceiling, both sites, long, mid and the tunnels |
 - **Between matches**: after a match ends you get 15 seconds to change skills for the next one.
 ## Hit feedback

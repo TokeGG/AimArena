@@ -27,6 +27,10 @@ export function mapView3D(getDef, opts = {}) {
   const modelBtn = el('button', '', ''); modelBtn.style.display = 'none';
   const setModelBtn = () => { modelBtn.textContent = showModel ? 'Real model: shown' : 'Real model: hidden'; modelBtn.title = showModel ? 'Hide the real model to see the pieces the game collides with' : 'Show the real model again'; modelBtn.classList.toggle('on', showModel); };
   setModelBtn(); bar.appendChild(modelBtn);
+  // gates: replay the opening (the round clock runs from 0 and the gates open at their own times)
+  const gateBtn = el('button', '', 'Play gates'); gateBtn.title = 'Show the gates opening, as at the start of a round'; bar.appendChild(gateBtn);
+  let gateAnim = null; // start time of the preview
+  gateBtn.onclick = () => { gateAnim = performance.now(); };
   const hint = el('span', 'dim dview3hint'); bar.appendChild(hint);
   const canvas = el('canvas'); canvas.tabIndex = 0;
   canvas.style.cssText = `position:static;inset:auto;display:block;width:100%;height:${opts.height || 440}px;border:1px solid #3d3352;border-radius:8px;background:#0f0d16;touch-action:none;outline:none`;
@@ -47,10 +51,10 @@ export function mapView3D(getDef, opts = {}) {
   const rebuild = () => {
     dirty = false; lastBuild = performance.now();
     def = getDef(); if (!def || !MAPS[def.from]) return;
-    SZ = MAPS[def.from].size;
-    const hasModel = !!MAPS[def.from].visual;
+    SZ = def.imp ? def.size : MAPS[def.from].size;
+    const hasModel = def.imp ? !!def.model : !!MAPS[def.from].visual;
     modelBtn.style.display = hasModel ? '' : 'none';
-    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns, style: def.style, colors: def.colors, ...(hasModel ? (showModel ? { rev: MAPS[def.from].visual.rev } : { visual: false }) : {}) }); hideCustomMap(PREVIEW_ID);
+    registerCustomMap({ id: PREVIEW_ID, name: def.name || 'Preview', from: def.from, walls: wallsOf(def), spawns: def.spawns, ffaSpawns: def.ffaSpawns, style: def.style, colors: def.colors, ...(def.imp ? { imp: true, size: def.size, ffa: !!def.ffa, spawns2: def.spawns2, model: def.model, cap: def.cap, ...(showModel ? {} : { visual: false }) } : {}), ...(!def.imp && hasModel ? (showModel ? { rev: MAPS[def.from].visual.rev } : { visual: false }) : {}) }); hideCustomMap(PREVIEW_ID);
     if (world) world.dispose();
     world = buildWorld(scene, PREVIEW_ID); world.setQuality(renderer, 'high');
     // keep the world first and the camera / overlay in the scene root (buildWorld adds its own group)
@@ -58,7 +62,7 @@ export function mapView3D(getDef, opts = {}) {
     if (!seen) { seen = true; setMode(mode, true); }
   };
   const fillSpawns = () => {
-    const list = def.ffa ? def.ffaSpawns || [] : [...(def.spawns || []).map((s, i) => ({ ...s, label: `Blue spawn ${i + 1}` })), ...(def.spawns || []).map((s, i) => ({ x: -s.x, z: -s.z, yaw: (s.yaw || 0) + Math.PI, label: `Red spawn ${i + 1}` }))];
+    const list = def.ffa ? def.ffaSpawns || [] : [...(def.spawns || []).map((s, i) => ({ ...s, label: `Blue spawn ${i + 1}` })), ...(def.spawns2 || (def.spawns || []).map((s) => ({ x: -s.x, z: -s.z, yaw: (s.yaw || 0) + Math.PI }))).map((s, i) => ({ ...s, label: `Red spawn ${i + 1}` }))];
     const keep = spawnSel.value, want = list.map((s, i) => s.label || `Spawn ${i + 1}`);
     if (spawnSel.dataset.sig === want.join('|')) { spawnSel._list = list; return; }
     spawnSel.dataset.sig = want.join('|'); spawnSel._list = list; spawnSel.innerHTML = '';
@@ -72,7 +76,8 @@ export function mapView3D(getDef, opts = {}) {
     const post = (x, z, col) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.2, 8), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8 })); m.position.set(x, 1.1, z); overlay.add(m); };
     if (mode !== 'walk') {
       if (def.ffa) for (const s of def.ffaSpawns || []) post(s.x, s.z, 0x5be08d);
-      else for (const s of def.spawns || []) { post(s.x, s.z, 0x3b82ff); post(-s.x, -s.z, 0xff5436); }
+      else for (const s of def.spawns || []) { post(s.x, s.z, 0x3b82ff); if (!def.spawns2) post(-s.x, -s.z, 0xff5436); }
+      if (!def.ffa) for (const s of def.spawns2 || []) post(s.x, s.z, 0xff5436);
     }
     for (const w of selection) {
       const lo = w.ramp ? 0 : w.y0 || 0, sx = w.maxX - w.minX, sz = w.maxZ - w.minZ, sy = Math.max(0.05, w.h - lo);
@@ -147,7 +152,14 @@ export function mapView3D(getDef, opts = {}) {
       walk.y = groundAt(walk.x, walk.z); applyWalk();
     }
     if (mode !== 'walk') controls.update();
-    if (world) world.update(now, camera);
+    if (world) {
+      world.update(now, camera);
+      if (world.setGate) {
+        let gt = -1;
+        if (gateAnim !== null) { gt = (now - gateAnim) / 1000 - 0.6; if (gt > 24) { gateAnim = null; gt = -1; } }
+        world.setGate(gt);
+      }
+    }
     renderer.render(scene, camera);
   };
   const api = {
@@ -156,6 +168,7 @@ export function mapView3D(getDef, opts = {}) {
     refresh() { const s = JSON.stringify(getDef()); if (s === sig) return; sig = s; dirty = true; },
     setSelection(walls) { selection = walls || []; drawOverlay(); },
     setMode,
+    playGates() { gateAnim = performance.now(); },
     dispose() { dead = true; cancelAnimationFrame(api.raf); try { if (world) world.dispose(); controls.dispose(); renderer.dispose(); } catch { /* gone */ } },
   };
   api.raf = requestAnimationFrame(loop);
