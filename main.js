@@ -8,7 +8,7 @@ import { LEGACY_NAMES, mapAllowed } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
 import { makeHands, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
-import { poseKnight, applyKnightAnim, loadKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
+import { poseKnight, applyKnightAnim, loadKnight, retryKnight, buildKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
 import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, wrapSfx, gateSfx, soundMuted, assetVer, state as assetState } from '/assets.js';
@@ -18,7 +18,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.2';
+const CLIENT_VERSION = '0.29.3';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1021,7 +1021,7 @@ function markTexture() {
 function makeEntity(pd) {
   const color = colorOf(pd.tm);
   const group = new THREE.Group();
-  const model = customRigBody(color) || customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
+  const model = pd.body || customRigBody(color) || customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
   group.add(model);
   // Polymorph: a little sheep stands in for the soldier
   const sheep = new THREE.Group();
@@ -1091,14 +1091,53 @@ function makeEntity(pd) {
 // the showroom's camera and pose can be pinned from the address (?srd=distance&sry=turn&srm=ready|rest&srmodel=raider) to look at a body or a hold up close
 const SRQ = new URLSearchParams(location.search);
 const SR = { dist: Number(SRQ.get('srd')) || 0, yaw: SRQ.get('sry') !== null ? Number(SRQ.get('sry')) : null, ready: SRQ.get('srm') === 'ready' ? true : SRQ.get('srm') === 'rest' ? false : null };
-let preview = null;
+let preview = null, previewWant = '', previewRetry = 0;
+/** What the menu soldier depends on: the chosen look and every model file that can change what it wears. */
+const previewKeyOf = (look) => `${look.model}|${lookKey(look)}|${look.gun}|${assetVer}|${SRQ.get('srmodel') || ''}`;
+/** The body the menu should show for this look, or null while its file is still on the way: the menu shows nothing rather than a stand-in. */
+function previewBody(look) {
+  const color = colorOf(0);
+  if (assetState.active.body) return customRigBody(color) || customBody() || null; // the owner's own body: wait for it
+  if (RIGGED_LOOKS.includes(look.model)) return buildKnight(color, undefined, look.model, look); // null until the soldier's file has loaded
+  return buildModel(look, color);
+}
 function setPreview(look) {
   if (SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')]) look = { ...look, model: SRQ.get('srmodel') };
-  if (preview) scene.remove(preview.group);
-  preview = makeEntity({ tm: 0, md: look.model, lk: encodeLook(look), x: 0, y: 0, z: 0, yaw: 0, pit: 0 });
+  previewWant = previewKeyOf(look);
+  if (preview) { scene.remove(preview.group); preview = null; } // never leave the previous body standing while the new one loads
+  canvas.dataset.preview = 'loading';
+  let body = null;
+  try { body = previewBody(look); } catch { body = null; }
+  if (!body) {
+    if (RIGGED_LOOKS.includes(look.model) && !assetState.active.body) {
+      const want = previewWant;
+      loadKnight(look.model).then((ok) => {
+        if (ok) { if (previewWant === want && !preview) setPreview(effLook()); return; }
+        // the file did not arrive (slow or blocked network): try again a few times, still showing nothing wrong in the meantime
+        if (previewRetry++ < 6) setTimeout(() => { retryKnight(look.model); if (previewWant === want) setPreview(effLook()); }, 4000);
+      });
+    }
+    return;
+  }
+  previewRetry = 0;
+  preview = makeEntity({ tm: 0, md: look.model, lk: encodeLook(look), x: 0, y: 0, z: 0, yaw: 0, pit: 0, body });
   preview.sprite.visible = false;
   preview.group.scale.setScalar(1.35);
   preview.group.position.set(SHOWROOM.x, SHOWROOM.y, SHOWROOM.z);
+  canvas.dataset.preview = look.model + (assetState.active.body ? '+custom' : '');
+}
+// the menu soldier's small in-place movement: stands and breathes, and now and then takes a few slow steps or side steps on the spot
+const showMove = { next: 0, from: 0, dur: 0, kind: 'walk', dir: 1 };
+function showMotion(t) {
+  if (!showMove.next) showMove.next = t + 3.5;
+  if (t >= showMove.next && !showMove.dur) { showMove.from = t; showMove.dur = 2.4; showMove.kind = Math.random() < 0.5 ? 'walk' : 'strafe'; showMove.dir = Math.random() < 0.5 ? 1 : -1; }
+  let env = 0;
+  if (showMove.dur) {
+    const u = (t - showMove.from) / showMove.dur;
+    if (u >= 1) { showMove.dur = 0; showMove.next = t + 6 + Math.random() * 4; } else env = Math.sin(Math.PI * u) ** 0.6;
+  }
+  const v = 2.1 * env;
+  return showMove.kind === 'walk' ? { speed: v * showMove.dir, side: 0 } : { speed: 0, side: v * showMove.dir };
 }
 
 function drawTag(ent, pd, ally) {
@@ -2547,6 +2586,7 @@ function render(dt, now) {
     if (!playing) setPreview(effLook());
   }
   if (!playing || !latest) {
+    if (previewWant !== previewKeyOf({ ...effLook(), ...(SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')] ? { model: SRQ.get('srmodel') } : {}) })) setPreview(effLook()); // any path that changed the look or its files (a match, the Look screen, a late model pack) shows the right soldier
     // menu: camera looks at the podium; the view is shifted so the model sits right of the menu panel
     const t = now / 1000;
     const W = window.innerWidth, H = window.innerHeight;
@@ -2560,13 +2600,10 @@ function render(dt, now) {
     gun.visible = false;
     if (preview) {
       preview.group.visible = now > (showDrag.fxHide || 0); // the body 'falls' while its kill effect plays, so the effect is not drawn over it
-      // drag the model to turn it (like MMO's menu); it slowly spins again a few seconds after you let go
-      if (showDrag.on) { showDrag.idle = 0; } else showDrag.idle += (now - (showDrag.last || now)) / 1000;
+      // drag the model to turn it (like MMO's menu); it otherwise just stands, a little turned towards the camera
       showDrag.last = now;
-      if (showDrag.idle > 3 && !showDrag.on) showDrag.yaw += 0.7 * (now - (showDrag.lastSpin || now)) / 1000;
-      showDrag.lastSpin = now;
-      preview.group.rotation.y = SR.yaw !== null ? SR.yaw : Math.PI + showDrag.yaw;
-      if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: SR.ready !== null ? SR.ready : Math.floor(t / 3.5) % 2 === 1 }); // the showroom shows both holds in turn: pistol in one hand, then both hands as when a skill is ready
+      preview.group.rotation.y = SR.yaw !== null ? SR.yaw : Math.PI - 0.32 + showDrag.yaw;
+      if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: SR.ready === true, ...showMotion(t) }); // holds the pistol like in a match; a few slow steps or side steps now and then
       else if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
       preview.group.position.y = SHOWROOM.y;
       preview.group.position.z = SHOWROOM.z;

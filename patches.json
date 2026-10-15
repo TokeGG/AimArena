@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.29.3",
+  "date": "2026-10-15",
+  "at": "2026-10-16T00:10:00Z",
+  "title": "A calmer main menu soldier",
+  "changes": [
+   "Your soldier in the main menu now just stands there, slightly turned towards you, holding the pistol and breathing, instead of spinning. Drag it to turn it yourself.",
+   "Every so often it takes a few slow steps or side steps on the spot, then goes back to standing.",
+   "The menu no longer ever shows an old or stand-in body while the soldier loads: the podium stays empty for a moment and the right soldier (Urban or Tactical Enforcer, Raider or Shadow Attacker) with your finish and gear appears once it is ready."
+  ]
+ },
+ {
   "version": "0.29.2",
   "date": "2026-10-15",
   "at": "2026-10-15T23:00:00Z",
