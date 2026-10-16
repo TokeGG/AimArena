@@ -1,13 +1,25 @@
 [
  {
+  "version": "0.29.15",
+  "date": "2026-10-16",
+  "at": "2026-10-16T16:30:00Z",
+  "title": "Leaving a match is instant",
+  "changes": [
+   "Leaving a match (from the menu, the pause card, the end screen, or while watching) now takes you straight back to the main menu without reloading the page, so the menu is clickable at once even after a big map like Dust 2.",
+   "Everything the match used is cleaned up when you leave, so playing many matches in a row no longer piles up memory.",
+   "If something goes wrong on the way out, the game shows a Loading screen and reloads instead of leaving you on a blank page.",
+   "The game's scripts are sent compressed and only downloaded again when they change, and model packs are kept for good once downloaded, so even a reload is fast on a slow connection."
+  ]
+ },
+ {
   "version": "0.29.14",
   "date": "2026-10-16",
-  "at": "2026-10-16T16:00:00Z",
-  "title": "Leaving a match is quick again",
+  "at": "2026-10-16T15:00:00Z",
+  "title": "Three big free-for-all maps",
   "changes": [
-   "Leaving a match (from the menu, the pause card, the end screen, or while watching) now shows a Loading screen right away and brings you back to a clickable main menu in about a second, instead of a frozen or blank screen.",
-   "The game stops drawing the match the moment you leave, so big maps like Dust 2 no longer slow the way back down.",
-   "The game's scripts and models are now sent compressed and are only downloaded again when they change, so returning to the menu loads much faster on slow connections."
+   "Three new big free-for-all maps: Bazaar Square (a market town around a plaza), Cobble Row (narrow village lanes and a road that bends in from the corner) and Harbor Yard (container stacks, warehouses and a crane quay). Each is 120 to 145 metres across with several lanes, tunnels, overlooks, and cover close by wherever you stand.",
+   "Free-for-all spawns are fixed: nobody appears on top of another player any more. A respawn now picks a spot well away from everyone and out of enemy sight where it can, and a spot that was just used stays taken for a few seconds. If every spot is bad you get a little extra spawn protection.",
+   "Frozen Lake and Overgrown Ruins have more spawn points, so a full match no longer reuses the same ones."
   ]
  },
  {

@@ -6,6 +6,8 @@
 import { DUST2_SIZE, DUST2_SPAWNS, DUST2_PIECES } from './mapdata-dust2.js';
 import { cleanGate, GATE_MIN_H } from './gate.js';
 import { MORE_MAPS } from './maps-more.js';
+import { FFA_BIG_MAPS } from './maps-ffa.js';
+import { spreadSpawns } from './ffaspawn.js';
 
 const SHIELD_H = 3.5;
 
@@ -256,7 +258,7 @@ const range = {
 };
 
 const { frozenlake, overgrown, ...MORE_TEAM_MAPS } = MORE_MAPS; // (Dust 2 stays the first free-for-all map)
-export const MAPS = { hubplaza, cellblock, highline, ...MORE_TEAM_MAPS, dust2, frozenlake, overgrown, range };
+export const MAPS = { hubplaza, cellblock, highline, ...MORE_TEAM_MAPS, dust2, frozenlake, overgrown, ...FFA_BIG_MAPS, range };
 export const MAP_IDS = Object.keys(MAPS);
 export const DEFAULT_MAP = 'hubplaza';
 /** The maps this game had before 0.27: saved custom maps, replays and old settings that still name them are moved to the closest new map. */
@@ -290,6 +292,7 @@ export function registerCustomMap(def) {
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
   if (def.imp === true) applyImported(map, def, look);
+  if (map.ffa && !map.range && map.ffaSpawns) map.ffaSpawns = spreadSpawns(map.ffaSpawns); // spawns closer than 12 m to an earlier one are dropped
   if (!preview) delete map.range;
   const known = !!MAPS[def.id];
   MAPS[def.id] = map;
@@ -358,7 +361,7 @@ export function applyEnv(theme, e) {
 /** Menu picture of a map: sky from top to horizon, then its floor. */
 export function mapSwatch(t) { const hx = (c) => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c; return `linear-gradient(180deg, ${t.sky[0][1]}, ${t.sky[3][1]} 55%, ${hx(t.floor)} 56%, ${hx(t.haze)})`; }
 /** Arena styles a custom map can wear (textures.js / kit.js know them) and the theme colours it may override. */
-export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone', 'dust', 'duststeel', 'dustcobble', 'forum', 'dustroof', 'glacier', 'smelter', 'dustplaza', 'overgrown'];
+export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sandstone', 'dust', 'duststeel', 'dustcobble', 'forum', 'dustroof', 'glacier', 'smelter', 'dustplaza', 'overgrown', 'dustbazaar', 'dustvillage', 'dustharbor'];
 /** Slots a custom map can put its own uploaded tileable picture on (dev panel, Maps > Textures). Each is an /uploads/t<id>.<ext> address. */
 export const TEXTURE_SLOTS = ['wall', 'sand', 'floor'];
 export const TEXTURE_URL = /^\/uploads\/t[0-9a-f]{10}\.(png|webp|jpg)$/;

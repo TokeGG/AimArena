@@ -10,6 +10,7 @@ import { staffTab, matchTools } from '/staffui.js';
 import { runTour, TOURS, TOUR_CSS, tourSeen } from '/devtour.js';
 import { DEV_POWERS, hasPower, withPower } from '/devpowers.js';
 import { loadAssets, state as assetState } from '/assets.js';
+import { spawnWarnings } from '/ffaspawn.js';
 import { iconPackSection } from '/iconpackui.js';
 let baseIcons = null;
 
@@ -107,7 +108,7 @@ const TEMPLATES = [
   ['Barricade row', 'Three low walls with gaps, for peeking and ducking', [-5, 0, 5].map((x) => ({ kind: 'low', cx: x, cz: 0, w: 3.5, d: 1.2, h: 1 }))],
   ['Plaza block', 'A temple block ringed with low walls', [{ kind: 'temple', cx: 0, cz: 0, w: 4, d: 4, h: 3.5 }, { kind: 'low', cx: 0, cz: -4.5, w: 6, d: 1.2, h: 1 }, { kind: 'low', cx: 0, cz: 4.5, w: 6, d: 1.2, h: 1 }]],
 ];
-const STYLE_LABELS = { marble: 'Marble', forge: 'Forge', ice: 'Ice', brick: 'Mossy brick', crypt: 'Crypt', sandstone: 'Sandstone', dust: 'Dust: brick, crates, sand (Hub Plaza, Dust 2)', duststeel: 'Dust: steel and rust (Cellblock)', dustcobble: 'Dust: brick and cobble (Highline)', forum: 'Forum: carved stone and sand (Sunken Forum)', dustroof: 'Rooftop: vents and steel (Skybridge)', glacier: 'Glacier: ice and snow (Frostfield)', smelter: 'Smelter: basalt and black brick', dustplaza: 'Plaza: plaster and crates (THE GATE)', overgrown: 'Overgrown: moss and dirt' };
+const STYLE_LABELS = { marble: 'Marble', forge: 'Forge', ice: 'Ice', brick: 'Mossy brick', crypt: 'Crypt', sandstone: 'Sandstone', dust: 'Dust: brick, crates, sand (Hub Plaza, Dust 2)', duststeel: 'Dust: steel and rust (Cellblock)', dustcobble: 'Dust: brick and cobble (Highline)', forum: 'Forum: carved stone and sand (Sunken Forum)', dustroof: 'Rooftop: vents and steel (Skybridge)', glacier: 'Glacier: ice and snow (Frostfield)', smelter: 'Smelter: basalt and black brick', dustplaza: 'Plaza: plaster and crates (THE GATE)', overgrown: 'Overgrown: moss and dirt', dustbazaar: 'Bazaar: plaster, brick and crates (Bazaar Square)', dustvillage: 'Village: sandbrick, mossy brick and planks (Cobble Row)', dustharbor: 'Harbor: steel, rust and hazard stripes (Harbor Yard)' };
 const COLOR_LABELS = { haze: 'Sky haze', gold: 'Trim', accent: 'Glow', torch: 'Torch light', stone: 'Stone tint', sand: 'Low-wall tint', floor: 'Floor tint' };
 const TINT_ONLY = ['stone', 'sand', 'floor']; // these multiply the textures: unset means no tint (white)
 const hex6 = (n) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : /^#[0-9a-f]{6}$/i.test(n) ? n : '#888888');
@@ -722,6 +723,7 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       rows.forEach((r, i) => { const c = cleanWallPiece({ minX: r.cx - r.w / 2, maxX: r.cx + r.w / 2, minZ: r.cz - r.d / 2, maxZ: r.cz + r.d / 2, h: r.h, y0: r.y0, ramp: r.ramp, kind: r.kind, roof: r.roof, gate: r.gate }, SZ + 4); if (c.error) out.push({ text: `Piece ${i + 1}: ${c.error}`, piece: i }); });
       if (rows.length > MAX_PIECES) out.push({ text: `Too many pieces (${MAX_PIECES} at most).` });
       if (!spList().length) out.push({ text: 'The map has no spawn points.' });
+      if (FFA) for (const t of spawnWarnings(spSt.ffa)) out.push({ text: t }); // spawns too close together / too few (saving drops the close ones)
       out.push(...audit());
       return out;
     };

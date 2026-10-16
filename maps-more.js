@@ -139,10 +139,11 @@ const thegate = {
 
 // ---------------------------------------------------------------- free-for-all fields (not symmetric)
 const ring = (n, r, off = 0, sy = 1) => Array.from({ length: n }, (_, i) => { const a = off + (i / n) * Math.PI * 2; return { x: +(Math.cos(a) * r).toFixed(1), z: +(Math.sin(a) * r * sy).toFixed(1) }; });
-const FFA_SPAWNS_A = [...ring(8, 34, 0.2), ...ring(6, 16, 0.6)];
+const FFA_SPAWNS_A = [{ x: -39, z: -39 }, { x: -39, z: 39 }, { x: 39, z: -39 }, { x: 39, z: 39 }, { x: -35, z: -23 }, { x: -23, z: 35 }, ...ring(8, 34, 0.2), ...ring(6, 16, 0.6)]; // 20 spots, 12 m or more apart (a match has 8 players)
+const FFA_SPAWNS_A_OK = FFA_SPAWNS_A.filter((s) => !(s.x === -13.2 && s.z === -9)); // (that ring spot sat on an ice-deck ramp)
 const frozenlake = {
   id: 'frozenlake', name: 'Frozen Lake', tagline: 'Free-for-all: a wide frozen lake with ice islands', size: 44, ffa: true,
-  ffaSpawns: FFA_SPAWNS_A,
+  ffaSpawns: FFA_SPAWNS_A_OK,
   walls: [
     box(0, 0, 6, 6, 4, 'temple'), box(-22, -6, 4, 4, 3, 'cover'), box(22, 6, 4, 4, 3, 'cover'), box(6, -24, 4, 4, 3, 'cover'), box(-6, 24, 4, 4, 3, 'cover'),
     box(-12, 14, 6, 1.2, 1, 'low'), box(12, -14, 6, 1.2, 1, 'low'), box(-26, 22, 1.2, 6, 1, 'low'), box(26, -22, 1.2, 6, 1, 'low'),
@@ -151,7 +152,7 @@ const frozenlake = {
   hazards: [], style: 'glacier',
   theme: { ...frostfield.theme },
 };
-const FFA_SPAWNS_B = [...ring(8, 36, 0.4), ...ring(6, 18, 0.1)];
+const FFA_SPAWNS_B = [...ring(8, 36, 0.4), ...ring(6, 18, 0.1), { x: -37, z: -37 }, { x: -37, z: 37 }, { x: 37, z: -37 }, { x: 37, z: 37 }, { x: 0, z: -29 }, { x: 0, z: 29 }];
 const overgrown = {
   id: 'overgrown', name: 'Overgrown Ruins', tagline: 'Free-for-all: mossy ruins with open courts and broken arches', size: 42, ffa: true,
   ffaSpawns: FFA_SPAWNS_B,

@@ -822,8 +822,8 @@ function chooseSpawns(R, F, G, pieces, opts, seed) {
   const see = (a, b) => { const [ax, az, ah] = pos(a), [bx, bz, bh] = pos(b); return pidx.clear(ax, ah + EYE, az, bx, bh + EYE, bz); };
   const place = (c) => { const [x, z] = pos(c); return { x: +x.toFixed(2), z: +z.toFixed(2) }; };
   // free-for-all
-  const want = Math.max(2, Math.min(40, opts.ffaCount || 16));
-  const gap = Math.max(5, Math.min(11, size / 5));
+  const want = Math.max(2, Math.min(40, opts.ffaCount || 24));
+  const gap = Math.max(5, Math.min(12, size / 5)); // (the game keeps 12 m between free-for-all spawns on big maps)
   const pick = [];
   const startAt = seed ? pool.reduce((b, c) => (Math.hypot(pos(c)[0] - seed.x, pos(c)[1] - seed.z) < Math.hypot(pos(b)[0] - seed.x, pos(b)[1] - seed.z) ? c : b), pool[0]) : pool[0];
   pick.push(startAt);
