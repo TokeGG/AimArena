@@ -64,3 +64,11 @@ console.log('devdata: ok');
   assert.ok(checkImage(Buffer.from('GIF89a' + 'x'.repeat(40))).error);
   assert.ok(checkImage(Buffer.concat([png, Buffer.alloc(LIMITS.imageBytes)])).error);
 }
+
+// skill visuals: only valid, non-default numbers survive
+{
+  const { cleanVfx } = await import('../vfxdata.js');
+  const v = cleanVfx({ dash: { i: 9, s: 1, c: '#FF0000' }, nope: { i: 1 }, firepool: { c: 'red' }, _: { flash: 0.5, aura: 1 } });
+  assert.deepEqual(v, { dash: { i: 2.5, c: '#ff0000' }, _: { flash: 0.5 } });
+  console.log('devdata: skill effects ok');
+}

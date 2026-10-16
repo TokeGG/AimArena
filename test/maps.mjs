@@ -186,7 +186,7 @@ for (const id of MAP_IDS) {
     }
   }
   // theme
-  assert.deepEqual(Object.keys(map.theme).sort(), [...THEME_KEYS].sort(), `${id} theme keys`);
+  assert.deepEqual(Object.keys(map.theme).filter((k) => k !== 'fire' && k !== 'fireI').sort(), [...THEME_KEYS].sort(), `${id} theme keys`);
   assert.ok(map.theme.sky.length >= 4 && map.theme.sky.every(([p, c]) => p >= 0 && p <= 1 && /^#/.test(c)), `${id} sky`);
   assert.equal(map.theme.hemi.length, 3); assert.equal(map.theme.moon.length, 2);
 

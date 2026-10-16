@@ -74,6 +74,8 @@ Menu > Character (Customize) changes how you look: body style (Striker, Vanguard
 
 Maps are dressed with the Dust2 textures (`models/arenas/dust.pak`, made by `scripts/dust2-pack.mjs`) in three mixes (brick, crates and sand; steel and rust; plaster and cobbles), plain or tinted per map; the older marble, forge, ice and crypt styles stay available in the map editor. Enemy name plates show only while that enemy is visible; allies always show.
 
+Flames (torches, lava pits, the Fire Pool, burning players) play the fire flipbook "Animated flame / Fire sprite Sheet" by highwizard (<https://opengameart.org/content/animated-flame-fire-sprite-sheet>, free for commercial use, no credit required as the listing states it), re-saved as one WebP (`fx/fire-sheet.webp`, 25 frames) and drawn additively; without the file the game draws a flame itself. The particle and skill effects code is in `firefx.js` / `skillfx.js`.
+
 Free-for-all Dust 2 draws the real Dust2 model, de_dust2 by vrchris (<https://sketchfab.com/3d-models/de-dust2-cs-map-056008d59eb849a29c0ab6884c0c3d87>, licensed CC BY 4.0): its geometry and textures (credits and adverts left out) are packed into `models/arenas/dust2.pak`, and the game's collision pieces are derived from it. The other Dust2 textures (`dust.pak`) come from the same model.
 ## Skills (pick any three, 5 skill points to spend)
 
