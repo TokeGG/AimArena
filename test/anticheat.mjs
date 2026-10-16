@@ -1,6 +1,6 @@
 // Anti-cheat: speed-hack throttle, rewind clamp, suspicious-behaviour flags, name filter, ban list. Run: node test/anticheat.mjs
 import assert from 'node:assert/strict';
-import { Room } from '../game.js';
+import { Room, MAX_REWIND } from '../game.js';
 import { DT, EYE_H } from '../sim.js';
 import { nameAllowed, isBlockedName, guestName, ipHash, createModeration } from '../safety.js';
 
@@ -44,9 +44,9 @@ function human(opts = {}) {
   const { room, p } = human();
   room.tick = 1000;
   p.rttMs = 20;
-  assert.equal(room.clampVt(p, 1000 - 24), 1000 - 12, '20 ms ping cannot claim a 400 ms rewind');
+  assert.equal(room.clampVt(p, 1000 - 22), 1000 - 11, '20 ms ping cannot claim a 360 ms rewind');
   p.rttMs = 300;
-  assert.equal(room.clampVt(p, 1000 - 24), 1000 - 24, 'a high-ping player keeps the full window');
+  assert.equal(room.clampVt(p, 1000 - 40), 1000 - MAX_REWIND, 'a high-ping player gets the full window and no more');
   assert.equal(room.clampVt(p, 995), 995, 'recent view ticks are untouched');
   assert.equal(room.clampVt(p, 0), 0);
 }

@@ -996,6 +996,14 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
       row.classList.toggle('chg', cur[i.key] !== j.rulesBase[i.key]); row.append(inp, $el('small', 'dim', ' ' + i.hint));
       detail.appendChild(row);
     }
+    { // client-only: draw what counts as a hit on every enemy (this device)
+      detail.appendChild($el('div', 'dsec', 'Debug'));
+      const hv = $el('label', 'dchk'), hb = document.createElement('input'); hb.type = 'checkbox';
+      try { hb.checked = JSON.parse(localStorage.getItem('aimarena.hitvol')) === true; } catch { /* no storage */ }
+      hb.onchange = () => { if (window.__setHitVol) window.__setHitVol(hb.checked); };
+      hv.append(hb, ' Show hit volumes'); hv.title = 'Draws each enemy\'s body (blue) and head (red) the way shots count them, in the match, on this device only';
+      detail.appendChild(hv);
+    }
     const bar = $el('div', 'dsidebtns'), apply = $el('button', 'dgold', 'Apply to the game'), orig = $el('button', '', 'Back to original');
     apply.onclick = async () => { const r = await api('/api/admin/rules', { rules: cur }); if (!r.ok) return say(r.error || 'Could not save.'); applyRules(r.rules); optState.live = { ...cur }; refreshCount(); say(`Applied (${Object.keys(r.rules).length} changed). New rounds use these numbers.`); };
     orig.onclick = async () => { if (!confirm('Put every game option back to the original?')) return; const r = await api('/api/admin/rules', { rules: {} }); if (!r.ok) return say(r.error || 'Could not reset.'); applyRules({}); optState.cur = { ...optState.base }; optState.live = { ...optState.base }; refreshCount(); say('Back to the original.'); optionsPage(); };

@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.29.17",
+  "date": "2026-10-16",
+  "at": "2026-10-16T18:00:00Z",
+  "title": "True hitscan",
+  "changes": [
+   "Shots now hit exactly where your crosshair was: aiming behind a moving enemy no longer hits them.",
+   "Enemy hit boxes now match their visible bodies, with a separate round head for headshots, and crouching enemies are lower to match.",
+   "Your shot is judged against the enemies exactly as you saw them on your screen at that moment, at any ping, up to about a third of a second of lag.",
+   "Bullet trails stop at the enemy you hit.",
+   "Bots lead moving targets a little to keep up with the tighter hit boxes."
+  ]
+ },
+ {
   "version": "0.29.16",
   "date": "2026-10-16",
   "at": "2026-10-16T18:00:00Z",
