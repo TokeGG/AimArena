@@ -26,3 +26,19 @@ for (const body of ['urban', 'tactical', 'raider', 'shadow']) {
 clearBodyNumbers(); setBodyNumbers('raider', cleanRig({ kin: { fpIk: 1 }, handR: { x: 0.04 } })); setBodyNumbers('urban', cleanRig({}));
 setActiveBody('raider'); assert.equal(fpArmIk(), true); assert.equal(handNum('r', 'x'), 0.04); setActiveBody('urban'); assert.equal(fpArmIk(), false); assert.equal(handNum('r', 'x'), 0);
 console.log('fprigid ok');
+
+// ---- the support hand's rise / use / release: no jumps, no flips (main.js eases k by (target - k) * min(1, dt * 12); applyViewHand slides the hand in from LEFT_AWAY * (1 - k))
+{
+  const { LEFT_AWAY } = await import('../viewmodel.js'); install('urban', {});
+  const h = fakeHand(); h.userData.side = -1; let kk = 0, prev = null, maxStep = 0, maxTurn = 0; const dt = 1 / 60;
+  const target = (i) => (i < 30 ? 0 : i < 75 ? 1 : i < 100 ? 0 : i < 110 ? 1 : 0); // arm, use, release, press again mid-blend
+  for (let i = 0; i < 160; i++) {
+    kk += (target(i) - kk) * Math.min(1, dt * 12); applyViewHand(h, kk, LEFT_AWAY.map((v) => v * (1 - kk)));
+    const vis = supportVisible(kk), pos = h.position.clone(), q = h.quaternion.clone();
+    if (prev && vis && prev.vis) { maxStep = Math.max(maxStep, pos.distanceTo(prev.pos)); assert.ok(q.dot(prev.q) > 0, 'no quaternion sign flip'); maxTurn = Math.max(maxTurn, 1 - Math.abs(q.dot(prev.q))); }
+    if (!vis) assert.ok(pos.y < -0.2 || kk < 0.03, 'hidden while it is away');
+    prev = { vis, pos, q };
+  }
+  assert.ok(maxStep < 0.12, 'no jump in position: ' + maxStep); assert.ok(maxTurn < 1e-9, 'the hand does not turn while it rises');
+}
+console.log('support hand continuity ok');
