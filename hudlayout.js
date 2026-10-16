@@ -963,7 +963,7 @@ export function editHudLayout(done) {
     slider(m, 'Recoil strength', 0, 3, 0.05, o.vrec === undefined ? 1 : o.vrec, (v) => v.toFixed(2) + 'x', (v) => set('viewmodel', { vrec: v }));
     btn(m, 'Test shot', () => { if (bound.vmShot) bound.vmShot(); }, '', 'Fire the gun here to see the recoil and the muzzle flash (Space)');
     const h = mk('div', box, '', 'he-opts'); mk('h5', h, 'Hands');
-    selectBox(h, 'Support (left) hand', [['auto', 'Only when a skill is ready'], ['always', 'Always two hands'], ['off', 'Never']], o.vleft || 'auto', (v) => set('viewmodel', { vleft: v === 'auto' ? '' : v }));
+    selectBox(h, 'Support (left) hand', [['auto', 'Only while using a skill'], ['always', 'Always two hands'], ['off', 'Never']], o.vleft || 'auto', (v) => set('viewmodel', { vleft: v === 'auto' ? '' : v }));
     const l = mk('label', h, 'Show hands and sleeves'); const c = mk('input', l); c.type = 'checkbox'; c.checked = !o.vnh; c.onchange = () => { set('viewmodel', { vnh: !c.checked }); commit(); paintPop(); };
     colour(h, 'Glove colour', e.vhand, '#17181a', (v) => set('viewmodel', { vhand: v }), () => set('viewmodel', { vhand: '' }), 'Default');
     colour(h, 'Sleeve colour', e.vsleeve, '#4d4b3f', (v) => set('viewmodel', { vsleeve: v }), () => set('viewmodel', { vsleeve: '' }), 'Default');
