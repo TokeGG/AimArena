@@ -2,7 +2,7 @@
 // (rigfx.js HAND_FIELDS) that move, turn, scale and curl each hand separately from the gun. main.js draws it in the game; the model editor's First person view draws the same
 // thing (makeFpScene) so what is edited is what is played.
 import * as THREE from 'three';
-import { handNum } from './rigfx.js';
+import { handNum, fpArmIk } from './rigfx.js';
 import { buildRifle, updateViewGun } from './weapon.js';
 import { buildFpArms } from './fphands.js';
 import { rigKeyFor } from './knight.js';
@@ -74,7 +74,8 @@ export function makeHands(look, sleeve, teamColor) {
 export function applyViewHand(hand, k = 0, base = [0, 0, 0]) {
   const u = hand.userData, s = u.side > 0 ? 'r' : 'l', n = (key) => handNum(s, key, k);
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(n('rx') * Math.PI / 180, n('ry') * Math.PI / 180, n('rz') * Math.PI / 180)), size = n('size');
-  if (u.kn) { hand.quaternion.identity(); hand.scale.setScalar(size); hand.position.set(base[0], base[1], base[2]); return; } // the real arms: the numbers move the hand through IK (fphands.js), so only the size and the slide-in offset are applied here
+  if (u.kn && fpArmIk()) { hand.quaternion.identity(); hand.scale.setScalar(size); hand.position.set(base[0], base[1], base[2]); return; } // the real arms with 'Arm follows (IK)' on: the numbers move the hand through IK (fphands.js), so only the size and the slide-in offset are applied here
+  if (u.kn) { hand.quaternion.copy(q); hand.scale.setScalar(size); hand.position.set(base[0] + n('x'), base[1] + n('y'), base[2] + n('z')); return; } // the real arms, default: hand and forearm move, turn and scale as one rigid piece about the palm
   hand.quaternion.copy(q); hand.scale.setScalar(size);
   // keep the palm anchor where it would be without the turn and the scale, then add the move
   const a = u.anchor.clone();
@@ -83,6 +84,9 @@ export function applyViewHand(hand, k = 0, base = [0, 0, 0]) {
   for (const f of u.fingers) f.rotation.y = f.userData.rest - curl * 0.9 * (u.side > 0 ? 1 : -1);
   if (u.thumb) u.thumb.rotation.y = -th * 0.9 * (u.side > 0 ? 1 : -1);
 }
+
+/** The support (left) hand shows only once the grip amount `k` is up (a skill is armed or being used); at 0 the pistol is held one-handed with the right hand alone. */
+export const supportVisible = (k) => k > 0.02;
 
 /** The whole viewmodel for the model editor's First person view: a camera at the player's eye, the pistol and both hands exactly as main.js places them. `k` (grip amount) is set with setReady(). */
 export function makeFpScene(canvas, getLook = null) {
@@ -107,7 +111,7 @@ export function makeFpScene(canvas, getLook = null) {
   vm.update = () => {
     vm.syncHands(); const right = vm.right, left = vm.left; if (vm.rig) vm.rig.update(vm.k, performance.now() / 1000);
     updateViewGun(rifle, vm.k); if (rifle.userData.flash) rifle.userData.flash.visible = vm.flash;
-    applyViewHand(right, vm.k); const away = 1 - vm.k; applyViewHand(left, vm.k, LEFT_AWAY.map((v) => v * away)); left.visible = vm.k > 0.02;
+    applyViewHand(right, vm.k); const away = 1 - vm.k; applyViewHand(left, vm.k, LEFT_AWAY.map((v) => v * away)); left.visible = supportVisible(vm.k);
   };
   /** 'game' = the camera at the player's eye as in a match, 'close' = a camera right up to the gun and hands (to see how the fingers sit). */
   vm.setCloseUp = (on) => { vm.close = !!on; camera.fov = on ? 38 : VM.FOV; camera.position.set(on ? 0.13 : 0, on ? -0.1 : 0, on ? -0.14 : 0); camera.lookAt(on ? 0.09 : 0, on ? -0.2 : 0, -0.5); camera.updateProjectionMatrix(); };

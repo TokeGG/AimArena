@@ -3,7 +3,7 @@
 // exactly where other players see them grip it. One body per hand, so the dev's per-hand numbers (rigfx HAND_FIELDS) still move each hand on its own.
 import * as THREE from 'three';
 import { buildKnight, poseKnight } from './knight.js';
-import { handNum } from './rigfx.js';
+import { handNum, fpArmIk } from './rigfx.js';
 
 const BASIS = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)); // how the pistol sits in the palm (main.js makeEntity)
 const GUN_AT = new THREE.Vector3(0, -0.64, -0.07);
@@ -63,6 +63,7 @@ const _iK = new THREE.Matrix4(), _iW = new THREE.Matrix4(), _iC = new THREE.Matr
 /** The dev's hand numbers for this hand (Models > First person: sideways, up, forward, tilt, turn, roll, in the pistol's frame) move the hand the way a person moves it: the arm is solved with IK
  *  from a shoulder that stays where it was (it may shrug and the back may lean to help), instead of the whole arm sliding along. Nothing to do while the numbers are all zero. */
 function reachOffset(kn, side, k) {
+  if (!fpArmIk()) return; // default: the hand and forearm are carried as one rigid piece by applyViewHand (viewmodel.js)
   const n = (key) => handNum(side, key, k);
   const px = n('x'), py = n('y'), pz = n('z'), rx = n('rx'), ry = n('ry'), rz = n('rz');
   if (!(Math.abs(px) + Math.abs(py) + Math.abs(pz) + Math.abs(rx) + Math.abs(ry) + Math.abs(rz) > 1e-6)) return;
