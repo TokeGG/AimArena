@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.29.15",
+  "date": "2026-10-16",
+  "at": "2026-10-16T16:30:00Z",
+  "title": "Leaving a match is instant",
+  "changes": [
+   "Leaving a match (from the menu, the pause card, the end screen, or while watching) now takes you straight back to the main menu without reloading the page, so the menu is clickable at once even after a big map like Dust 2.",
+   "Everything the match used is cleaned up when you leave, so playing many matches in a row no longer piles up memory.",
+   "If something goes wrong on the way out, the game shows a Loading screen and reloads instead of leaving you on a blank page.",
+   "The game's scripts are sent compressed and only downloaded again when they change, and model packs are kept for good once downloaded, so even a reload is fast on a slow connection."
+  ]
+ },
+ {
   "version": "0.29.14",
   "date": "2026-10-16",
   "at": "2026-10-16T15:00:00Z",

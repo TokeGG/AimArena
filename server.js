@@ -1003,6 +1003,34 @@ async function handleApi(req, res, route) {
   }
 }
 
+// Static files carry an ETag (and a gzip copy for text) so leaving a match, which reloads the page, answers 304 instead of sending every script and model pack again.
+const staticCache = new Map(); // file -> { mtime, size, etag, data, gz }
+function sendStatic(req, res, file) {
+  fs.stat(file, (e1, st) => {
+    if (e1 || !st.isFile()) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
+    const c = staticCache.get(file);
+    const send = (ent) => {
+      const ext = path.extname(file);
+      const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': /\.(pak|webp)$/.test(file) ? (/[?&]v=\w+/.test(req.url || '') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600') : 'no-cache', ETag: ent.etag, Vary: 'Accept-Encoding', ...SEC_HEADERS };
+      if (req.headers['if-none-match'] === ent.etag) { res.writeHead(304, headers).end(); return; }
+      const gz = ent.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+      if (gz) headers['Content-Encoding'] = 'gzip';
+      const body = gz ? ent.gz : ent.data;
+      headers['Content-Length'] = body.length;
+      res.writeHead(200, headers);
+      res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    if (c && c.mtime === st.mtimeMs && c.size === st.size) return send(c);
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
+      const ent = { mtime: st.mtimeMs, size: st.size, data, etag: `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, gz: null };
+      if (/\.(js|html|svg|json)$/.test(file) && data.length > 1024) { try { ent.gz = zlib.gzipSync(data, { level: 6 }); } catch { /* send plain */ } }
+      if (staticCache.size < 400) staticCache.set(file, ent);
+      send(ent);
+    });
+  });
+}
+
 const server = http.createServer((req, res) => {
   const route = (req.url || '').split('?')[0];
   if (!route.startsWith('/api/') && req.method !== 'GET' && req.method !== 'HEAD') {
@@ -1067,15 +1095,7 @@ const server = http.createServer((req, res) => {
   }
   const file = resolveFile(req.url || '/');
   if (!file) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404, SEC_HEADERS).end('not found'); return; }
-    res.writeHead(200, {
-      'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-      'Cache-Control': /\.(pak|webp)$/.test(file) ? 'public, max-age=3600' : 'no-cache',
-      ...SEC_HEADERS,
-    });
-    res.end(data);
-  });
+  sendStatic(req, res, file);
 });
 
 // ------------------------------------------------------------------ ranked bookkeeping

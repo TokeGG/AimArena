@@ -747,6 +747,7 @@
 </script>
 </head>
 <body>
+<div id="boot" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0d0b14;color:#e8c97a;font:600 20px Georgia,serif;letter-spacing:.2em;pointer-events:none">Loading&hellip;</div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <filter id="cbProtan"><feColorMatrix type="matrix" values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"/></filter>
 <filter id="cbDeutan"><feColorMatrix type="matrix" values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0"/></filter>
@@ -1071,5 +1072,6 @@
 </div>
 
 <script type="module" src="/main.js"></script>
+<script>setTimeout(function(){var b=document.getElementById("boot");if(b)b.remove();},15000)</script>
 </body>
 </html>

@@ -712,7 +712,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   }
 
   /** Remove this arena from the scene (used when the next match is on another map). */
-  function dispose() { parent.remove(scene); flames.length = 0; torchLights.length = 0; for (const t of texList) t.dispose(); texList = []; }
+  function dispose() { parent.remove(scene); scene.traverse((o) => { if (o.skeleton) o.skeleton.dispose(); if (o.geometry) o.geometry.dispose(); for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) { for (const k in m) { const v = m[k]; if (v && v.isTexture) v.dispose(); } m.dispose(); } }); flames.length = 0; torchLights.length = 0; for (const t of texList) t.dispose(); texList = []; }
 
   return { update, setQuality, setGate, sun, dispose, map, ready: arenaModel ? arenaModel.ready : Promise.resolve() }; // ready: the arena's model (if the map has one) is in
 }
