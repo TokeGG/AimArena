@@ -26,7 +26,7 @@ export const MAX_REWIND = 22; // ticks (367 ms at 60 Hz): the most a shot can be
 
 // tuning (everything a skill does lives in sim.js SPELL_FIELDS and is read through num(spell, key); these are not skill numbers)
 const FIRE_TOLERANCE = 0.06; // seconds
-const BOT_LEAD = Number(process.env.LEAD ?? 1); // how much of its view's lag behind a moving target a bot makes up for (1 = all of it; scaled by aim skill)
+const BOT_LEAD = 0.5; // how much of its view's lag behind a moving target a bot makes up for (1 = all of it; scaled by aim skill)
 const BURN_LINGER = 1.2; // hazards (lava): how long the burn lasts after stepping out
 const HAZARD_BURN = 1.0;
 const CREDIT_MAX = 12, CREDIT_REFILL = 1.05; // inputs a client may process: ~60/s plus a small burst (stops speed hacks that send inputs faster than real time)

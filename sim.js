@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.29.16'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.29.17'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -34,9 +34,9 @@ export let HAZARD_DPS = 14;       // damage per second standing in lava / fire
 // Bot behaviour numbers (BOT_LEVELS sets how good the aim is; these shape how it looks)
 export let BOT_REACT = 0.15;      // seconds a bot needs to see you before it shoots
 export let BOT_REACT_SLOW = 0.5;  // extra reaction seconds for the worst aim
-export let BOT_NOISE_YAW = 0.12;  // aim wobble (radians) of the worst aim, sideways
-export let BOT_NOISE_PITCH = 0.08; // and up / down
-export let BOT_TURN = 6;          // how fast a bot turns its view (base)
+export let BOT_NOISE_YAW = 0.08;  // aim wobble (radians) of the worst aim, sideways
+export let BOT_NOISE_PITCH = 0.05; // and up / down
+export let BOT_TURN = 12;         // how fast a bot turns its view (base)
 export let BOT_NEAR = 7;          // bots back off when closer than this (m)
 export let BOT_FAR = 13;          // and walk closer when farther than this (m)
 
