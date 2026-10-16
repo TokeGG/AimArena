@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.29.17'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.29.18'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -15,7 +15,8 @@ export let CROUCH_EYE = 1.25;
 export let CROUCH_HEAD_Y = 1.1;
 export let CROUCH_SPEED = 0.75;
 export const eyeH = (p) => (p.crouch ? CROUCH_EYE : EYE_H);
-export let HIT_R = 0.5; // hitscan hit radius (slightly generous)
+export let HIT_R = 0.32; // hitscan body radius: the visible body's half width (a shot hits what the crosshair is on)
+export let HEAD_R = 0.2; // the head is a sphere of this radius on top of the body (centre = top of the body minus this)
 export let MOVE_SPEED = 7;
 export let JUMP_V = 7.5;
 export let GRAVITY = 22;
@@ -33,9 +34,9 @@ export let HAZARD_DPS = 14;       // damage per second standing in lava / fire
 // Bot behaviour numbers (BOT_LEVELS sets how good the aim is; these shape how it looks)
 export let BOT_REACT = 0.15;      // seconds a bot needs to see you before it shoots
 export let BOT_REACT_SLOW = 0.5;  // extra reaction seconds for the worst aim
-export let BOT_NOISE_YAW = 0.12;  // aim wobble (radians) of the worst aim, sideways
-export let BOT_NOISE_PITCH = 0.08; // and up / down
-export let BOT_TURN = 6;          // how fast a bot turns its view (base)
+export let BOT_NOISE_YAW = 0.08;  // aim wobble (radians) of the worst aim, sideways
+export let BOT_NOISE_PITCH = 0.05; // and up / down
+export let BOT_TURN = 12;         // how fast a bot turns its view (base)
 export let BOT_NEAR = 7;          // bots back off when closer than this (m)
 export let BOT_FAR = 13;          // and walk closer when farther than this (m)
 
@@ -516,21 +517,41 @@ export function rayWorld(ox, oy, oz, dx, dy, dz, maxT) {
   return best;
 }
 
-/** Ray vs. a standing player (vertical cylinder). Returns {t, head} or null. */
-export function rayPlayer(ox, oy, oz, dx, dy, dz, p, radius = HIT_R) {
-  const a = dx * dx + dz * dz;
-  if (a < 1e-9) return null;
-  const fx = ox - p.x, fz = oz - p.z;
-  const b = 2 * (fx * dx + fz * dz);
-  const c = fx * fx + fz * fz - radius * radius;
-  const disc = b * b - 4 * a * c;
-  if (disc < 0) return null;
-  const t = (-b - Math.sqrt(disc)) / (2 * a);
-  if (t < 0) return null;
-  const y = oy + dy * t;
+/** Ray vs. a player's hit volume: a body cylinder (HIT_R wide, feet up to the headshot height) plus a head sphere (HEAD_R) on top (lower when crouching).
+ *  A custom `radius` (skill shots) is one plain cylinder over the whole height. Returns {t, head} or null.
+ *  This is the one routine every shot uses, on the server and on the client. */
+export function rayPlayer(ox, oy, oz, dx, dy, dz, p, radius) {
   const top = p.crouch ? CROUCH_H : PLAYER_H;
-  if (y < p.y || y > p.y + top) return null;
-  return { t, head: y - p.y > (p.crouch ? CROUCH_HEAD_Y : HEAD_Y) };
+  const headY = p.crouch ? CROUCH_HEAD_Y : HEAD_Y;
+  const plain = radius !== undefined;
+  let best = null;
+  const a = dx * dx + dz * dz;
+  if (a >= 1e-9) {
+    const fx = ox - p.x, fz = oz - p.z, r = plain ? radius : HIT_R;
+    const b = 2 * (fx * dx + fz * dz), c = fx * fx + fz * fz - r * r;
+    const disc = b * b - 4 * a * c;
+    if (disc >= 0) {
+      const sq = Math.sqrt(disc);
+      let t0 = (-b - sq) / (2 * a), t1 = (-b + sq) / (2 * a); // inside the infinite cylinder between t0 and t1
+      const yTop = plain ? top : headY; // (a plain cylinder spans the whole height and splits head/body by height)
+      if (Math.abs(dy) > 1e-9) {
+        const s0 = (p.y - oy) / dy, s1 = (p.y + yTop - oy) / dy;
+        t0 = Math.max(t0, Math.min(s0, s1)); t1 = Math.min(t1, Math.max(s0, s1));
+      } else if (oy < p.y || oy > p.y + yTop) t1 = -1;
+      if (t1 >= 0 && t0 <= t1) { const t = Math.max(0, t0); best = { t, head: plain && oy + dy * t - p.y > headY }; }
+    }
+  }
+  if (!plain) { // the head sphere
+    const hr = HEAD_R, fx = ox - p.x, fy = oy - (p.y + top - hr), fz = oz - p.z;
+    const A = dx * dx + dy * dy + dz * dz, B = 2 * (fx * dx + fy * dy + fz * dz), C = fx * fx + fy * fy + fz * fz - hr * hr;
+    const D = B * B - 4 * A * C;
+    if (D >= 0 && A > 1e-12) {
+      const sq = Math.sqrt(D), t0 = (-B - sq) / (2 * A), t1 = (-B + sq) / (2 * A);
+      const t = t0 >= 0 ? t0 : t1 >= 0 ? 0 : -1;
+      if (t >= 0 && (!best || t < best.t)) best = { t, head: true };
+    }
+  }
+  return best;
 }
 
 
@@ -762,7 +783,8 @@ export const RULES_INFO = [
   { key: 'BODY_DMG', label: 'Body damage', group: 'Weapon', min: 1, max: 150, step: 1, hint: 'Per body shot.' },
   { key: 'HEAD_DMG', label: 'Head damage', group: 'Weapon', min: 1, max: 300, step: 1, hint: 'Per headshot.' },
   { key: 'RANGE', label: 'Range', group: 'Weapon', min: 20, max: 300, step: 5, hint: 'How far a shot reaches, in metres.' },
-  { key: 'HIT_R', label: 'Hit radius', group: 'Weapon', min: 0.2, max: 1.2, step: 0.05, hint: 'How wide the target is for shots, in metres (bigger is easier to hit).' },
+  { key: 'HIT_R', label: 'Hit radius', group: 'Weapon', min: 0.2, max: 1.2, step: 0.01, hint: 'How wide the body is for shots, in metres (the visible body is about 0.3; bigger is easier to hit).' },
+  { key: 'HEAD_R', label: 'Head radius', group: 'Weapon', min: 0.1, max: 0.4, step: 0.01, hint: 'Size of the head for headshots, in metres.' },
   { key: 'HEAD_Y', label: 'Headshot height', group: 'Weapon', min: 1.0, max: 1.75, step: 0.05, hint: 'Hits above this height (standing) count as headshots.' },
   { key: 'CROUCH_HEAD_Y', label: 'Headshot height (crouched)', group: 'Weapon', min: 0.6, max: 1.35, step: 0.05, hint: 'The same while crouched.' },
   { key: 'AMMO_START', label: 'Starting ammo', group: 'Ammo', min: 1, max: 60, step: 1, hint: 'Rounds at the start of every round or life.' },
@@ -791,14 +813,14 @@ export const RULES_INFO = [
   { key: 'BOT_FAR', label: 'Bot approach distance', group: 'Bots', min: 4, max: 40, step: 0.5, hint: 'Bots walk closer when farther than this many metres.' },
 ];
 export const BASE_RULES = {
-  MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, HIT_R, HEAD_Y, CROUCH_HEAD_Y, AMMO_START, AMMO_KILL, AMMO_MAX,
+  MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, HIT_R, HEAD_R, HEAD_Y, CROUCH_HEAD_Y, AMMO_START, AMMO_KILL, AMMO_MAX,
   MAX_HP, PLAYER_R, CROUCH_H, CROUCH_EYE, HAZARD_DPS, LOADOUT_BUDGET, WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
 };
 const RULE_SET = {
   MOVE_SPEED: (v) => { MOVE_SPEED = v; for (const m of Object.values(MODELS)) m.speed = v; }, CROUCH_SPEED: (v) => (CROUCH_SPEED = v), JUMP_V: (v) => (JUMP_V = v), GRAVITY: (v) => (GRAVITY = v), SLOW_FACTOR: (v) => (SLOW_FACTOR = v),
   FIRE_INTERVAL: (v) => (FIRE_INTERVAL = v), BODY_DMG: (v) => (BODY_DMG = v), HEAD_DMG: (v) => (HEAD_DMG = v), RANGE: (v) => (RANGE = v),
-  HIT_R: (v) => (HIT_R = v), HEAD_Y: (v) => (HEAD_Y = v), CROUCH_HEAD_Y: (v) => (CROUCH_HEAD_Y = v),
+  HIT_R: (v) => (HIT_R = v), HEAD_R: (v) => (HEAD_R = v), HEAD_Y: (v) => (HEAD_Y = v), CROUCH_HEAD_Y: (v) => (CROUCH_HEAD_Y = v),
   AMMO_START: (v) => (AMMO_START = v), AMMO_KILL: (v) => (AMMO_KILL = v), AMMO_MAX: (v) => (AMMO_MAX = v),
   MAX_HP: (v) => { MAX_HP = v; for (const m of Object.values(MODELS)) m.hp = v; }, PLAYER_R: (v) => (PLAYER_R = v), CROUCH_H: (v) => (CROUCH_H = v), CROUCH_EYE: (v) => (CROUCH_EYE = v), HAZARD_DPS: (v) => (HAZARD_DPS = v),
   LOADOUT_BUDGET: (v) => (LOADOUT_BUDGET = v), WIN_ROUNDS: (v) => (WIN_ROUNDS = v), ROUND_TIME: (v) => (ROUND_TIME = v), ROUND_START_FREEZE: (v) => (ROUND_START_FREEZE = v), ROUND_END_TIME: (v) => (ROUND_END_TIME = v),

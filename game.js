@@ -22,10 +22,11 @@ export function cleanCustom(c) {
   c = c && typeof c === 'object' ? c : {};
   return { rounds: n(c.rounds, 1, 7, WIN_ROUNDS), time: n(c.time, 30, 600, ROUND_TIME), kills: n(c.kills, 3, 60, FFA_KILLS), skills: c.skills !== false, hs: c.hs === true, inf: c.inf === true };
 }
-export const MAX_REWIND = 24; // ticks (400 ms at 60 Hz): the most a shot can be rewound
+export const MAX_REWIND = 22; // ticks (367 ms at 60 Hz): the most a shot can be rewound, however slow the connection
 
 // tuning (everything a skill does lives in sim.js SPELL_FIELDS and is read through num(spell, key); these are not skill numbers)
 const FIRE_TOLERANCE = 0.06; // seconds
+const BOT_LEAD = 0.5; // how much of its view's lag behind a moving target a bot makes up for (1 = all of it; scaled by aim skill)
 const BURN_LINGER = 1.2; // hazards (lava): how long the burn lasts after stepping out
 const HAZARD_BURN = 1.0;
 const CREDIT_MAX = 12, CREDIT_REFILL = 1.05; // inputs a client may process: ~60/s plus a small burst (stops speed hacks that send inputs faster than real time)
@@ -306,7 +307,8 @@ export class Room {
   clampVt(p, vt) {
     if (!(vt > 0)) return vt;
     const rtt = p.rttMs == null ? 150 : p.rttMs;
-    const back = Math.min(MAX_REWIND, Math.ceil(rtt * 0.06) + 10);
+    // what the shooter's screen can be behind the server: the round trip, the 80 ms the client draws others in the past, a snapshot gap and some jitter
+    const back = Math.min(MAX_REWIND, Math.ceil((rtt + 80 + 34 + 40) / (DT * 1000)));
     return Math.max(vt, this.tick - back);
   }
 
@@ -1125,14 +1127,17 @@ function botThink(room, p, dt) {
   const dx = t.x - p.x, dz = t.z - p.z;
   const dist = Math.hypot(dx, dz);
   const ex = p.x, ey = p.y + eyeH(p), ez = p.z;
+  // the view eases toward the aim point, so it trails a strafing target by (speed / turn rate); better aim leads by that much (shots hit the body, not a fat cylinder)
+  const lead = skill * BOT_LEAD / Math.max(1, (BOT_TURN + skill * 8) * B.turnMul);
   const ddx = t.x - ex, ddy = t.y + (t.crouch ? 0.65 : 1.2) - ey, ddz = t.z - ez;
   const aimDy = B.headAim > 0 ? ddy + B.headAim * ((t.crouch ? CROUCH_HEAD_Y : HEAD_Y) + 0.1 - (t.crouch ? 0.65 : 1.2)) : ddy; // 0 = chest, 1 = head
   const d3 = Math.hypot(ddx, ddy, ddz);
   const visible = rayWalls(ex, ey, ez, ddx / d3, ddy / d3, ddz / d3, d3) >= d3 - 0.3;
   ai.seenT = visible ? ai.seenT + dt : 0;
 
-  const wantYaw = Math.atan2(-dx, -dz);
-  const wantPitch = Math.atan2(aimDy, Math.hypot(ddx, ddz));
+  const aimX = ddx + (t.vx || 0) * lead, aimZ = ddz + (t.vz || 0) * lead;
+  const wantYaw = Math.atan2(-aimX, -aimZ);
+  const wantPitch = Math.atan2(aimDy, Math.hypot(aimX, aimZ));
   let aimed = false;
 
   if (visible) {
