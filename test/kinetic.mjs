@@ -155,14 +155,14 @@ const toChest = (v) => chest.worldToLocal(v.clone());
 
 // ---- saved data: the older hold numbers still load, the new sections are whitelisted and bounded (server and client use the same cleaner)
 {
-  assert.deepEqual(cleanAnim({ v2: 1, hold: { r1x: -1.2, r1z: 0.3, r1e: -0.4, rx: -1.3 } }), { hold: { r1x: -1.2, r1z: 0.3, r1e: -0.4, rx: -1.3 }, v2: 1 }, 'old FK hold numbers load as before');
+  assert.deepEqual(cleanAnim({ v2: 1, hold: { r1x: -1.2, r1z: 0.3, r1e: -0.4, rx: -1.3 } }), { hold: { r1x: -1.2, r1z: 0.3, r1e: -0.4, rx: -1.3 }, v2: 1, v3: 1 }, 'old FK hold numbers load as before');
   const mig = migrateAnim({ hold: { r1x: -1.2 }, bones: { head: { rx: 4 } } }); assert.equal(mig.v2, 1); assert.equal(mig.hold.r1x, -1.2, 'a v1 save keeps its hold numbers');
   const c = cleanAnim({ v2: 1, ik: { r: { x: 0.1, y: 5, z: 0.2, bogus: 1, ex: 0.2 }, l: { y: 1 }, fl: { y: 9, q: 1 } }, fingers: { r: { i: 0.5, zz: 1 }, l: { p: 0.9 } }, ready: { ik: { l: { x: 0, y: 0, z: 0, lk: 0 } }, fingers: { l: { p: 3 } } }, kin: { torso: 9, nope: 1 }, looks: { raider: { fingers: { r: { t: -5 } } } } });
   assert.deepEqual(c.ik, { r: { x: 0.1, y: 0.8, z: 0.2, ex: 0.2 }, fl: { y: 0.4 } }); // a hand without its place is dropped, numbers are clamped, unknown keys go
   assert.deepEqual(c.fingers, { r: { i: 0.5 }, l: { p: 0.9 } });
   assert.deepEqual(c.ready, { ik: { l: { x: 0, y: 0, z: 0, lk: 0 } }, fingers: { l: { p: 1.6 } } });
   assert.deepEqual(c.kin, { torso: 1.5 }); assert.deepEqual(c.looks.raider.fingers, { r: { t: -0.6 } });
-  assert.deepEqual(cleanAnim({ v2: 1, fingers: { r: { i: 0.3, m: 0.98 } } }), { v2: 1 }, 'the default grip is not stored');
+  assert.deepEqual(cleanAnim({ v2: 1, fingers: { r: { i: 0.3, m: 0.98 } } }), { v2: 1, v3: 1 }, 'the default grip is not stored');
   assert.deepEqual(cleanRig(cleanRig({ ik: { r: { x: 0, y: 0, z: 0 } } })), { ik: { r: { x: 0, y: 0, z: 0 } } }, 'cleaning twice changes nothing');
   assert.ok(!('ik' in cleanAnim({ ik: 5, fingers: 'x' })));
   for (const k of Object.keys(IK_FIELDS)) assert.ok(IK_FIELDS[k][1] < IK_FIELDS[k][2]);

@@ -3,7 +3,7 @@
 // (right / left / up / down are the screen's directions, in / out are away from you / towards you). The numbers go into the draft like every other editor number, per state
 // (one-handed hold, skill ready), so what is edited here is exactly what the game draws.
 import * as THREE from 'three';
-import { GUN_FIELDS, HAND_FIELDS } from './rigfx.js';
+import { GUN_FIELDS, HAND_FIELDS, setActiveBody } from './rigfx.js';
 import { makeFpScene } from './viewmodel.js';
 import { holdButton } from './modelwin.js';
 import { makeFingerEdit, fingerPanel } from './kinedit.js';
@@ -142,7 +142,7 @@ export function makeFpEditor({ el, root, state, onEdit, look = null, bodyRoot = 
   const loop = () => {
     if (dead) return; raf = requestAnimationFrame(loop); if (!wrap.isConnected || wrap.offsetParent === null) return;
     const k = state() === 'ready' ? 1 : 0; vmL.setReady(k); vmR.setReady(k); vmL.flash = vmR.flash = true;
-    vmL.render(); vmR.render();
+    setActiveBody(look && look() && look().model); vmL.render(); vmR.render();
     const o = st.sel ? objOf(vmL, st.sel) : null; box.visible = !!o && o.visible !== false; if (box.visible) box.box.setFromObject(o);
   };
   raf = requestAnimationFrame(loop);

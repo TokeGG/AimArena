@@ -21,7 +21,7 @@ export const HUD_ITEMS = [
   ['topbar', 'Score and timer', { box: 1 }], ['roster', 'Players', { box: 1 }], ['killfeed', 'Kill feed', { box: 1 }], ['status', 'Status effects', { box: 1 }],
   ['bl', 'Health', { box: 1 }], ['ammo', 'Ammo', { box: 1 }], ['spells', 'Skill bar', { box: 1 }], ['ping', 'Ping and fps', { box: 1 }], ['rangestats', 'Practice stats', { box: 1 }],
   ['banner', 'Round banner', { box: 1 }], ['sb', 'Scoreboard', { box: 1 }], ['toast', 'Messages', { box: 1 }], ['crosshair', 'Crosshair', { fixed: 1, size: 1 }],
-  ['dmgnums', 'Damage numbers', { virt: 1 }], ['viewmodel', 'Gun and hands', { vm: 1, size: 1 }],
+  ['dmgnums', 'Damage numbers', { virt: 1 }], ['viewmodel', 'Gun and hands (your screen)', { vm: 1, size: 1 }],
 ];
 const LAYOUT_IDS = HUD_ITEMS.filter(([, , f]) => !(f && f.virt)).map(([id]) => id);
 const FLAGS = Object.fromEntries(HUD_ITEMS.map(([id, , f]) => [id, f || {}]));

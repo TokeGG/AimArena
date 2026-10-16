@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.29.13",
+  "date": "2026-10-16",
+  "at": "2026-10-16T12:00:00Z",
+  "title": "Soldier fixes",
+  "changes": [
+   "Each soldier now keeps its own pistol position, hand positions and muzzle flash, so adjusting one soldier no longer changes the others."
+  ]
+ },
+ {
   "version": "0.29.12",
   "date": "2026-10-15",
   "at": "2026-10-15T23:30:00Z",

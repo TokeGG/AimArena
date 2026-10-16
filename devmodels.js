@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { buildWarrior, poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { buildRifle } from '/weapon.js';
 import { makeBoxEditor } from '/boxeditor.js';
-import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, HAND_FIELDS, FX_INFO, getGun, getGunReady, setGun, migrateAnim } from '/rigfx.js';
+import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, HAND_FIELDS, FX_INFO, getGun, getGunReady, setGun, migrateAnim, setActiveBody } from '/rigfx.js';
 import { buildKnight, loadKnight, poseKnight, applyKnightAnim, knightReady, loadCustomRig } from '/knight.js';
 import { previewModel, preloadModel, previewSound, soundSamples, bumpAssetVer, state as live } from '/assets.js';
 import { makeFpEditor } from '/fpedit.js';
@@ -121,7 +121,7 @@ function reportCard(rep) {
   box.appendChild(info); return box;
 }
 
-const SCOPES = [['all', 'Everything of this body', SECTIONS], ['bones', 'Body parts only', ['bones']], ['hold', 'Gun hold only', ['hold']], ['grip', 'Grip offset only', ['grip']], ['feel', 'Pose and style', ['pose', 'style']], ['hands', 'Hand targets (IK) and fingers', ['ik', 'fingers', 'kin']], ['fingers', 'Fingers only', ['fingers']]];
+const SCOPES = [['all', 'Everything of this body', SECTIONS], ['bones', 'Body parts only', ['bones']], ['hold', 'Gun hold only', ['hold']], ['grip', 'Grip offset only', ['grip']], ['feel', 'Pose and style', ['pose', 'style']], ['hands', 'Hand targets (IK) and fingers', ['ik', 'fingers', 'kin']], ['fingers', 'Fingers only', ['fingers']], ['fp', 'First-person pistol and hands', ['gun', 'gunReady', 'handR', 'handL', 'handRReady', 'handLReady']]];
 const BODY_COLOR = 0x25437d;
 
 // =============================================================== models page
@@ -129,7 +129,7 @@ export function modelsPage({ nav, detail, ctx }) {
   window.__ctx = ctx;
   const { draft, items, api, say, paint, refreshCount } = ctx;
   nav.innerHTML = '';
-  if (!draft.anim.v2) { replaceIn(draft.anim, migrateAnim(draft.anim)); } if (!ctx.saved.anim.v2) replaceIn(ctx.saved.anim, migrateAnim(ctx.saved.anim)); // the skill-ready numbers are their own from here on
+  if (!draft.anim.v3) { replaceIn(draft.anim, migrateAnim(draft.anim)); } if (!ctx.saved.anim.v3) replaceIn(ctx.saved.anim, migrateAnim(ctx.saved.anim)); // the skill-ready numbers are their own from here on
   if (!ctx.hist || ctx.hist.anim !== draft.anim) { ctx.hist = makeHistory(draft.anim); ctx.hist.anim = draft.anim; }
   const hist = ctx.hist;
   const slots = [['body', 'Player body', 'the soldier everyone sees'], ['gun', 'Pistol', 'held in the hand and in first person']];
@@ -237,7 +237,7 @@ function editorView(detail, ctx, slot, look) {
   const stateNow = () => (ctx.editState === 'ready' ? 'ready' : 'rest'); pv.ready = stateNow() === 'ready';
   let boxes = null, timer = 0, sliders = null, preselect = slot === 'gun';
   const build = (side) => {
-    const shipped = side === 'shipped'; const keep = getGun(), keepR = getGunReady(); if (shipped) setGun({}, {});
+    setActiveBody(look); const shipped = side === 'shipped'; const keep = getGun(), keepR = getGunReady(); if (shipped) setGun({}, {});
     const keepG = live.active.gun; live.active.gun = draft.active.gun; // the pistol on show is the one being edited, saved or not
     try { const kn = buildKnight(BODY_COLOR, shipped ? { shipped: true } : undefined, look); if (!kn) return null; givePistol(kn); return { kn, shipped }; } finally { live.active.gun = keepG; if (shipped) setGun(keep, keepR); }
   };
@@ -274,7 +274,7 @@ function editorView(detail, ctx, slot, look) {
     for (const [id, label, tip] of [['third', 'Third person', 'The soldier as other players see it'], ['first', 'First person', 'The pistol and hands as you see them when you play: click the pistol or a hand to edit it']]) { const b = el('button', 'dsmall' + (viewNow() === id ? ' on' : ''), label); b.title = tip; b.onclick = () => setView(id); vb.appendChild(b); }
     vb.appendChild(el('small', 'dim', viewNow() === 'first' ? 'Click the pistol, the muzzle flash or a hand in the picture to pick it.' : 'Click a box or joint dot on the soldier to pick it.'));
   }
-  function ensureFp() { if (fp) return fp; fp = makeFpEditor({ el, root: draft.anim, bodyRoot: rigAnim, state: stateNow, look: () => ({ model: look }), onEdit: (final) => { applyKnightAnim(draft.anim); refreshCount(); clearTimeout(timer); timer = setTimeout(() => { if (final) { hist.commit('Edit first person'); paintChanges(); syncUndo(); sliders && sliders(); } }, final ? 0 : 50); } }); fpHost.appendChild(fp.root); ctx.stages.push({ dispose() { fp && fp.dispose(); } }); window.__fp = fp; return fp; }
+  function ensureFp() { if (fp) return fp; fp = makeFpEditor({ el, root: rigAnim, bodyRoot: rigAnim, state: stateNow, look: () => ({ model: look }), onEdit: (final) => { applyKnightAnim(draft.anim); refreshCount(); clearTimeout(timer); timer = setTimeout(() => { if (final) { hist.commit('Edit first person'); paintChanges(); syncUndo(); sliders && sliders(); } }, final ? 0 : 50); } }); fpHost.appendChild(fp.root); ctx.stages.push({ dispose() { fp && fp.dispose(); } }); window.__fp = fp; return fp; }
   function setView(v) { ctx.editView = v; if (v === 'first') ensureFp(); mv.root.style.display = v === 'first' ? 'none' : ''; fpHost.style.display = v === 'first' ? '' : 'none'; paintView(); }
   win.body.append(viewBar);
   win.body.appendChild(stateBar);
@@ -298,7 +298,7 @@ function editorView(detail, ctx, slot, look) {
   const rsBody = el('button', 'dsmall', '↺ Reset this body'), rsAll = el('button', 'dsmall', '↺ Reset everything');
   rsBody.title = 'Put this body’s numbers back to the original'; rsBody.onclick = () => { if (!confirm(`Reset every number of the ${BODY_NAMES[look]}?`)) return; resetBody(draft.anim, look); afterBulk(`Reset ${BODY_NAMES[look]}`); };
   rsAll.title = 'Put all four bodies and the pistol back to the original'; rsAll.onclick = () => { if (!confirm('Reset all four bodies and the pistol to the original numbers?')) return; resetAll(draft.anim); afterBulk('Reset everything'); };
-  const rsGun = el('button', 'dgold', '↺ Reset pistol placement'); rsGun.title = 'Put the pistol back in the palm: clears its size, position and turn and every body’s grip offset'; rsGun.onclick = () => { resetPistol(draft.anim); afterBulk('Reset pistol placement'); say('The pistol is back at its original place in the hand.'); };
+  const rsGun = el('button', 'dgold', '↺ Reset pistol placement'); rsGun.title = 'Put the pistol back in the palm: clears its size, position and turn and this body’s grip offset'; rsGun.onclick = () => { resetPistol(draft.anim, look); afterBulk('Reset pistol placement'); say('The pistol is back at its original place in the hand.'); };
   const session = el('button', 'dsmall', '▶ Use in this session'); session.title = 'Try these numbers in the game on this computer without saving them for everyone. They go back when the page is reloaded.';
   session.onclick = () => { applyKnightAnim(draft.anim); bumpAssetVer(); say('These numbers are used in this browser until you reload. Press “Keep for everyone” to save them for all players.'); };
   bar1.append(undo, redo, el('span', 'dim', '|'), scope, copy, paste, all); bar2.append(rsGun, mirL, mirR, mirOne, el('span', 'dim', '|'), rsBody, rsAll, el('span', 'dim', '|'), session);
@@ -306,7 +306,7 @@ function editorView(detail, ctx, slot, look) {
   mv.extraDispose = () => { boxes && boxes.dispose(); };
 
   // ---- the box editor, on the left pane
-  boxes = makeBoxEditor({ stage: mv.left, anim: rigAnim, root: draft.anim, el, key: look, ready: () => stateNow() === 'ready', state: stateNow, onEdit: (final) => { refreshCount(); clearTimeout(timer); timer = setTimeout(() => { rebuild(); if (final) { hist.commit('Edit ' + (boxes.selected() || 'a part')); paintChanges(); syncUndo(); sliders && sliders(); } }, final ? 0 : 50); } });
+  boxes = makeBoxEditor({ stage: mv.left, anim: rigAnim, root: rigAnim, el, key: look, ready: () => stateNow() === 'ready', state: stateNow, onEdit: (final) => { refreshCount(); clearTimeout(timer); timer = setTimeout(() => { rebuild(); if (final) { hist.commit('Edit ' + (boxes.selected() || 'a part')); paintChanges(); syncUndo(); sliders && sliders(); } }, final ? 0 : 50); } });
   mv.boxHost.appendChild(boxes.panel);
   mv.onBuilt = (kn, compare) => { boxes.attach(compare ? null : kn); if (preselect && !compare) { preselect = false; boxes.select('pistol'); } };
   mv.afterStep = () => boxes.update();
@@ -335,7 +335,7 @@ function editorView(detail, ctx, slot, look) {
 
   // ---- exact numbers
   const det = el('details'); det.appendChild(el('summary', '', 'Exact numbers'));
-  sliders = bodyParts(det, rigAnim, draft.anim, ctx, stateNow, () => { refreshCount(); rebuild(); fpDraw(); boxes.refresh(); clearTimeout(ctx.numT); ctx.numT = setTimeout(() => { hist.commit('Edit a number'); paintChanges(); syncUndo(); }, 500); }, () => boxes.selected());
+  sliders = bodyParts(det, rigAnim, rigAnim, ctx, stateNow, () => { refreshCount(); rebuild(); fpDraw(); boxes.refresh(); clearTimeout(ctx.numT); ctx.numT = setTimeout(() => { hist.commit('Edit a number'); paintChanges(); syncUndo(); }, 500); }, () => boxes.selected());
   detail.appendChild(det);
   // ---- the pistol as you see it in your own hands (the HUD editor keeps its place on the screen)
   const fpDet = el('details'); fpDet.appendChild(el('summary', '', 'First-person pistol (your own hands)'));
@@ -373,7 +373,7 @@ function bodyParts(right, anim, root, ctx, stateOf, changed, selected) {
     box.appendChild(el('div', 'dsec', 'Pose')); section(() => (anim.pose = anim.pose || {}), POSE_FIELDS);
     box.appendChild(el('div', 'dsec', 'Style')); section(() => (anim.style = anim.style || {}), STYLE_FIELDS);
     box.appendChild(el('div', 'dsec', 'Gun hold (one hand: the r1 rows; two hands: the rest)')); section(() => (anim.hold = anim.hold || {}), HOLD_FIELDS);
-    box.appendChild(el('div', 'dsec', 'Pistol (the same for every body, for this hold)')); section(gunB, GUN_FIELDS);
+    box.appendChild(el('div', 'dsec', 'Pistol (this body, for this hold)')); section(gunB, GUN_FIELDS);
     for (const [side, name] of [['R', 'right'], ['L', 'left']]) { box.appendChild(el('div', 'dsec', `First-person ${name} hand (for this hold)`)); section(() => (root['hand' + side + (stateOf() === 'ready' ? 'Ready' : '')] ||= {}), HAND_FIELDS); }
     box.appendChild(el('div', 'dsec', 'Grip offset (this body only, for this hold)')); section(() => (bucket().grip ||= {}), GRIP_FIELDS);
     const all = el('button', 'dsmall', '↺ Reset every body part of this body'); all.onclick = () => { delete bucket().bones; delete bucket().grip; if (stateOf() === 'rest') { delete anim.pose; delete anim.style; delete anim.hold; } paintBone(); later(); }; box.appendChild(all);
@@ -431,7 +431,7 @@ export function animPage({ nav, detail, ctx }) {
   const syncUndo = () => { undo.disabled = !hist.canUndo(); redo.disabled = !hist.canRedo(); undo.title = hist.canUndo() ? `Undo: ${hist.label()}` : 'Nothing to undo'; };
   undo.onclick = () => { if (hist.undo()) { refreshCount(); ctx.paint(); } }; redo.onclick = () => { if (hist.redo()) { refreshCount(); ctx.paint(); } };
   const bodySel = el('select'); bodySel.title = 'The body shown in the pictures'; for (const id of BODY_IDS) bodySel.appendChild(new Option(BODY_NAMES[id], id)); bodySel.value = key; bodySel.onchange = () => { ctx.animBody = bodySel.value; if (isFeel) ctx.fxSel = 'feel:' + bodySel.value; ctx.paint(); };
-  const rsGun = el('button', 'dgold', '↺ Reset pistol placement'); rsGun.title = 'Put the pistol back in the palm: clears its size, position and turn and every body’s grip offset'; rsGun.onclick = () => { resetPistol(draft.anim); afterBulk('Reset pistol placement'); say('The pistol is back at its original place in the hand.'); };
+  const rsGun = el('button', 'dgold', '↺ Reset pistol placement'); rsGun.title = 'Put the pistol back in the palm: clears its size, position and turn and this body’s grip offset'; rsGun.onclick = () => { resetPistol(draft.anim, key); afterBulk('Reset pistol placement'); say('The pistol is back at its original place in the hand.'); };
   const session = el('button', 'dsmall', '▶ Use in this session'); session.onclick = () => { applyKnightAnim(draft.anim); bumpAssetVer(); ctx.say('These numbers are used in this browser until you reload. Press “Keep for everyone” to save them for all players.'); };
   tools.append(undo, redo, bodySel, session); syncUndo(); hist.listeners.length = 0; hist.listeners.push(syncUndo);
   detail.appendChild(bar);
@@ -441,7 +441,7 @@ export function animPage({ nav, detail, ctx }) {
   if (!sel.startsWith('feel:') && !isFx) { /* the stand-in knight page has no rigged preview of its own, the body still plays */ }
   live();
   const build = (side) => {
-    const shipped = side === 'shipped'; const keep = getGun(), keepR = getGunReady(); if (shipped) setGun({}, {});
+    setActiveBody(key); const shipped = side === 'shipped'; const keep = getGun(), keepR = getGunReady(); if (shipped) setGun({}, {});
     try { const kn = buildKnight(BODY_COLOR, shipped ? { shipped: true } : undefined, key); if (!kn) return null; givePistol(kn); return { kn, shipped }; } finally { if (shipped) setGun(keep, keepR); }
   };
   mv = new ModelView({ build, pv, tags: ['Your numbers', 'As shipped'], rightSide: 'shipped', noCompare: true });

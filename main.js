@@ -6,6 +6,7 @@ import { AMMO_MAX,
 } from '/sim.js';
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
+import { setActiveBody } from '/rigfx.js';
 import { makeHands, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { poseKnight, applyKnightAnim, loadKnight, retryKnight, buildKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
@@ -18,7 +19,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.12';
+const CLIENT_VERSION = '0.29.13';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -968,6 +969,7 @@ function vmScreenRect() {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 function setViewGun(look) {
+  setActiveBody(['urban', 'tactical', 'raider', 'shadow'].includes(look.model) ? look.model : 'urban'); // the pistol, flash and hand numbers of the body you play as
   const key = `${look.gun}|${look.glow}|${look.model}|${assetVer}`;
   if (key === gunKey) return;
   gunKey = key;

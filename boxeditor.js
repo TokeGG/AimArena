@@ -51,7 +51,7 @@ export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urb
   const raycaster = new THREE.Raycaster();
   const st = { on: true, ik: true, axes: 'screen', speed: 1, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
   const panel = el('div', 'bxpanel'); const arrows = el('div', 'bxarrows'); const bar = el('div', 'dmapbar');
-  // what a picked item's numbers are stored in: a body part (this body's `bones`), the pistol (shared by all bodies), the grip offset (this body) or the flash point (in the pistol's numbers)
+  // what a picked item's numbers are stored in: a body part (this body's `bones`), the pistol (this body), the grip offset (this body) or the flash point (in the pistol's numbers)
   // each state (the one-handed hold, the skill-ready two-handed hold) keeps its own body-part, grip and pistol numbers: an edit goes to the state being edited and to no other
   const bucket = (mk) => (state() === 'ready' ? (mk ? (anim.ready ||= {}) : anim.ready || {}) : anim);
   const gunB = (mk) => { const n = state() === 'ready' ? 'gunReady' : 'gun'; return mk ? (root[n] ||= {}) : root[n] || {}; };
