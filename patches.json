@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.29.18",
+  "date": "2026-10-16",
+  "at": "2026-10-16T21:00:00Z",
+  "title": "Smoother first-person hands",
+  "changes": [
+   "The second hand no longer flips or swings its arm across the screen when you ready or use a skill: it rises smoothly from below the screen to the grip and goes away again.",
+   "The other hand is also hidden again for other players' bodies unless a skill is armed or was just used.",
+   "The little dot that floated above the pistol's muzzle is gone."
+  ]
+ },
+ {
   "version": "0.29.17",
   "date": "2026-10-16",
   "at": "2026-10-16T18:00:00Z",

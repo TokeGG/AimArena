@@ -10,7 +10,7 @@ import { rigKeyFor } from './knight.js';
 /** Where the gun group sits in front of the camera and how it is turned (main.js keeps the live copy, the HUD editor moves it on top of these). */
 export const VM = { X0: 0.15, Y0: -0.23, Z0: -0.52, RX0: 0.05, RY0: 0.16, RZ0: -0.04, FOV: 70 };
 /** The support hand's offset when it is not on the grip (it slides in from there). */
-export const LEFT_AWAY = [-0.16, -0.22, 0.1];
+export const LEFT_AWAY = [-0.2, -0.5, 0.12];
 
 /**
  * A hand with its forearm. side 1 = right (the shooting hand: grips from behind), -1 = left (cups the grip from below and the left). `mats` collects the glove and sleeve materials

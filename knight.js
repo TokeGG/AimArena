@@ -310,7 +310,7 @@ export function poseKnight(model, time, o = {}) {
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   applyState(u, u.anim.grip || 0);
   if (u.kin && u.kin.foot) footOffsets(u, u.anim.footOff);
-  u.anim.gripForce = o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol
+  u.anim.gripForce = o.grip !== undefined ? o.grip : o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol (o.grip: an exact amount, for the first-person arms that blend with the viewmodel)
   const hurt = o.hurtAt !== undefined && o.hurtAt > -1e8 && time >= o.hurtAt ? time - o.hurtAt : -1; // seconds since the last hit on this body
   const recoil = o.recoilAt !== undefined && o.recoilAt > -1e8 ? Math.exp(-Math.max(0, time - o.recoilAt) * 14 * fxNum('shoot', 'settle')) * (time >= o.recoilAt ? 1 : 0) : 0; // 1 at the shot, then settles
   // the slope under the feet (rise over run along the way you go): only on the ground, only while moving; the editor can set one with o.slope
