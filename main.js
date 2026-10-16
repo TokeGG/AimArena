@@ -19,7 +19,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.13';
+const CLIENT_VERSION = '0.29.14';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1838,7 +1838,7 @@ $('specrec').onclick = (e) => cinema.toggleRecording(e.shiftKey);
 $('specclips').onclick = () => cinema.openWindow();
 $('specnext').onclick = () => specCycle(1);
 $('specprev').onclick = () => specCycle(-1);
-$('specleave').onclick = () => location.reload();
+$('specleave').onclick = () => leaveMatch();
 // spectator camera + HUD options (same ideas as MMO Arena: follow / third person / free camera, three HUD levels)
 const sp2 = { free: false, third: false, drag: false, x: 0, y: 8, z: 0, yaw: 0, pit: -0.4, speed: 12 };
 let specHudLvl = 0;
@@ -1891,7 +1891,7 @@ async function startReplay(id) {
   pb.onclick = () => { if (!playingR && pos >= n - 1) pos = 0; playingR = !playingR; pb.textContent = playingR ? 'Pause' : 'Play'; };
   sp.onchange = () => { speed = Number(sp.value) || 1; };
   sk.oninput = () => { pos = Number(sk.value); show(Math.floor(pos)); };
-  lv.onclick = () => location.reload();
+  lv.onclick = () => leaveMatch();
   show(0);
   setInterval(() => {
     const now = performance.now(), dt = (now - last) / 1000; last = now;
@@ -2271,9 +2271,9 @@ $('rangebtn').onclick = () => { renderPracList(); $('prac').classList.remove('hi
 $('pracclose').onclick = () => $('prac').classList.add('hidden');
 $('pracrange').onclick = () => { $('prac').classList.add('hidden'); startGame('range'); };
 $('pracstart').onclick = () => { $('prac').classList.add('hidden'); startGame('custom'); };
-$('searchcancel').onclick = () => { try { ws.send(JSON.stringify({ t: 'cancel' })); } catch { /* ignore */ } location.reload(); };
+$('searchcancel').onclick = () => { try { ws.send(JSON.stringify({ t: 'cancel' })); } catch { /* ignore */ } leaveMatch(); };
 $('resume').onclick = () => { lockPointer(); $('pause').classList.add('hidden'); };
-$('leave').onclick = () => location.reload();
+$('leave').onclick = () => leaveMatch();
 async function goToGames(ask, text = 'Leave this match and go back to the game selection?') {
   if (ask && !confirm(text)) return;
   let q = '';
@@ -2327,7 +2327,7 @@ $('repsend').onclick = () => {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'report', id: Number($('repwho').value), reason: $('repwhy').value }));
   $('report').classList.add('hidden');
 };
-$('endleave').onclick = () => location.reload();
+$('endleave').onclick = () => leaveMatch();
 $('playagain').onclick = () => {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'rematch' }));
   $('playagain').disabled = true; $('playagain').textContent = 'READY';
@@ -2570,6 +2570,18 @@ function trackPerformance(rawMs) {
   } else slowWindows = 0;
 }
 
+/** Leave the match for the main menu. The page reloads to get a clean menu, so first stop drawing and stepping the match (a heavy map would keep the reload waiting), close the connection and show the Loading splash instead of a frozen game. */
+let leaving = false;
+function leaveMatch() {
+  if (leaving) return;
+  leaving = true; playing = false; searching = false;
+  try { if (document.pointerLockElement) document.exitPointerLock(); } catch { /* ignore */ }
+  try { if (ws) { ws.onclose = null; ws.close(); } } catch { /* ignore */ }
+  let boot = document.getElementById('boot');
+  if (!boot) { boot = document.createElement('div'); boot.id = 'boot'; boot.textContent = 'Loading\u2026'; boot.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0d0b14;color:#e8c97a;font:600 20px Georgia,serif;letter-spacing:.2em;pointer-events:none'; document.body.append(boot); }
+  setTimeout(() => location.reload(), 40);
+}
+
 let gateSnap = -1, gateSnapAt = 0; // the gate clock from the newest snapshot (see gate.js); a little extrapolation keeps the gate moving smoothly between snapshots
 function syncGate(now) {
   const t = gateSnap < 0 ? -1 : gateSnap + Math.min(0.12, (now - gateSnapAt) / 1000);
@@ -2577,6 +2589,7 @@ function syncGate(now) {
   if (world && world.setGate) world.setGate(t);
 }
 function frame(now) {
+  if (leaving) return; // leaving: stop drawing the match so the page can reload straight away
   syncGate(now);
   trackPerformance(now - last);
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -3062,3 +3075,4 @@ setInterval(syncHeader, 500);
     for (const h of document.querySelectorAll('#pnlist .pn')) { const v = (h.querySelector('h3')?.textContent.match(/^v([\d.]+)/) || [])[1]; if (v && seen && cmpV(v, seen) > 0) h.classList.add('unseen'); }
   }, 4000));
 }
+{ const boot = document.getElementById('boot'); if (boot) boot.remove(); } // the page is ready: drop the Loading splash

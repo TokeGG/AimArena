@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.29.14",
+  "date": "2026-10-16",
+  "at": "2026-10-16T16:00:00Z",
+  "title": "Leaving a match is quick again",
+  "changes": [
+   "Leaving a match (from the menu, the pause card, the end screen, or while watching) now shows a Loading screen right away and brings you back to a clickable main menu in about a second, instead of a frozen or blank screen.",
+   "The game stops drawing the match the moment you leave, so big maps like Dust 2 no longer slow the way back down.",
+   "The game's scripts and models are now sent compressed and are only downloaded again when they change, so returning to the menu loads much faster on slow connections."
+  ]
+ },
+ {
   "version": "0.29.13",
   "date": "2026-10-16",
   "at": "2026-10-16T12:00:00Z",
