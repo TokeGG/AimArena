@@ -99,10 +99,10 @@ export function buildFpArms(key, look, teamColor = 0x3a7bd5) {
   /** Pose both bodies for grip amount k and carry each to the pistol's frame (the grip point of the palm, as the third-person body holds it, at the origin). */
   rig.update = (k, time) => {
     for (const h of [right, left]) {
-      if (h === left && k < 0.02) continue; // the support hand is out of sight until a skill is ready
       const kn = h.userData.kn, u = kn.userData;
-      u.anim.grip = k; // the support hand's blend follows the viewmodel's own ease
-      poseKnight(kn, time, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: k > 0.5 });
+      // the support arm is always posed in the two-handed hold (also while it is out of sight, so it never has to swing into it from a stale pose: that was the arm flipping forward when a skill was readied);
+      // the shooting arm's hold follows the viewmodel's grip amount smoothly instead of switching at one half
+      const sup = h === left; poseKnight(kn, time, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: sup || k > 0.5, grip: sup ? 1 : k });
       kn.updateMatrixWorld(true);
       _a.copy(kn.matrixWorld).invert().multiply(u.rig.armR.matrixWorld).multiply(_b.makeTranslation(GUN_AT.x, GUN_AT.y, GUN_AT.z)).multiply(_b.copy(BASIS)); // palm → pistol, in the body's space
       _a.decompose(_p, _q, _s); _a.compose(_p, _q, _one); // the pistol keeps its own size; only the arms follow the hold

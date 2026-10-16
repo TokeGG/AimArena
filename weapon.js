@@ -127,11 +127,7 @@ export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
   } else { inner.add(placeholder()); loadGun(); }
   if (opts.view) { root.userData.viewInner = inner; root.userData.viewBase = { q: inner.quaternion.clone(), s: inner.scale.x }; applyView(root, 0); }
   root.add(inner);
-  // a small sight dot in the player's glow colour
-  const accent = new THREE.MeshBasicMaterial({ color: glow });
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 6, 4), accent);
-  dot.position.set(0, 0.153, -(MUZZLE - GRIP[1]) * GUN_SCALE * 0.9);
-  root.add(dot);
+  const accent = new THREE.MeshBasicMaterial({ color: glow }); // the glow colour (no floating sight dot: it belonged to the old rifle and hung in the air above the Glock)
   root.userData.accent = accent;
   if (opts.flash) {
     const flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
