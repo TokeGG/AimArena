@@ -3,7 +3,7 @@
 // (right / left / up / down are the screen's directions, in / out are away from you / towards you). The numbers go into the draft like every other editor number, per state
 // (one-handed hold, skill ready), so what is edited here is exactly what the game draws.
 import * as THREE from 'three';
-import { GUN_FIELDS, HAND_FIELDS, setActiveBody } from './rigfx.js';
+import { GUN_FIELDS, HAND_FIELDS, setActiveBody, fpArmIk } from './rigfx.js';
 import { makeFpScene } from './viewmodel.js';
 import { holdButton } from './modelwin.js';
 import { makeFingerEdit, fingerPanel } from './kinedit.js';
@@ -12,7 +12,7 @@ const ITEMS = { whole: 'Whole viewmodel (pistol and hands)', pistol: 'Pistol (in
 const RAD = Math.PI / 180;
 
 export function makeFpEditor({ el, root, state, onEdit, look = null, bodyRoot = null }) {
-  const wrap = el('div', 'mw2'); const st = { sel: null, mode: 'slide', speed: 1, close: false };
+  const wrap = el('div', 'mw2'); const st = { sel: null, mode: 'slide', speed: 1, close: false, axis: '' };
   const bar = el('div', 'mw2-tools'), panes = el('div', 'mw2-panes'), move = el('div', 'mw2-move'); wrap.append(bar, panes, move);
   const mkPane = (tag) => { const pane = el('div', 'mw2-pane'), cv = el('canvas'); cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;border:0;border-radius:0;cursor:pointer'; pane.append(cv, el('div', 'mw2-tag', tag)); const col = el('div', 'mw2-col'); col.appendChild(pane); panes.appendChild(col); return { pane, cv }; };
   const L = mkPane('First person: edit'), R = mkPane('As the game draws it');
@@ -69,6 +69,7 @@ export function makeFpEditor({ el, root, state, onEdit, look = null, bodyRoot = 
   function stepItem(item, dir, k, mode = st.mode, final) {
     if (!item) return;
     if (dir === 'bigger' || dir === 'smaller') { const key = item === 'pistol' ? 'vsize' : item === 'handR' || item === 'handL' ? 'size' : null; if (key) put(item, key, get(item, key) * (dir === 'bigger' ? 1 + 0.012 * k : 1 / (1 + 0.012 * k)), final); return; }
+    if (mode === 'scale') { if (dir === 'up' || dir === 'right') return stepItem(item, 'bigger', k, 'slide', final); if (dir === 'down' || dir === 'left') return stepItem(item, 'smaller', k, 'slide', final); return; }
     if (mode === 'slide') { const a = axisFor(dir); if (a) moveWorld(item, a.multiplyScalar((item === 'flash' ? 0.0008 : 0.0016) * k * st.speed), final); return; }
     if (item === 'flash' || item === 'whole') return;
     const t = turnAxis(dir); if (t) rotateWorld(item, t[0], t[1] * 1.1 * k * st.speed * RAD, final);
@@ -88,12 +89,14 @@ export function makeFpEditor({ el, root, state, onEdit, look = null, bodyRoot = 
     const pick = el('select'); pick.title = 'The part to move: pick it here or click it in the picture.'; pick.appendChild(new Option('Pick a part…', ''));
     for (const [id, name] of Object.entries(ITEMS)) pick.appendChild(new Option(name, id));
     pick.value = st.sel || ''; pick.onchange = () => select(pick.value || null); bar.appendChild(pick);
-    for (const [id, label, tip] of [['slide', 'Slide', 'The arrows move the part sideways, up and down, in and out (as you see it).'], ['turn', 'Turn', 'The arrows turn the part left and right and tilt it up and down (as you see it).'], ['twist', 'Roll', 'The arrows roll the part about your line of sight.']]) { const b = el('button', 'dsmall' + (st.mode === id ? ' on' : ''), label); b.title = tip; b.onclick = () => { st.mode = id; paint(); }; bar.appendChild(b); }
+    for (const [id, label, tip] of [['slide', 'Move', 'Dragging or the arrows move the part (hand and forearm together) sideways, up and down, in and out as you see it. Nothing turns.'], ['turn', 'Rotate', 'Dragging or the arrows turn the part left and right and tilt it up and down (as you see it).'], ['twist', 'Roll', 'The arrows roll the part about your line of sight.'], ['scale', 'Scale', 'Dragging up or down, or the arrows, make the part bigger or smaller.']]) { const b = el('button', 'dsmall' + (st.mode === id ? ' on' : ''), label); b.title = tip; b.onclick = () => { st.mode = id; paint(); }; bar.appendChild(b); }
+    const ax = el('select'); ax.title = 'Lock a drag to one direction: x is sideways, y is up and down, z is in and out (Roll uses z)'; for (const [v, l] of [['', 'Axis: free'], ['x', 'Axis: x'], ['y', 'Axis: y'], ['z', 'Axis: z']]) ax.appendChild(new Option(l, v)); ax.value = st.axis; ax.onchange = () => { st.axis = ax.value; }; bar.appendChild(ax);
+    const ik = el('button', 'dsmall' + (fpArmIk() ? ' on' : ''), 'Arm follows (IK)'); ik.title = 'Off (default): a hand moves with its forearm as one piece and the arm never twists. On: the arm bends to follow the hand (the older behaviour).'; ik.onclick = () => { const kin = (bodyStore().kin ||= {}); if (kin.fpIk) delete kin.fpIk; else kin.fpIk = 1; if (!Object.keys(kin).length) delete bodyStore().kin; onEdit(true); paint(); }; bar.appendChild(ik);
     const spd = el('select'); spd.title = 'How fast a held arrow goes'; for (const [v, l] of [[0.35, 'Slow'], [1, 'Normal'], [2.5, 'Fast']]) spd.appendChild(new Option(`Speed: ${l}`, String(v))); spd.value = String(st.speed); spd.onchange = () => { st.speed = Number(spd.value); }; bar.appendChild(spd);
     const cu = el('button', 'dsmall' + (st.close ? ' on' : ''), '🔍 Close-up'); cu.title = 'A camera right up to the pistol and hands (the game view is the default)'; cu.onclick = () => { st.close = !st.close; vmL.setCloseUp(st.close); vmR.setCloseUp(st.close); paint(); }; bar.appendChild(cu);
     const camSel = el('select'); camSel.title = 'Where to look from: your own eyes, or round the pistol and hands (to see how the fingers sit)'; for (const [v, l] of [['', 'View…'], ['game', 'As you play'], ['close', 'Close-up'], ['right', 'From the right'], ['left', 'From the left'], ['above', 'From above'], ['below', 'From below']]) camSel.appendChild(new Option(l, v)); camSel.value = st.view || ''; camSel.onchange = () => { st.view = camSel.value; if (camSel.value) { vmL.setView(camSel.value); vmR.setView(camSel.value); } }; bar.appendChild(camSel);
     const reset = el('button', 'dsmall', '↺ Reset part'); reset.title = 'Puts back this part’s numbers for the hold being edited'; reset.onclick = () => { if (!st.sel) return; const s = store(st.sel, false); const keys = st.sel === 'pistol' ? Object.keys(s).filter((k) => k[0] === 'v') : st.sel === 'flash' ? ['fx', 'fy', 'fz'] : Object.keys(s); for (const k of keys) delete s[k]; onEdit(true); readout(); }; bar.appendChild(reset);
-    if (!st.sel) { move.appendChild(el('small', 'dim', 'Click the pistol, a hand or the muzzle flash in the picture (or pick one above). Then hold an arrow to move it, or drag it (the arm bends to follow a hand). Hold Alt and drag to move the pistol and hands together. Esc or a click on empty space lets go.')); return; }
+    if (!st.sel) { move.appendChild(el('small', 'dim', 'Click the pistol, a hand or the muzzle flash in the picture (or pick one above). Then hold an arrow to move it, or drag it (a hand moves with its forearm as one piece; the Rotate and Scale buttons turn and resize it). Hold Alt and drag to move the pistol and hands together. Esc or a click on empty space lets go.')); return; }
     move.appendChild(el('b', 'mw2-lab', ITEMS[st.sel]));
     const row = el('div', 'mw2-row'); move.appendChild(row);
     const slide = st.mode === 'slide', twist = st.mode === 'twist';
@@ -124,8 +127,10 @@ export function makeFpEditor({ el, root, state, onEdit, look = null, bodyRoot = 
   L.cv.addEventListener('pointermove', (e) => {
     if (!press || !press.drag) return; const dx = e.clientX - press.last.x, dy = e.clientY - press.last.y; press.last = { x: e.clientX, y: e.clientY };
     if (!dx && !dy) return; const c = camAxes(), r = L.cv.getBoundingClientRect();
-    if (st.mode === 'slide') { const o = objOf(vmL, st.sel).getWorldPosition(new THREE.Vector3()), dist = o.distanceTo(vmL.camera.position), k = (2 * Math.tan(vmL.camera.fov * RAD / 2) * dist) / Math.max(1, r.height); moveWorld(st.sel, c.r.clone().multiplyScalar(dx * k).addScaledVector(c.u, -dy * k)); }
-    else if (st.sel !== 'flash' && st.sel !== 'whole') { rotateWorld(st.sel, c.u, dx * 0.012); rotateWorld(st.sel, c.r, dy * 0.012); }
+    const ax = st.axis;
+    if (st.mode === 'slide') { const o = objOf(vmL, st.sel).getWorldPosition(new THREE.Vector3()), dist = o.distanceTo(vmL.camera.position), k = (2 * Math.tan(vmL.camera.fov * RAD / 2) * dist) / Math.max(1, r.height); const mx = ax === '' || ax === 'x' ? dx : 0, my = ax === '' || ax === 'y' ? dy : 0, v = c.r.clone().multiplyScalar(mx * k).addScaledVector(c.u, -my * k); if (ax === 'z') v.addScaledVector(c.z, dy * k); moveWorld(st.sel, v); }
+    else if (st.mode === 'scale') { if (st.sel !== 'flash' && st.sel !== 'whole') stepItem(st.sel, dy < 0 ? 'bigger' : 'smaller', Math.abs(dy) * 0.5, 'slide'); }
+    else if (st.sel !== 'flash' && st.sel !== 'whole') { if (ax === 'z' || st.mode === 'twist') rotateWorld(st.sel, c.z, -dx * 0.012); else { if (ax !== 'x') rotateWorld(st.sel, c.u, dx * 0.012); if (ax !== 'y') rotateWorld(st.sel, c.r, dy * 0.012); } }
   });
   const end = (e) => {
     if (!press) return; const p = press; press = null;

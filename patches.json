@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.29.16",
+  "date": "2026-10-16",
+  "at": "2026-10-16T18:00:00Z",
+  "title": "First-person hands",
+  "changes": [
+   "In first person you now hold the pistol with your right hand alone; the other hand eases up to the grip only while you arm or use a skill and goes away again.",
+   "The first-person hands move and turn as one piece with their forearms, so a hand no longer looks twisted when it is nudged to fit the pistol."
+  ]
+ },
+ {
   "version": "0.29.15",
   "date": "2026-10-16",
   "at": "2026-10-16T16:30:00Z",

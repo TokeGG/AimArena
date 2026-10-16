@@ -7,7 +7,7 @@ import { AMMO_MAX,
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
 import { setActiveBody } from '/rigfx.js';
-import { makeHands, applyViewHand, LEFT_AWAY } from '/viewmodel.js';
+import { makeHands, applyViewHand, LEFT_AWAY, supportVisible } from '/viewmodel.js';
 import { poseWarrior, DEFAULT_ANIM } from '/warrior.js';
 import { poseKnight, applyKnightAnim, loadKnight, retryKnight, buildKnight, customRigBody, RIGGED_LOOKS } from '/knight.js';
 import { Cinema } from '/cinema.js';
@@ -19,7 +19,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.29.15';
+const CLIENT_VERSION = '0.29.16';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -950,7 +950,7 @@ function updateViewmodel(dt, now, anyReady) {
   updateViewGun(gunRifle, vmReadyK); // the dev's one-handed and two-handed pistol numbers, blended with the other hand coming up
   if (vmRig && vmHands.visible) vmRig.update(vmReadyK, t); // the real arms take the hold (same animator as the third-person body)
   if (vmRight) applyViewHand(vmRight, vmReadyK); // the dev's hand numbers (Models > First person), one-handed and ready blended
-  if (vmLeft) { applyViewHand(vmLeft, vmReadyK, LEFT_AWAY.map((c) => c * (1 - vmReadyK))); vmLeft.visible = vmReadyK > 0.02; }
+  if (vmLeft) { applyViewHand(vmLeft, vmReadyK, LEFT_AWAY.map((c) => c * (1 - vmReadyK))); vmLeft.visible = supportVisible(vmReadyK); }
 }
 /** Where the gun and hands are on screen (for the HUD editor's frame around them). */
 const _vmBox = new THREE.Box3(), _vmV = new THREE.Vector3();
@@ -1419,6 +1419,7 @@ let shotCount = 0;
 let meAmmo = AMMO_START, ammoShown = -1, gainT = 0;
 let fireCd = 0, kick = 0, flashT = 0, shootBuf = 0, eyeCur = EYE_H;
 let castQ = false, castE = false, castR = false;
+let vmCastUntil = 0; // the first-person support hand stays up until this time (ms) after a skill is used
 let meArmed = -1, armHold = 0; // slot of the aimed skill waiting for your next shot (-1 = none); armHold = ignore the server's value for a moment after we change it
 const SKILL_COLOR = { shockwave: 0xffb347, firepool: 0xff6a1a, grapple: 0xcfd8e6, smoke: 0xc8ccd4, decoy: 0x8fd0ff, slowtrap: 0x6ab8ff, mark: 0xffd24a, gravity: 0xb36bff, polymorph: 0xffffff };
 const keys = {};
@@ -2447,8 +2448,10 @@ function step() {
     const tNow = performance.now();
     [inp.q, inp.e, inp.r].forEach((pressed, i) => {
       const sp = SPELLS[meLoadout[i]];
-      if (!pressed || !sp || !(sp.aim || sp.buff)) return;
+      if (!pressed || !sp) return;
       const rem = Math.max(0, (meCd[i] || 0) - (tNow - cdAt) / 1000);
+      if (rem <= 0.05) vmCastUntil = tNow + 700; // the support hand comes up for a moment when you use a skill
+      if (!(sp.aim || sp.buff)) return;
       if (meArmed === i) meArmed = -1; else if (rem <= 0.05) { meArmed = i; SFX.arm(); }
       armHold = tNow + 300;
     });
@@ -2845,8 +2848,7 @@ function render(dt, now) {
 
   // viewmodel recoil + muzzle flash
   { // a skill is ready: the off hand comes up and cups the grip (Counter-Strike's two-handed hold), the same cue other players see on your body
-    let anyReady = false;
-    if (meAlive) for (let i = 0; i < meLoadout.length; i++) if (Math.max(0, (meCd[i] || 0) - (now - cdAt) / 1000) <= 0.05) anyReady = true;
+    const anyReady = meAlive && (meArmed >= 0 || performance.now() < vmCastUntil); // one-handed hold by default; the other hand cups the grip only while a skill is armed or being used
     updateViewmodel(dt, now, anyReady);
   }
 
