@@ -286,7 +286,9 @@
   .spell .ic { top:18px; font-size:34px; }
   .spell .rdy { background:linear-gradient(90deg, #3fbf72, #5be08d); }
   #crosshair { filter:drop-shadow(0 0 2px rgba(0,0,0,.9)); }
-  #crosshair.armed { filter:drop-shadow(0 0 6px #ffd24a) drop-shadow(0 0 2px #000) hue-rotate(0deg) saturate(2) sepia(1) brightness(1.2); }
+  #crosshair.armed { filter:drop-shadow(0 0 6px var(--armc,#ffd24a)) drop-shadow(0 0 2px #000); }
+  #crosshair.armed::after { content:''; position:absolute; inset:7px; border-radius:50%; border:2px solid var(--armc,#ffd24a); box-shadow:0 0 10px var(--armc,#ffd24a), inset 0 0 8px var(--armc,#ffd24a); opacity:.85; animation:armring .55s ease-in-out infinite alternate; }
+  @keyframes armring { from { transform:scale(.8); opacity:.5; } to { transform:scale(1.1); opacity:.95; } }
   .spell.armed { border-color:#ffd24a; box-shadow:0 0 22px rgba(255,210,74,.9), inset 0 0 16px rgba(255,210,74,.35); transform:translateY(-8px) scale(1.06); animation:armpulse .7s ease-in-out infinite alternate; }
   .spell.armed .ic { filter:none; } .spell.armed .nm { color:#fff; } .spell.armed .key { top:15px; } .spell.armed .rdy { display:block; background:linear-gradient(90deg,#ffb020,#ffe070); }
   @keyframes armpulse { to { box-shadow:0 0 34px rgba(255,210,74,1), inset 0 0 22px rgba(255,210,74,.5); } }
@@ -871,6 +873,7 @@
       <div class="optsec">Accessibility</div>
       <div class="srow"><span class="sl">UI size</span><select id="uiscale"><option value="0.85">Small</option><option value="1">Normal</option><option value="1.15">Large</option><option value="1.3">Extra large</option></select></div>
       <div class="srow"><span class="sl">Colour-blind mode</span><select id="cbsel"><option value="off">Off</option><option value="protan">Protanopia (red)</option><option value="deutan">Deuteranopia (green)</option><option value="tritan">Tritanopia (blue)</option></select></div>
+      <div class="srow"><span class="sl">Reduce effects</span><label class="tgl"><input id="fxtog" type="checkbox"><span id="fxval">Off</span></label></div>
       <div class="srow"><span class="sl">Reduced motion</span><label class="tgl"><input id="rmtog" type="checkbox"><span id="rmval">Off</span></label></div>
       <div class="srow"><span class="sl">Show tips</span><label class="tgl"><input id="tipstog" type="checkbox" checked><span id="tipsval">On</span></label></div>
       <div class="row" style="margin-top:12px"><button id="controlsbtn">&#9000; Keybinds</button><button id="xhbtn">&#10010; Crosshair</button><button id="hudlbtn">&#9638; HUD layout</button><button id="hsbtn">&#10084; Numbers &amp; bars</button></div>

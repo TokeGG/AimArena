@@ -8,6 +8,7 @@ import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './
 import { buildWarrior } from './warrior.js';
 import { buildKnight, loadKnight, RIGGED_LOOKS } from './knight.js';
 import { addArenaModel, setShadows, setAnisotropy } from './arenamodel.js';
+import { initFx, addFire } from './firefx.js';
 export { lookKey, setCharacterDetail };
 
 export const TEAM_COLOR = [0x3b82ff, 0xff5436];
@@ -73,8 +74,6 @@ function applyTheme(t, mapId) {
     if (ownTex.sand) put(ownTex.sand, [SAND, SAND_DARK]);
   }
   tintCache.clear(); curMapId = mapId;
-  flameMats[0].color.setHex(t.torch);
-  flameMats[1].color.setHex(mix(t.torch, 0xffffff, 0.5));
 }
 
 function canvasTexture(w, h, draw, repeat) {
@@ -235,14 +234,10 @@ function box(parent, w, h, d, x, y, z, material, shadows = true) {
   return m;
 }
 
-const flames = [];
 const torchLights = [];
-const flameGeo = new THREE.ConeGeometry(0.17, 0.75, 6);
-flameGeo.translate(0, 0.37, 0);
-const flameMats = [
-  new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0.9, depthWrite: false }),
-  new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.9, depthWrite: false }),
-];
+// Flames are pooled flipbook sprites (firefx.js). A map's theme can set their strength (fireI, 1 = normal) and a colour (fire; none = the sheet's orange).
+const fireI = () => (typeof THEME.fireI === 'number' ? THEME.fireI : 1);
+const fireCol = () => (typeof THEME.fire === 'number' ? THEME.fire : null);
 function torch(scene, x, z, h = 1.25, lit = false) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
@@ -251,21 +246,32 @@ function torch(scene, x, z, h = 1.25, lit = false) {
   const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.25, 0.28, 12), GOLD_MAT);
   bowl.position.y = h + 0.1;
   g.add(ped, bowl);
-  for (let i = 0; i < 3; i++) {
-    const f = new THREE.Mesh(flameGeo, flameMats[i % 2]);
-    const a = (i / 3) * Math.PI * 2;
-    f.position.set(Math.cos(a) * 0.14, h + 0.22, Math.sin(a) * 0.14);
-    f.userData.phase = Math.random() * 6.28;
-    g.add(f);
-    flames.push(f);
-  }
+  const em = addFire({ kind: 'torch', x: 0, y: h + 0.2, z: 0, size: 1, i: fireI(), color: fireCol(), anchor: g });
   if (lit) { // real lights are costly: only the four central braziers get one
     const light = new THREE.PointLight(THEME.torch, 55, 24, 2);
     light.position.set(0, h + 0.9, 0);
     g.add(light);
     torchLights.push(light);
+    em.light = light; em.lightBase = 55 * Math.min(1.5, fireI());
   }
   scene.add(g);
+}
+const barrelMat = new THREE.MeshStandardMaterial({ color: 0x3a3430, roughness: 0.7, metalness: 0.5 });
+const coalMat = new THREE.MeshBasicMaterial({ color: 0x1a0c06 });
+/** A burning barrel standing at height y (on top of a container), or a ring of coals on the ground (barrel false): purely visual, nothing to collide with. */
+function fireProp(scene, x, y, z, size, barrel) {
+  const g = new THREE.Group(); g.position.set(x, y, z);
+  if (barrel) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * size, 0.27 * size, 0.85 * size, 10), barrelMat); b.position.y = 0.42 * size;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3 * size, 0.035, 5, 12), coalMat); rim.rotation.x = Math.PI / 2; rim.position.y = 0.85 * size;
+    g.add(b, rim);
+  } else {
+    const c = new THREE.Mesh(new THREE.CircleGeometry(0.62 * size, 14), coalMat); c.rotation.x = -Math.PI / 2; c.position.y = 0.03;
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.62 * size, 0.09 * size, 5, 14), barrelMat); r.rotation.x = Math.PI / 2; r.position.y = 0.06;
+    g.add(c, r);
+  }
+  scene.add(g);
+  addFire({ kind: barrel ? 'barrel' : 'torch', x: 0, y: barrel ? 0.8 * size : 0.08, z: 0, size: size * (barrel ? 0.8 : 0.9), i: fireI(), color: fireCol(), anchor: g });
 }
 
 function column(parent, w, d, h, x, z, material = MARBLE) {
@@ -437,9 +443,10 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
     const ax = map.spawns.reduce((a, q) => a + q.x, 0), az = map.spawns.reduce((a, q) => a + q.z, 0);
     teamOfWall = (x, z) => (x * ax + z * az > 0 ? 0 : 1);
   } else teamOfWall = () => -1;
-  flames.length = 0; torchLights.length = 0;
+  torchLights.length = 0;
   const scene = new THREE.Group(); // everything we build lives in here so a different arena can replace it
   parent.add(scene);
+  initFx(parent);
   batchScene = scene;
   parent.background = new THREE.Color(T0.haze);
   const fogR = map.theme.fog || [70, 230]; // [near, far] in metres per 30 of map size (never so thick it hides an enemy)
@@ -634,20 +641,24 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
     rim.rotation.x = Math.PI / 2; rim.position.set(h.x, 0.1, h.z);
     scene.add(disc, rim);
     lava.push(lm);
-    for (let i = 0; i < 9; i++) {
-      const f = new THREE.Mesh(flameGeo, flameMats[i % 2]);
-      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * (h.r - 0.5);
-      f.position.set(h.x + Math.cos(a) * d, 0.05, h.z + Math.sin(a) * d);
-      f.scale.set(1.6, 1.6, 1.6);
-      f.userData.phase = Math.random() * 6.28;
-      scene.add(f);
-      flames.push(f);
-    }
+    const hem = addFire({ kind: 'pit', x: h.x, y: 0.06, z: h.z, r: h.r, size: 1, i: fireI(), color: fireCol(), anchor: scene });
     if (h.lit) {
       const glow = new THREE.PointLight(0xff5a1a, 90, 26, 2);
       glow.position.set(h.x, 2.2, h.z);
       scene.add(glow);
       torchLights.push(glow);
+      hem.light = glow; hem.lightBase = 90 * Math.min(1.5, fireI());
+    }
+  }
+  // fires placed on the map (custom maps) and the burning barrels on Harbor Yard's containers: visual only
+  for (const d of map.decor || []) if (d.k === 'fire' && Math.abs(d.x) <= ARENA && Math.abs(d.z) <= ARENA) fireProp(scene, d.x, 0, d.z, d.s || 1, false);
+  if (mapId === 'harbor' || map.from === 'harbor') {
+    const tops = map.walls.filter((w) => w.kind === 'cover' && !w.y0 && w.h >= 1.2 && w.h <= 3.3 && w.maxX - w.minX <= 3.5 && w.maxZ - w.minZ <= 3.5 && Math.hypot((w.minX + w.maxX) / 2, (w.minZ + w.maxZ) / 2) > 10).sort((a, b) => ((a.minX * 7 + a.minZ * 13) % 11) - ((b.minX * 7 + b.minZ * 13) % 11));
+    const placed = [];
+    for (const w of tops) {
+      const cx = (w.minX + w.maxX) / 2, cz = (w.minZ + w.maxZ) / 2;
+      if (placed.length >= 8 || placed.some((p) => Math.hypot(p[0] - cx, p[1] - cz) < 14)) continue;
+      placed.push([cx, cz]); fireProp(scene, cx, w.h, cz, 1, true);
     }
   }
 
@@ -678,10 +689,6 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
 
   function update(now, camera) {
     sky.position.copy(camera.position);
-    for (const f of flames) {
-      const s = 0.75 + 0.45 * Math.sin(now / 85 + f.userData.phase);
-      f.scale.set(1, s, 1);
-    }
     for (const lm of lava) lm.color.setRGB(0.9 + 0.1 * Math.sin(now / 260), 0.8 + 0.2 * Math.sin(now / 410 + 1), 0.8);
     for (let i = 0; i < lavaTex.length; i++) { lavaTex[i].offset.x = (now / 14000) * (i % 2 ? -1 : 1); lavaTex[i].offset.y = now / 20000; }
     for (const c of clouds) {
@@ -712,7 +719,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
   }
 
   /** Remove this arena from the scene (used when the next match is on another map). */
-  function dispose() { parent.remove(scene); scene.traverse((o) => { if (o.skeleton) o.skeleton.dispose(); if (o.geometry) o.geometry.dispose(); for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) { for (const k in m) { const v = m[k]; if (v && v.isTexture) v.dispose(); } m.dispose(); } }); flames.length = 0; torchLights.length = 0; for (const t of texList) t.dispose(); texList = []; }
+  function dispose() { parent.remove(scene); scene.traverse((o) => { if (o.skeleton) o.skeleton.dispose(); if (o.geometry) o.geometry.dispose(); for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) { for (const k in m) { const v = m[k]; if (v && v.isTexture) v.dispose(); } m.dispose(); } }); torchLights.length = 0; for (const t of texList) t.dispose(); texList = []; }
 
   return { update, setQuality, setGate, sun, dispose, map, ready: arenaModel ? arenaModel.ready : Promise.resolve() }; // ready: the arena's model (if the map has one) is in
 }
@@ -726,6 +733,7 @@ export function placeShowroom(size) { SHOWROOM.z = size + 16; }
 export function buildShowroom(parent) {
   const scene = new THREE.Group(); // the whole podium lives in one group so it can be hidden during matches
   parent.add(scene);
+  initFx(parent);
   const g = new THREE.Group();
   g.position.set(SHOWROOM.x, 0, SHOWROOM_BASE_Z);
   const step = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.2, 0.16, 40), SAND);

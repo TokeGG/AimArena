@@ -1,5 +1,19 @@
 [
  {
+  "version": "0.29.19",
+  "date": "2026-10-16",
+  "at": "2026-10-16T22:30:00Z",
+  "title": "Real flames and skill effects",
+  "changes": [
+   "Torches, braziers, lava pits and the Fire Pool skill now burn with soft animated flames, glowing embers and drifting smoke instead of flat shapes. Far fires fade to a simple glow, and the colour of the flames follows the map.",
+   "Harbor Yard has burning barrels on top of some containers.",
+   "Every skill has new visuals: a glow on your gun and a coloured crosshair ring when a skill is armed, coloured trails, bursts and rings when you cast, and effects where it lands (frost shards, root vines, sheep poofs, rope for the grapple, sparkles for heal).",
+   "The shield is now a see-through hex bubble that ripples when hit. Burning, bleeding, slowed, rooted, marked and sheep players show a light, colour-coded effect everyone can see.",
+   "New Reduce effects switch in Options turns the extra effects down. The graphics setting also lowers them.",
+   "Custom maps can now place fires and set how strong or what colour their flames are."
+  ]
+ },
+ {
   "version": "0.29.18",
   "date": "2026-10-16",
   "at": "2026-10-16T21:00:00Z",
