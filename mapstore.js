@@ -3,6 +3,7 @@
 import { MAPS, LEGACY_MAPS, MAX_PIECES, cleanWallPiece, cleanLook, unpackWalls, MAX_CUSTOM_MAPS } from './maps.js';
 import { cleanName, MAX_FFA_SPAWNS } from './devdata.js';
 import { checkPak, PAK_LIMITS } from './mappak.js';
+import { spreadSpawns } from './ffaspawn.js';
 
 export const MAX_IMPORTED = 6; // imported maps at once (each can hold a 6 MB model)
 export const IMPORT_BODY_MAX = Math.ceil(PAK_LIMITS.bytes * 4 / 3) + 600_000; // base64 pak plus the pieces as text
@@ -47,7 +48,7 @@ export function cleanImport(b) {
   const credit = cleanCredit(b.credit); if (credit) def.credit = credit;
   if (typeof b.cap === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.cap)) def.cap = b.cap.toLowerCase();
   if (typeof b.description === 'string' && b.description.trim()) def.description = b.description.trim().slice(0, 80);
-  if (ffa) { const f = spawnList(b.ffaSpawns, size, false, MAX_FFA_SPAWNS); if (!f) return { error: 'The map has no spawn points.' }; def.ffaSpawns = f; }
+  if (ffa) { const f = spawnList(b.ffaSpawns, size, false, MAX_FFA_SPAWNS); if (!f) return { error: 'The map has no spawn points.' }; def.ffaSpawns = spreadSpawns(f); }
   else {
     const t = spawnList(b.spawns, size, true, 8), t2 = spawnList(b.spawns2, size, true, 8);
     if (!t || !t2) return { error: 'A team map needs spawn points for both teams.' };

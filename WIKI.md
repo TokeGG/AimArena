@@ -193,7 +193,7 @@ Press, then shoot: that shot deals 2x damage (6s to use it).
 
 ## Maps
 
-12 built-in maps.
+15 built-in maps.
 
 | Map | Mode | Size | Walls | Hazards | About |
 | --- | --- | --- | --- | --- | --- |
@@ -208,6 +208,9 @@ Press, then shoot: that shot deals 2x damage (6s to use it).
 | [Dust 2](#map-dust2) | free-for-all | 152 × 152 m | 4651 | 0 | The real Dust2 as a big free-for-all arena |
 | [Frozen Lake](#map-frozenlake) | free-for-all | 88 × 88 m | 13 | 0 | Free-for-all: a wide frozen lake with ice islands |
 | [Overgrown Ruins](#map-overgrown) | free-for-all | 84 × 84 m | 17 | 0 | Free-for-all: mossy ruins with open courts and broken arches |
+| [Bazaar Square](#map-bazaar) | free-for-all | 128 × 128 m | 321 | 0 | Free-for-all: market town, big plaza, two open squares |
+| [Cobble Row](#map-cobblerow) | free-for-all | 120 × 120 m | 262 | 0 | Free-for-all: narrow lanes, a bending road, walled yards |
+| [Harbor Yard](#map-harbor) | free-for-all | 144 × 144 m | 453 | 0 | Free-for-all: container stacks, warehouses, a crane quay |
 | [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
 
 ### Hub Plaza <a id="map-hubplaza"></a>
@@ -318,6 +321,36 @@ Free-for-all: mossy ruins with open courts and broken arches
 - Mode: free-for-all
 - Arena: 84 × 84 m
 - Walls: 1 walkway, 2 ramp, 10 cover, 4 low
+- Hazards: none
+
+### Bazaar Square <a id="map-bazaar"></a>
+
+Free-for-all: market town, big plaza, two open squares
+
+- Id: `bazaar`
+- Mode: free-for-all
+- Arena: 128 × 128 m
+- Walls: 234 cover, 18 walkway, 5 ramp, 64 low
+- Hazards: none
+
+### Cobble Row <a id="map-cobblerow"></a>
+
+Free-for-all: narrow lanes, a bending road, walled yards
+
+- Id: `cobblerow`
+- Mode: free-for-all
+- Arena: 120 × 120 m
+- Walls: 186 cover, 13 walkway, 3 ramp, 60 low
+- Hazards: none
+
+### Harbor Yard <a id="map-harbor"></a>
+
+Free-for-all: container stacks, warehouses, a crane quay
+
+- Id: `harbor`
+- Mode: free-for-all
+- Arena: 144 × 144 m
+- Walls: 283 cover, 8 walkway, 2 ramp, 160 low
 - Hazards: none
 
 ### Practice Range <a id="map-range"></a>

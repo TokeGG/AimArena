@@ -66,6 +66,7 @@ export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'
 import { cleanRig, FX_INFO, migrateAnim } from './rigfx.js';
 import { cleanClipSlots } from './clipdata.js';
 import { cleanWallPiece, MAX_PIECES, LEGACY_MAPS } from './maps.js';
+import { spreadSpawns, SPAWN_MIN_GAP } from './ffaspawn.js';
 export function cleanAnim(rawIn) {
   const out = {};
   if (!rawIn || typeof rawIn !== 'object') return out;
@@ -140,6 +141,6 @@ export function cleanCustomMap(raw, MAPS, over = null) { // over: an imported ma
     }
     return r.length ? r : undefined;
   };
-  if (bffa) { const f = pts(raw.ffaSpawns, false, MAX_FFA_SPAWNS); if (f) out.ffaSpawns = f; } else { const t = pts(raw.spawns, true, 8); if (t) out.spawns = t; }
+  if (bffa) { const f = pts(raw.ffaSpawns, false, MAX_FFA_SPAWNS); if (f) { out.ffaSpawns = spreadSpawns(f); if (out.ffaSpawns.length < f.length) out.spawnNote = `${f.length - out.ffaSpawns.length} spawn point(s) closer than ${SPAWN_MIN_GAP} m to another were dropped.`; } } else { const t = pts(raw.spawns, true, 8); if (t) out.spawns = t; }
   return out;
 }
