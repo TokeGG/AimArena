@@ -859,6 +859,7 @@ checkVersion(); setInterval(checkVersion, 180000);
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 const scene = new THREE.Scene();
+
 const camera = new THREE.PerspectiveCamera(80, 1, 0.08, 400);
 renderer.autoClear = false;
 let gunCam = null;
@@ -1106,7 +1107,7 @@ function previewBody(look) {
 function setPreview(look) {
   if (SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')]) look = { ...look, model: SRQ.get('srmodel') };
   previewWant = previewKeyOf(look);
-  if (preview) { scene.remove(preview.group); preview = null; } // never leave the previous body standing while the new one loads
+  if (preview) { scene.remove(preview.group); try { disposeTree(preview.group); } catch { /* ignore */ } preview = null; } // never leave the previous body standing while the new one loads
   canvas.dataset.preview = 'loading';
   let body = null;
   try { body = previewBody(look); } catch { body = null; }
@@ -1406,7 +1407,7 @@ function showDamageDir(ax, az) {
 }
 
 // ------------------------------------------------------------------ game state
-let ws = null;
+let ws = null, pingTimer = 0, replayOpen = false;
 let playing = false, locked = false;
 let myId = -1, myTeam = 0;
 let inRange = false, infAmmo = false;
@@ -1451,7 +1452,7 @@ function connect(queue) {
     const cu = queue === 'custom' ? cust : null;
     ws.send(JSON.stringify({ t: 'join', name: cfg.name, mode: queue === 'range' ? 'range' : cu ? cu.mode : cfg.mode, map: cu ? cu.map : (cfg.rnd && queue !== 'range' ? 'random' : chosenMap()), queue, team: cfg.team, bots: cu ? cu.bots : cfg.bots,
       custom: cu ? { rounds: cu.rounds, time: cu.mode === 'ffa' ? cu.ffaTime : cu.time, kills: cu.kills, skills: cu.skills, hs: cu.hs, inf: cu.inf } : undefined, loadout: cfg.loadout, model: cfg.look.model, look: effLook(), token }));
-    setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
+    clearInterval(pingTimer); pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
   };
   ws.onmessage = wsHandler;
   ws.onclose = () => { versionAfterDrop(); if (playing || searching) showMessage('Disconnected', 'The server connection was lost.'); };
@@ -1865,7 +1866,7 @@ function startSpectate(roomId) {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
     ws.send(JSON.stringify({ t: 'spectate', room: roomId, token: token || undefined }));
-    setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
+    clearInterval(pingTimer); pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', ts: performance.now() })); }, 2000);
   };
   ws.onmessage = wsHandler;
   ws.onclose = () => { versionAfterDrop(); if (playing) showMessage('Disconnected', 'The server connection was lost.'); };
@@ -1878,6 +1879,7 @@ async function startReplay(id) {
   if (!j || !j.frames || !j.frames.length) { showMessage('Replay', 'Could not load that replay.'); return; }
   const m = j.meta, hz = m.hz || 10, n = j.frames.length;
   if (!MAPS[m.map]) { showMessage('Replay', `This match was played on ${LEGACY_NAMES[m.map] || m.map}, a map that is no longer in the game, so it cannot be shown.`); return; }
+  replayOpen = true;
   wsHandler({ data: JSON.stringify({ t: 'welcome', spec: true, id: -1, team: 0, mode: m.mode, map: m.map, ranked: !!m.ranked, loadout: [], name: 'Replay' }) });
   let pos = 0, playingR = true, speed = 1, last = performance.now(), shown = -1;
   const bar = document.createElement('div');
@@ -2570,18 +2572,65 @@ function trackPerformance(rawMs) {
   } else slowWindows = 0;
 }
 
-/** Leave the match for the main menu. The page reloads to get a clean menu, so first stop drawing and stepping the match (a heavy map would keep the reload waiting), close the connection and show the Loading splash instead of a frozen game. */
+/** Back to the main menu without reloading the page: close the connection, drop everything that belongs to the match (players, effects, zones, snapshots, overlays) and show the menu at once, reusing what is already loaded. If anything throws or a check fails, fall back to a reload behind a Loading splash. */
 let leaving = false;
-function leaveMatch() {
-  if (leaving) return;
+function reloadToMenu() {
   leaving = true; playing = false; searching = false;
   try { if (document.pointerLockElement) document.exitPointerLock(); } catch { /* ignore */ }
   try { if (ws) { ws.onclose = null; ws.close(); } } catch { /* ignore */ }
   let boot = document.getElementById('boot');
-  if (!boot) { boot = document.createElement('div'); boot.id = 'boot'; boot.textContent = 'Loading\u2026'; boot.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0d0b14;color:#e8c97a;font:600 20px Georgia,serif;letter-spacing:.2em;pointer-events:none'; document.body.append(boot); }
+  if (!boot) { boot = document.createElement('div'); boot.id = 'boot'; boot.textContent = 'Loading…'; boot.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0d0b14;color:#e8c97a;font:600 20px Georgia,serif;letter-spacing:.2em;pointer-events:none'; document.body.append(boot); }
   setTimeout(() => location.reload(), 40);
 }
-
+/** Free the GPU buffers and textures of everything under an object (three.js re-uploads whatever is still shared when it is drawn again). */
+function disposeTree(obj) {
+  obj.traverse((o) => {
+    if (o.skeleton) o.skeleton.dispose(); // the bone texture of a skinned body
+    if (o.geometry) o.geometry.dispose();
+    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of mats) { for (const k in m) { const v = m[k]; if (v && v.isTexture) v.dispose(); } m.dispose(); }
+  });
+}
+function disposeEntity(e) {
+  scene.remove(e.group);
+  try { disposeTree(e.group); if (e.tex) e.tex.dispose(); } catch { /* ignore */ }
+}
+function exitToMenu() {
+  clearInterval(pingTimer); pingTimer = 0; clearTimeout(versionRetry);
+  if (ws) { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(); } catch { /* ignore */ } ws = null; }
+  playing = false; searching = false; spec = false; specId = -1; specCtl = null; specPaused = false; inRange = false; infAmmo = false; inFfa = false;
+  myId = -1; myTeam = 0; yawInit = false; kc = null; phaseOverride = null; deadOverride = false; phase = 'countdown'; phaseT = 0;
+  snaps = []; latest = null; snapAt = 0; pending = []; meAlive = true; meArmed = -1; fireCd = 0; shootBuf = 0; kick = 0; flashT = 0;
+  castQ = castE = castR = false; sbHeld = false; pickOpen = false; lastSentPick = ''; ratingMsg = ''; myRating = null; ranked = false;
+  gateSnap = -1; gateSnapAt = 0;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  for (const e of ents.values()) disposeEntity(e);
+  ents.clear(); shotAt.clear(); castAt.clear(); hurtAt.clear();
+  syncZones([]);
+  tickEffects(Infinity);
+  for (const f of floaters) f.el.remove();
+  floaters.length = 0;
+  $('dmgnums').innerHTML = '';
+  try { if (document.pointerLockElement) document.exitPointerLock(); } catch { /* ignore */ }
+  document.body.classList.remove('spec', 'range');
+  for (const id of ['hud', 'pause', 'pickover', 'msg', 'search', 'specbar', 'pausedbar', 'sb', 'report', 'games']) $(id).classList.add('hidden');
+  $('spells').style.display = '';
+  $('xpline').textContent = ''; $('ratingline').textContent = '';
+  $('playagain').disabled = false; $('playagain').textContent = 'PLAY AGAIN'; $('rvnote').textContent = '';
+  const oldShow = showroom;
+  showroom.visible = false; // menuMapHook rebuilds it (and swaps the arena back to the one picked in the menu)
+  if (menuMapHook) menuMapHook();
+  if (showroom !== oldShow) { try { disposeTree(oldShow); } catch { /* ignore */ } }
+  showroom.visible = true;
+  $('menu').classList.remove('hidden');
+  // checks: anything left over sends us to the safe path (a reload)
+  if (ents.size || effects.length || zoneMeshes.size || playing || latest || $('menu').classList.contains('hidden')) throw new Error('menu reset incomplete');
+}
+function leaveMatch() {
+  if (leaving) return;
+  if (replayOpen) return reloadToMenu();
+  try { exitToMenu(); } catch (err) { console.warn('leave: falling back to a reload', err); reloadToMenu(); }
+}
 let gateSnap = -1, gateSnapAt = 0; // the gate clock from the newest snapshot (see gate.js); a little extrapolation keeps the gate moving smoothly between snapshots
 function syncGate(now) {
   const t = gateSnap < 0 ? -1 : gateSnap + Math.min(0.12, (now - gateSnapAt) / 1000);
@@ -2656,7 +2705,7 @@ function render(dt, now) {
     let ent = ents.get(pd.id);
     const pLook = decodeLook(pd.md, pd.lk);
     const lkKey = `${lookKey(pLook)}|${pLook.gun}|${assetVer}`;
-    if (ent && ent.lkKey !== lkKey) { scene.remove(ent.group); ents.delete(pd.id); ent = null; }
+    if (ent && ent.lkKey !== lkKey) { disposeEntity(ent); ents.delete(pd.id); ent = null; }
     if (!ent) { ent = makeEntity(pd); ent.lkKey = lkKey; ents.set(pd.id, ent); }
     if (pd.id === myId && !kc) { ent.group.visible = false; continue; }
     const s = sampleRemote(pd.id, sampleT) || pd;
@@ -2698,7 +2747,7 @@ function render(dt, now) {
     if (pd.a && ally && !spectateTarget) spectateTarget = ent;
   }
   for (const [id, ent] of ents) {
-    if (!seen.has(id)) { scene.remove(ent.group); ents.delete(id); }
+    if (!seen.has(id)) { disposeEntity(ent); ents.delete(id); }
   }
   if (kc) {
     spectateTarget = ents.get(kc.killer) || null;
@@ -3075,4 +3124,6 @@ setInterval(syncHeader, 500);
     for (const h of document.querySelectorAll('#pnlist .pn')) { const v = (h.querySelector('h3')?.textContent.match(/^v([\d.]+)/) || [])[1]; if (v && seen && cmpV(v, seen) > 0) h.classList.add('unseen'); }
   }, 4000));
 }
+window.__aimReach = () => { const seen = new Set(); for (const root of [scene, gunScene]) root.traverse((o) => { for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) for (const k in m) { const v = m[k]; if (v && v.isTexture) seen.add(v); } }); return seen.size; };
+window.__aimDbg = () => ({ reach: window.__aimReach(), geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, ents: ents.size, effects: effects.length, zones: zoneMeshes.size, kids: scene.children.length, playing, listeners: pingTimer ? 1 : 0, menuHidden: $('menu').classList.contains('hidden'), world: worldMapId }); // read by the leave/rejoin checks
 { const boot = document.getElementById('boot'); if (boot) boot.remove(); } // the page is ready: drop the Loading splash

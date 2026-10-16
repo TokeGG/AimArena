@@ -1011,7 +1011,7 @@ function sendStatic(req, res, file) {
     const c = staticCache.get(file);
     const send = (ent) => {
       const ext = path.extname(file);
-      const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': /\.(pak|webp)$/.test(file) ? 'public, max-age=3600' : 'no-cache', ETag: ent.etag, Vary: 'Accept-Encoding', ...SEC_HEADERS };
+      const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': /\.(pak|webp)$/.test(file) ? (/[?&]v=\w+/.test(req.url || '') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600') : 'no-cache', ETag: ent.etag, Vary: 'Accept-Encoding', ...SEC_HEADERS };
       if (req.headers['if-none-match'] === ent.etag) { res.writeHead(304, headers).end(); return; }
       const gz = ent.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
       if (gz) headers['Content-Encoding'] = 'gzip';

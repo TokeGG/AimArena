@@ -14,25 +14,27 @@ for (const id of ['leave', 'endleave', 'specleave', 'searchcancel']) {
   assert.ok(/leaveMatch\(\)/.test(m[0]) && !/location\.reload/.test(m[0]), id + ' leaves through leaveMatch');
 }
 assert.ok(/lv\.onclick = \(\) => leaveMatch\(\)/.test(main), 'the replay Leave button uses leaveMatch');
-const fn = /function leaveMatch\(\) \{[\s\S]*?\n\}/.exec(main)[0];
-for (const need of ['playing = false', 'searching = false', 'ws.close()', "'boot'", 'location.reload']) assert.ok(fn.includes(need), 'leaveMatch: ' + need);
-assert.ok(/function frame\(now\) \{\n  if \(leaving\) return;/.test(main), 'the frame loop stops once leaving');
+const grab = (name) => new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(main)[0];
+const reloadFn = grab('reloadToMenu'), exitFn = grab('exitToMenu'), leaveFn = grab('leaveMatch');
+for (const need of ['playing = false', 'searching = false', 'ws.close()', "'boot'", 'location.reload']) assert.ok(reloadFn.includes(need), 'reloadToMenu: ' + need);
+// the in-place leave: resets every match variable and overlay, checks itself, and falls back to the reload
+for (const need of ['clearInterval(pingTimer)', 'ws.close()', 'ws = null', 'playing = false', 'searching = false', 'spec = false', 'inRange = false', 'latest = null', 'snaps = []', 'pending = []', 'kc = null', 'ents.clear()', 'syncZones([])', 'tickEffects(Infinity)', 'floaters.length = 0', 'menuMapHook()', "$('menu').classList.remove('hidden')", "'hud', 'pause', 'pickover'", 'throw new Error']) assert.ok(exitFn.includes(need), 'exitToMenu: ' + need);
+assert.ok(!/location\.reload/.test(exitFn), 'exitToMenu never reloads by itself');
+assert.ok(/try \{ exitToMenu\(\); \} catch/.test(leaveFn) && leaveFn.includes('reloadToMenu()'), 'leaveMatch falls back to the reload when the reset fails');
+assert.ok(/replayOpen/.test(leaveFn), 'a replay still reloads');
+assert.ok(/function frame\(now\) \{\n  if \(leaving\) return;/.test(main), 'the frame loop stops while reloading');
 assert.ok(html.includes('id="boot"') && main.includes("getElementById('boot')"), 'a Loading splash covers the page until the menu is ready');
 
-// pure state-reset check: run leaveMatch against a fake DOM
+// pure state check: the reload path against a fake DOM
 {
-  const g = globalThis;
   const calls = [];
   const state = { playing: true, searching: true, leaving: false };
-  const mk = new Function('document', 'location', 'ws', 'setTimeout', 'state', fn.replace('function leaveMatch() {', 'return function leaveMatch() {').replace(/\bleaving\b/g, 'state.leaving').replace(/\bplaying = false/, 'state.playing = false').replace(/\bsearching = false/, 'state.searching = false') + '\n');
+  const mk = new Function('document', 'location', 'ws', 'setTimeout', 'state', 'return ' + reloadFn.replace('function reloadToMenu()', 'function f()').replace(/\bleaving\b/g, 'state.leaving').replace(/\bplaying = false/, 'state.playing = false').replace(/\bsearching = false/, 'state.searching = false'));
   const doc = { pointerLockElement: {}, exitPointerLock() { calls.push('unlock'); }, getElementById: () => null, createElement: () => ({ style: {} }), body: { append() { calls.push('splash'); } } };
-  const sock = { close() { calls.push('close'); } };
-  const loc = { reload() { calls.push('reload'); } };
-  const leave = mk(doc, loc, sock, (f) => f(), state);
-  leave(); leave();
-  assert.deepEqual(calls, ['unlock', 'close', 'splash', 'reload'], 'leave runs once: unlock, close, splash, reload');
+  const leave = mk(doc, { reload() { calls.push('reload'); } }, { close() { calls.push('close'); } }, (f) => f(), state);
+  leave();
+  assert.deepEqual(calls, ['unlock', 'close', 'splash', 'reload']);
   assert.equal(state.playing, false); assert.equal(state.searching, false);
-  void g;
 }
 
 // static server: ETag + 304 + gzip
@@ -53,5 +55,7 @@ try {
   const d = await get('/models/glock.pak');
   assert.equal(d.r.statusCode, 200); assert.ok(d.r.headers.etag);
   assert.equal((await get('/models/glock.pak', { 'if-none-match': d.r.headers.etag })).r.statusCode, 304);
+  assert.match(d.r.headers['cache-control'], /max-age=3600/);
+  assert.match((await get('/models/glock.pak?v=2')).r.headers['cache-control'], /immutable/, 'versioned packs are cached for good');
 } finally { srv.kill(); }
 console.log('leave ok');
