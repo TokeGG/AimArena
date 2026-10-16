@@ -8,6 +8,7 @@ import {
   ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, spawnHeight, ffaSpawn, ffaSpawnCount,
   setGateTime, hasGates, gatesOpen, gatesOpenAt,
 } from './sim.js';
+import { pickFfaSpawn, SPAWN_HOLD } from './ffaspawn.js';
 import { useNav, navNodeAt, navFieldFrom, navField, navReachable, navWaypoint, G as navGrid } from './nav.js'; // bot navigation
 import { paramsFor, heatGoal } from './botlearn.js'; // the bot brain (numbers bots play with; learned from real matches)
 
@@ -327,11 +328,13 @@ export class Room {
   resetRound() {
     useMap(this.mapId);
     this.gateT = -1; setGateTime(-1); // the gates close again while everybody is back at the spawns
+    const startPlaced = []; this.spawnHeld = [];
     for (const p of this.players) {
       let sp;
       if (this.ffa) {
-        const f = ffaSpawn(p.slot * 2 + 1); // spread the starting spots around the map
+        const f = this.ffaPlace(p, startPlaced); // spread the starting spots around the map: each one the farthest from those already taken
         sp = { x: f.x, z: f.z, yaw: Math.atan2(f.x, f.z) };
+        startPlaced.push({ x: f.x, z: f.z });
       } else sp = spawnPoint(p.team, p.slot);
       p.respawnT = 0;
       p.x = sp.x; p.y = spawnHeight(sp.x, sp.z); p.z = sp.z;
@@ -400,23 +403,29 @@ export class Room {
     return p.x < b.x0 || p.x > b.x1 || p.z < b.z0 || p.z > b.z1;
   }
 
-  /** FFA: bring a dead player back at the spawn point farthest from living enemies. */
+  /**
+   * FFA: the spawn point for `p` among the map's spots. `others` are the positions it must keep away from (default: every living player); recent
+   * respawns reserve their spot for a few seconds, and a spot a living enemy can see is a worse place to come back.
+   */
+  ffaPlace(p, others) {
+    const n = ffaSpawnCount(), spots = [];
+    for (let i = 0; i < n; i++) spots.push(ffaSpawn(i));
+    const near = others || this.players.filter((o) => o !== p && o.alive);
+    const sees = (f, o) => {
+      const fy = spawnHeight(f.x, f.z) + 1.5, d = Math.hypot(o.x - f.x, o.z - f.z), dy = (o.y == null ? 0 : o.y) + 1.2 - fy, d3 = Math.hypot(d, dy);
+      return d3 > 0.1 && rayWalls(f.x, fy, f.z, (o.x - f.x) / d3, dy / d3, (o.z - f.z) / d3, d3) >= d3 - 0.3;
+    };
+    if (!this.spawnHeld) this.spawnHeld = [];
+    this.spawnHeld = this.spawnHeld.filter((h) => this.time - h.t < SPAWN_HOLD);
+    const r = pickFfaSpawn(spots, near, this.spawnHeld, this.time, sees, Math.random);
+    this.spawnHeld.push({ x: r.spot.x, z: r.spot.z, t: this.time });
+    p.spawnFallback = r.fallback;
+    return r.spot;
+  }
+
+  /** FFA: bring a dead player back at the free spawn point with the best distance from living enemies. */
   respawn(p) {
-    const n = ffaSpawnCount();
-    const cands = [];
-    for (let i = 0; i < n; i++) {
-      const f = ffaSpawn(i), fy = spawnHeight(f.x, f.z) + 1.5;
-      let nearest = Infinity, seen = false;
-      for (const o of this.players) {
-        if (o === p || !o.alive) continue;
-        const d = Math.hypot(o.x - f.x, o.z - f.z);
-        nearest = Math.min(nearest, d);
-        if (!seen && d < 70) { const dy = o.y + 1.2 - fy, d3 = Math.hypot(d, dy); seen = rayWalls(f.x, fy, f.z, (o.x - f.x) / d3, dy / d3, (o.z - f.z) / d3, d3) >= d3 - 0.3; } // an enemy who can see the spot (a long lane) makes it a worse place to come back
-      }
-      cands.push({ f, score: seen ? nearest * 0.35 : nearest });
-    }
-    cands.sort((a, b) => b.score - a.score);
-    const c = pick(cands.slice(0, Math.min(3, cands.length))).f;
+    const c = this.ffaPlace(p);
     p.x = c.x; p.y = spawnHeight(c.x, c.z); p.z = c.z;
     unstick(p);
     p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false;
@@ -424,7 +433,8 @@ export class Room {
     if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp;
     p.hp = p.maxHp; p.alive = true; p.fireCd = 0; p.ammo = AMMO_START;
     clearStatuses(p);
-    p.invulnT = this.range ? 0 : SPAWN_PROTECT; p.shieldT = this.range ? 0 : SPAWN_PROTECT;
+    const prot = p.spawnFallback ? Math.max(SPAWN_PROTECT, 3) + 1.5 : SPAWN_PROTECT; // no good spot: a longer protection
+    p.invulnT = this.range ? 0 : prot; p.shieldT = this.range ? 0 : prot;
     p.hist = [];
     p.queue = [];
     p.ai = newAI(); p.ai.lx = p.x; p.ai.lz = p.z;

@@ -66,10 +66,10 @@ function longestLine(map) {
   return best;
 }
 
-assert.deepEqual(MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate', 'dust2', 'frozenlake', 'overgrown', 'range']);
+assert.deepEqual(MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate', 'dust2', 'frozenlake', 'overgrown', 'bazaar', 'cobblerow', 'harbor', 'range']);
 assert.equal(DEFAULT_MAP, 'hubplaza');
 assert.deepEqual(TEAM_MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate']);
-assert.deepEqual(FFA_MAP_IDS, ['dust2', 'frozenlake', 'overgrown']);
+assert.deepEqual(FFA_MAP_IDS, ['dust2', 'frozenlake', 'overgrown', 'bazaar', 'cobblerow', 'harbor']);
 // the three team maps are three sizes (small, medium, large) and three looks
 assert.deepEqual(TEAM_MAP_IDS.map((id) => MAPS[id].size).sort((a, b) => a - b), [22, 30, 32, 34, 36, 36, 38, 42]);
 assert.equal(new Set(TEAM_MAP_IDS.map((id) => MAPS[id].style)).size, TEAM_MAP_IDS.length, 'each team map has its own texture style');
@@ -120,7 +120,7 @@ for (const id of MAP_IDS) {
   }
   // spawns
   if (map.ffa) {
-    assert.ok(Array.isArray(map.ffaSpawns) && map.ffaSpawns.length >= (map.range ? 6 : 12), `${id} needs enough ffaSpawns`);
+    assert.ok(Array.isArray(map.ffaSpawns) && map.ffaSpawns.length >= (map.range ? 6 : 16), `${id} needs enough ffaSpawns`);
     assert.ok(!map.spawns, `${id} ffa map must not define team spawns`);
     for (const s of map.ffaSpawns) assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z), `${id} ffa spawn`);
     for (let i = 0; i < map.ffaSpawns.length; i++) for (let j = i + 1; j < map.ffaSpawns.length; j++) {

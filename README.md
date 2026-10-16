@@ -20,7 +20,7 @@ Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pic
 
 - **Quick play**: drops you straight into the fullest open room with the same mode, map and a free slot on your team (or makes one). Bots fill empty slots.
 - **Ranked** (needs an account): searches for another player near your rating (band starts at 250 and widens 60 per second). After 8 seconds without a match, bots fill in. Elo K=32. Leaving a ranked match early counts as a loss.
-- **Free-for-all**: 8 players on the real Dust2 (152 m across), everyone for themselves. Respawn after 3 seconds with 1.5 seconds of spawn protection. First to 20 kills, or the best score after 5 minutes.
+- **Free-for-all**: 8 players on one of six big maps (Dust2, Frozen Lake, Overgrown Ruins, Bazaar Square, Cobble Row, Harbor Yard), everyone for themselves. Respawn after 3 seconds with 1.5 seconds of spawn protection; a respawn takes the free spot (nobody within 10 m, not just used by someone else) that is farthest from living players and out of their sight. First to 20 kills, or the best score after 5 minutes.
 - **Maps** (each has its own size, look and idea; the team maps come in several sizes):
 
 | Map | Size | Teams | Feel |
@@ -35,6 +35,9 @@ Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pic
 | THE GATE | 72 m | North / south | Closed start areas behind gates that open a few seconds into every round, then an open arena with four pillars. Plaza plaster |
 | Frozen Lake | 88 m | Free-for-all | Wide frozen lake with ice islands and snow banks |
 | Overgrown Ruins | 84 m | Free-for-all | Mossy ruins with open courts, a raised dais and broken walls |
+| Bazaar Square | 128 m | Free-for-all | Big market town: a central plaza, two open squares (one walled with doors), tunnels and arches through the blocks, stage decks with ramps, cover everywhere. Bright midday, plaster and crates |
+| Cobble Row | 120 m | Free-for-all | Narrow village lanes with a road that bends in from the south-west corner, a village square, two walled yards, rooftop porches. Golden hour, brick and planks |
+| Harbor Yard | 144 m | Free-for-all | Container stacks, two warehouses with forklift doors, a control tower, and a quay with gantry cranes. Night under floodlights, steel and rust |
 | Dust 2 | 152 m | Free-for-all | The real Dust2: its own model and textures (`models/arenas/dust2.pak`), with the collision derived from it as the editor's pieces (`scripts/dust2-build.mjs`): every level, stair slope, doorway, window and ceiling, both sites, long, mid and the tunnels |
 - **Between matches**: after a match ends you get 15 seconds to change skills for the next one.
 ## Hit feedback

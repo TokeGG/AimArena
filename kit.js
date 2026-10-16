@@ -81,6 +81,10 @@ export const KIT_STYLES = {
   smelter: { pack: 'forge.pak', wall: 'greybrick', wallDark: 'blackbrick', sand: 'basalt', sandDark: 'blackbrick', floor: 'basalt' },
   dustplaza: { pack: 'dust.pak', wall: 'plasterx', wallDark: 'brickB', sand: 'cratedark', sandDark: 'plank', floor: 'sandfine' },
   overgrown: { pack: 'kit.pak', wall: 'mossbrick', wallDark: 'cobble', sand: 'dirt', sandDark: 'planks', floor: 'flagstone' },
+  // the big free-for-all maps: market town (plaster, brick, crates, cobbles), village (sandbrick, mossy brick, planks, dirt), harbor (steel, rust, hazard stripes)
+  dustbazaar: { pack: 'dust.pak', wall: 'plasterx', wallDark: 'brick', sand: 'crate', sandDark: 'plywood', floor: 'cobble' },
+  dustvillage: { pack: 'kit.pak', wall: 'sandbrick', wallDark: 'mossbrick', sand: 'planks', sandDark: 'dirt', floor: 'cobble' },
+  dustharbor: { pack: 'dust.pak', wall: 'steelb', wallDark: 'rust', sand: 'steelhazard', sandDark: 'steel', floor: 'rock' },
   dustcobble: { pack: 'dust.pak', wall: 'plaster', wallDark: 'brick', sand: 'cratedark', sandDark: 'plank', floor: 'cobble' },
 };
 

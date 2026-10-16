@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.29.14",
+  "date": "2026-10-16",
+  "at": "2026-10-16T15:00:00Z",
+  "title": "Three big free-for-all maps",
+  "changes": [
+   "Three new big free-for-all maps: Bazaar Square (a market town around a plaza), Cobble Row (narrow village lanes and a road that bends in from the corner) and Harbor Yard (container stacks, warehouses and a crane quay). Each is 120 to 145 metres across with several lanes, tunnels, overlooks, and cover close by wherever you stand.",
+   "Free-for-all spawns are fixed: nobody appears on top of another player any more. A respawn now picks a spot well away from everyone and out of enemy sight where it can, and a spot that was just used stays taken for a few seconds. If every spot is bad you get a little extra spawn protection.",
+   "Frozen Lake and Overgrown Ruins have more spawn points, so a full match no longer reuses the same ones."
+  ]
+ },
+ {
   "version": "0.29.13",
   "date": "2026-10-16",
   "at": "2026-10-16T12:00:00Z",
