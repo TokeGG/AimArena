@@ -232,6 +232,8 @@ export function handNum(side, key, k = 0) {
   const hv = slot().hands || {}, a = g(hv[side === 'r' ? 'handR' : 'handL']);
   return k > 0 ? a + (g(hv[side === 'r' ? 'handRReady' : 'handLReady']) - a) * Math.min(1, k) : a;
 }
+/** Whether this soldier's first-person arms bend (IK) to follow the hand numbers (off by default: the hand and forearm then move and turn as one rigid piece). */
+export const fpArmIk = () => !!(((slot().hands || {}).kin || {}).fpIk);
 /** One body's own grip offset, added on top of the pistol's placement (so a bulky body can hold it a bit differently). */
 export const GRIP_FIELDS = Object.fromEntries(['size', 'px', 'py', 'pz', 'rx', 'ry', 'rz'].map((k) => [k, [GUN_FIELDS[k][0].replace('Pistol', 'Grip'), GUN_FIELDS[k][1], GUN_FIELDS[k][2], GUN_FIELDS[k][3], GUN_FIELDS[k][4], 'This body only. ' + GUN_FIELDS[k][5]]]));
 
@@ -256,6 +258,7 @@ export const KIN_FIELDS = {
   torso: ['Back helps a far reach', 0, 1.5, 0.05, 1, 'How far the back leans and twists to help a far reach (0 keeps the back as animated).'],
   shrug: ['Shoulder shrug', 0, 1.5, 0.05, 1, 'How far the shoulder lifts and rolls forward for a far reach.'],
   head: ['Head keeps looking', 0, 1, 0.05, 0.85, 'How much the head keeps looking where it did while the back turns.'],
+  fpIk: ['First person: arm follows (IK)', 0, 1, 1, 0, 'Off: a first-person hand moves with its forearm as one piece. On: the arm bends to follow the hand.'],
 };
 
 /** Finger numbers (per hand): key -> [label, min, max, step, hint]. i m r p: index, middle, ring and little finger curl; t: thumb curl; o: thumb across the palm; s: spread. */
