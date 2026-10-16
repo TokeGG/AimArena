@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { AMMO_MAX,
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, AMMO_START, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
-  MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, spawnPoint,
+  MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, LOOK_PALETTES, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, HIT_R, HEAD_R, HEAD_Y, CROUCH_HEAD_Y, PLAYER_H, CROUCH_H, spawnPoint,
 } from '/sim.js';
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
 import { buildRifle, updateViewGun } from '/weapon.js';
@@ -2475,11 +2475,53 @@ function step() {
   }
 }
 
+/** Where this shot would hit a drawn enemy, judged against the bodies as they are on screen with the same routine the server uses (so the tracer ends where the crosshair was). Returns the distance or Infinity. */
+function predictShotT(ox, oy, oz, dx, dy, dz, maxT) {
+  let best = Infinity;
+  if (!latest) return best;
+  for (const [id, ent] of ents) {
+    const pd = latest.byId[id];
+    if (!pd || id === myId || pd.hid || !pd.a || !ent.group.visible || (!inFfa && pd.tm === myTeam) || pd.dcy) continue;
+    const r = rayPlayer(ox, oy, oz, dx, dy, dz, { x: ent.x, y: ent.y, z: ent.z, crouch: !!(pd.sf & 16) });
+    if (r && r.t < best && r.t < maxT) best = r.t;
+  }
+  return best;
+}
+
+// Dev option "Show hit volumes": draws what counts as a hit on every enemy (body cylinder and head sphere, from the same numbers the shot routine uses).
+let hitVolOn = store.get('hitvol', false);
+window.__setHitVol = (on) => { hitVolOn = !!on; store.set('hitvol', hitVolOn); };
+const hitVols = new Map(); // player id -> { body, head }
+const hitVolMat = new THREE.MeshBasicMaterial({ color: 0x3df2ff, wireframe: true, transparent: true, opacity: 0.7, depthTest: false });
+const hitVolHeadMat = new THREE.MeshBasicMaterial({ color: 0xff4a4a, wireframe: true, transparent: true, opacity: 0.85, depthTest: false });
+function updateHitVolumes() {
+  for (const [id, v] of hitVols) if (!hitVolOn || !ents.has(id) || !ents.get(id).group.visible) { scene.remove(v.body); scene.remove(v.head); v.body.geometry.dispose(); v.head.geometry.dispose(); hitVols.delete(id); }
+  if (!hitVolOn || !latest) return;
+  for (const [id, ent] of ents) {
+    const pd = latest.byId[id];
+    if (!pd || id === myId || !pd.a || !ent.group.visible || pd.hid) continue;
+    const crouch = !!(pd.sf & 16), top = crouch ? CROUCH_H : PLAYER_H, headY = crouch ? CROUCH_HEAD_Y : HEAD_Y;
+    let v = hitVols.get(id);
+    const key = `${HIT_R}|${HEAD_R}|${crouch ? 1 : 0}|${HEAD_Y}|${CROUCH_HEAD_Y}|${CROUCH_H}`;
+    if (v && v.key !== key) { scene.remove(v.body); scene.remove(v.head); v.body.geometry.dispose(); v.head.geometry.dispose(); v = null; }
+    if (!v) {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(HIT_R, HIT_R, headY, 12, 1, true), hitVolMat);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(HEAD_R, 10, 8), hitVolHeadMat);
+      body.renderOrder = head.renderOrder = 999;
+      scene.add(body); scene.add(head);
+      v = { body, head, key }; hitVols.set(id, v);
+    }
+    v.body.position.set(ent.x, ent.y + headY / 2, ent.z);
+    v.head.position.set(ent.x, ent.y + top - HEAD_R, ent.z);
+  }
+}
+
 function localSkillShot(id) {
   const [dx, dy, dz] = lookDir(yaw, pitch);
   const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
   if (!Number.isFinite(t)) t = 80;
+  t = Math.min(t, predictShotT(ex, ey, ez, dx, dy, dz, t));
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   const start = [ex + rx * 0.25 + dx * 0.7, ey - 0.22 + dy * 0.7, ez + rz * 0.25 + dz * 0.7];
   addTracer(start, [ex + dx * t, ey + dy * t, ez + dz * t], SKILL_COLOR[id] || 0xffffff, 0.3, 0.035);
@@ -2508,6 +2550,7 @@ function localShot() {
   const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
   if (!Number.isFinite(t)) t = 80;
+  t = Math.min(t, predictShotT(ex, ey, ez, dx, dy, dz, t));
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   const start = [ex + rx * 0.25 + dx * 0.7, ey - 0.22 + dy * 0.7, ez + rz * 0.25 + dz * 0.7];
   const bindShot = (meBf & 8) !== 0, overShot = (meBf & 4) !== 0;
@@ -2749,6 +2792,7 @@ function render(dt, now) {
   for (const [id, ent] of ents) {
     if (!seen.has(id)) { disposeEntity(ent); ents.delete(id); }
   }
+  updateHitVolumes();
   if (kc) {
     spectateTarget = ents.get(kc.killer) || null;
   } else if (spec) {
