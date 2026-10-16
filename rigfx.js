@@ -114,15 +114,25 @@ export const FX_INFO = {
   } },
 };
 let values = {};
-let gunValues = {}, gunReadyValues = {};
+const BODY_IDS = ['urban', 'tactical', 'raider', 'shadow'];
+/** Each soldier keeps its own pistol, first-person hand and muzzle-flash numbers: { id: { gun, gunReady, handR, … } }. `activeBody` is the soldier whose numbers gunNum / handNum read (the one the local player
+ *  plays as, or the one being edited). */
+let bodyData = {}, activeBody = 'urban';
+export const setActiveBody = (id) => { activeBody = BODY_IDS.includes(id) ? id : 'urban'; };
+export const getActiveBody = () => activeBody;
+/** Install one soldier's saved numbers (its cleaned store). */
+export function setBodyNumbers(id, cfg) { const s = (bodyData[id] ||= {}); s.gun = (cfg && cfg.gun) || {}; s.gunReady = (cfg && cfg.gunReady) || {}; s.hands = cfg || {}; }
+export const clearBodyNumbers = () => { bodyData = {}; };
+const slot = () => (bodyData[activeBody] ||= {});
+
 /** The pistol's numbers (GUN_FIELDS) as saved for the one-handed hold (`v`) and for the skill-ready two-handed hold (`vr`); weapon.js reads the muzzle flash and first-person
  *  numbers, knight.js the hand placement. Each state keeps its own, so an edit in one never changes the other. */
-export function setGun(v, vr) { gunValues = v && typeof v === 'object' ? v : {}; gunReadyValues = vr && typeof vr === 'object' ? vr : {}; }
-export const getGun = () => gunValues;
-export const getGunReady = () => gunReadyValues;
+export function setGun(v, vr) { const s = slot(); s.gun = v && typeof v === 'object' ? v : {}; s.gunReady = vr && typeof vr === 'object' ? vr : {}; }
+export const getGun = () => slot().gun || {};
+export const getGunReady = () => slot().gunReady || {};
 const gn = (o, key) => { const v = o[key]; return typeof v === 'number' && Number.isFinite(v) ? v : GUN_FIELDS[key][4]; };
 /** A number of the pistol at grip amount `k` (0 = one hand, 1 = both hands): the two states blended, so nothing pops when the other hand comes up. */
-export function gunNum(key, k = 0) { const a = gn(gunValues, key); return k > 0 ? a + (gn(gunReadyValues, key) - a) * Math.min(1, k) : a; }
+export function gunNum(key, k = 0) { const a = gn(getGun(), key); return k > 0 ? a + (gn(getGunReady(), key) - a) * Math.min(1, k) : a; }
 /** Replace the saved numbers ({ running: { lean: 1.2 } }); anything missing or out of range falls back to 1. */
 export function setFx(v) { values = v && typeof v === 'object' ? v : {}; }
 export function getFx() { return values; }
@@ -181,7 +191,7 @@ export const HOLD_FIELDS = {
   // the one-handed hold (no skill ready): right arm only; knight.js should read these into hold.rest.r in place of PISTOL_REST.r
   r1x: ['One-handed: arm forward / back', -2.2, 1, 0.01, -1.45, ''], r1z: ['One-handed: arm in / out', -1.2, 1.2, 0.01, 0.5, ''], r1e: ['One-handed: elbow bend', -2.4, 0.4, 0.01, -0.15, ''],
 };
-/** The pistol itself, in the hand (the same for every body): size (1 = as built), nudges in metres, turns in degrees, and where the muzzle flash appears. */
+/** The pistol itself, in the hand (each body has its own): size (1 = as built), nudges in metres, turns in degrees, and where the muzzle flash appears. */
 export const GUN_FIELDS = {
   size: ['Pistol size', 0.4, 2.5, 0.01, 1, 'Scales the pistol in the hand.'],
   px: ['Pistol sideways (m)', -0.6, 0.6, 0.002, 0, 'Moves the pistol to the left or right of the palm.'],
@@ -214,14 +224,13 @@ export const HAND_FIELDS = {
   curl: ['Finger curl', -1, 1.5, 0.02, 0, 'How far the fingers wrap round the grip (0 is the default hold).'],
   thumb: ['Thumb curl', -1, 1.5, 0.02, 0, 'How far the thumb folds in (0 is the default hold).'],
 };
-let handValues = {};
-/** The saved hand numbers ({ handR, handL, handRReady, handLReady }), for viewmodel.js. */
-export function setHands(v) { handValues = v && typeof v === 'object' ? v : {}; }
+/** The saved hand numbers of a soldier ({ handR, handL, handRReady, handLReady }), for viewmodel.js. */
+export function setHands(v, id = activeBody) { (bodyData[id] ||= {}).hands = v && typeof v === 'object' ? v : {}; }
 /** A hand number at grip amount k (0 one-handed, 1 skill ready): side 'r' or 'l'. */
 export function handNum(side, key, k = 0) {
   const g = (o) => { const v = o && o[key]; return typeof v === 'number' && Number.isFinite(v) ? v : HAND_FIELDS[key][4]; };
-  const a = g(handValues[side === 'r' ? 'handR' : 'handL']);
-  return k > 0 ? a + (g(handValues[side === 'r' ? 'handRReady' : 'handLReady']) - a) * Math.min(1, k) : a;
+  const hv = slot().hands || {}, a = g(hv[side === 'r' ? 'handR' : 'handL']);
+  return k > 0 ? a + (g(hv[side === 'r' ? 'handRReady' : 'handLReady']) - a) * Math.min(1, k) : a;
 }
 /** One body's own grip offset, added on top of the pistol's placement (so a bulky body can hold it a bit differently). */
 export const GRIP_FIELDS = Object.fromEntries(['size', 'px', 'py', 'pz', 'rx', 'ry', 'rz'].map((k) => [k, [GUN_FIELDS[k][0].replace('Pistol', 'Grip'), GUN_FIELDS[k][1], GUN_FIELDS[k][2], GUN_FIELDS[k][3], GUN_FIELDS[k][4], 'This body only. ' + GUN_FIELDS[k][5]]]));
@@ -325,9 +334,13 @@ export function cleanRig(raw) {
 }
 /** Older saves had one set of body-part, grip and pistol numbers for every pose. Give the skill-ready state a copy of them once, so both states start the same and are independent from then on. */
 export function migrateAnim(raw) {
-  if (!raw || typeof raw !== 'object' || raw.v2) return raw;
+  if (!raw || typeof raw !== 'object' || raw.v3) return raw;
   const out = JSON.parse(JSON.stringify(raw)); const one = (o) => { if (!o || typeof o !== 'object' || o.ready) return; const r = {}; if (o.bones) r.bones = JSON.parse(JSON.stringify(o.bones)); if (o.grip) r.grip = JSON.parse(JSON.stringify(o.grip)); if (Object.keys(r).length) o.ready = r; };
-  one(out); for (const l of Object.values(out.looks || {})) one(l);
-  if (out.gun && !out.gunReady) out.gunReady = JSON.parse(JSON.stringify(out.gun));
-  out.v2 = 1; return out;
+  if (!raw.v2) { one(out); for (const l of Object.values(out.looks || {})) one(l); if (out.gun && !out.gunReady) out.gunReady = JSON.parse(JSON.stringify(out.gun)); }
+  // v3: the pistol, first-person hand and flash numbers were shared by every soldier; now each soldier has its own copy (so an edit changes only the soldier being edited)
+  const shared = {}; for (const k of PER_BODY_KEYS) if (out[k]) shared[k] = out[k];
+  if (Object.keys(shared).length) { out.looks ||= {}; for (const id of BODY_IDS.slice(1)) { const l = (out.looks[id] ||= {}); for (const [k, v] of Object.entries(shared)) if (!l[k]) l[k] = JSON.parse(JSON.stringify(v)); } }
+  out.v2 = 1; out.v3 = 1; return out;
 }
+/** The numbers each soldier owns on its own (besides its body parts, pose, style, hold and grip). */
+export const PER_BODY_KEYS = ['gun', 'gunReady', 'handR', 'handL', 'handRReady', 'handLReady'];

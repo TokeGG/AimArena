@@ -69,7 +69,7 @@ import { cleanWallPiece, MAX_PIECES, LEGACY_MAPS } from './maps.js';
 export function cleanAnim(rawIn) {
   const out = {};
   if (!rawIn || typeof rawIn !== 'object') return out;
-  const raw = migrateAnim(rawIn), had = !!rawIn.v2, moved = raw !== rawIn && (raw.ready || raw.gunReady || Object.values(raw.looks || {}).some((l) => l && l.ready));
+  const raw = migrateAnim(rawIn), had = !!rawIn.v2 || !!rawIn.v3, moved = raw !== rawIn && (raw.ready || raw.gunReady || Object.values(raw.looks || {}).some((l) => l && l.ready));
   for (const [k, [lo, hi]] of Object.entries(ANIM_KEYS)) if (raw[k] !== undefined && raw[k] !== null) out[k] = num(raw[k], lo, hi, undefined);
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   // the rigged warrior's numbers: { fx: { running: { lean: 1.2 } } }, each kept inside its bounds (the same ones rigfx.js uses)
@@ -83,7 +83,8 @@ export function cleanAnim(rawIn) {
   }
   Object.assign(out, cleanRig(raw));
   { const cs = cleanClipSlots(raw.clips); if (Object.keys(cs).length) out.clips = cs; } // which uploaded clip plays in which slot (the server drops slots whose clip is gone)
-  if (had || moved) out.v2 = 1; // the skill-ready numbers are their own from here on (see rigfx.js migrateAnim)
+  if (had || moved) out.v2 = 1;
+  if (out.v2 && (raw.v3 || moved || had)) out.v3 = 1; // the skill-ready numbers are their own from here on (see rigfx.js migrateAnim)
   if (raw.looks && typeof raw.looks === 'object') {
     const looks = {};
     for (const id of ['tactical', 'raider', 'shadow']) { const c = cleanRig(raw.looks[id]); if (Object.keys(c).length) looks[id] = c; }

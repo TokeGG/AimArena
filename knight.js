@@ -7,7 +7,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
 import { phaseRate } from './rigloco.js';
-import { setFx, setGun, setHands, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, KIN_FIELDS, fingerNums, FINGER_BIAS } from './rigfx.js';
+import { setFx, setBodyNumbers, clearBodyNumbers, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, KIN_FIELDS, fingerNums, FINGER_BIAS } from './rigfx.js';
 import { Kinetic, fkWrist, fkElbow, poleFromElbow, findFingers, poseFingers, defaultPole, matFrom, eulerDegToQ } from './rigkin.js';
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
@@ -138,9 +138,8 @@ export function applyKnightAnim(anim) {
   setFx(anim && anim.fx);
   setClipSlots(anim && anim.clips); // animation clips a dev uploaded, an optional override per state (clipplay.js)
   knightCfgs = { urban: cleanRig(anim) };
-  setGun(knightCfgs.urban.gun, knightCfgs.urban.gunReady);
-  setHands(knightCfgs.urban);
   for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
+  clearBodyNumbers(); for (const id of ['urban', 'tactical', 'raider', 'shadow']) setBodyNumbers(id, knightCfgs[id] || {}); // each soldier has its own pistol, hand and flash numbers
 }
 const RAD = Math.PI / 180;
 /** The animator's options and per-bone adjustments from a body-parts config (degrees in, radians out). */
@@ -177,10 +176,10 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   new THREE.Matrix4().copy(bones.hand_r.matrixWorld).invert().multiply(new THREE.Matrix4().makeTranslation(at.x, at.y, at.z)).decompose(hand.position, hand.quaternion, hand.scale);
   bones.hand_r.add(hand);
   // the pistol's placement in the palm: the dev's global numbers plus this body's own grip offset, on a group inside the hand group (the gun is added to it)
-  const gv = (k) => (cfg.gun && cfg.gun[k] !== undefined ? cfg.gun[k] : !cfg.shipped && knightCfgs.urban?.gun?.[k] !== undefined ? knightCfgs.urban.gun[k] : GUN_FIELDS[k][4]), fit = (k) => (BODIES[key] && BODIES[key].gripFit && BODIES[key].gripFit[k]) || GRIP_FIELDS[k][4], pv = (k) => (cfg.grip && cfg.grip[k] !== undefined ? cfg.grip[k] : fit(k));
+  const gv = (k) => (cfg.gun && cfg.gun[k] !== undefined ? cfg.gun[k] : GUN_FIELDS[k][4]), fit = (k) => (BODIES[key] && BODIES[key].gripFit && BODIES[key].gripFit[k]) || GRIP_FIELDS[k][4], pv = (k) => (cfg.grip && cfg.grip[k] !== undefined ? cfg.grip[k] : fit(k));
   const palm = new THREE.Group(); hand.add(palm);
   // the pistol's place in the palm for the one-handed hold and for the two-handed (skill ready) hold, each its own numbers; poseKnight blends them by how far the other hand is on the grip
-  const gvR = (k) => (cfg.gunReady && cfg.gunReady[k] !== undefined ? cfg.gunReady[k] : !cfg.shipped && knightCfgs.urban?.gunReady?.[k] !== undefined ? knightCfgs.urban.gunReady[k] : GUN_FIELDS[k][4]), pvR = (k) => (cfg.ready && cfg.ready.grip && cfg.ready.grip[k] !== undefined ? cfg.ready.grip[k] : fit(k));
+  const gvR = (k) => (cfg.gunReady && cfg.gunReady[k] !== undefined ? cfg.gunReady[k] : GUN_FIELDS[k][4]), pvR = (k) => (cfg.ready && cfg.ready.grip && cfg.ready.grip[k] !== undefined ? cfg.ready.grip[k] : fit(k));
   const palmNums = (g, p) => [g('px') + p('px'), g('py') + p('py'), g('pz') + p('pz'), g('rx') + p('rx'), g('ry') + p('ry'), g('rz') + p('rz'), g('size') * p('size')];
   const palmRest = palmNums(gv, pv), palmReady = palmNums(gvR, pvR);
   const setPalm = (n) => { palm.position.set(n[0], n[1], n[2]); palm.rotation.set(n[3] * (Math.PI / 180), n[4] * (Math.PI / 180), n[5] * (Math.PI / 180)); palm.scale.setScalar(n[6]); };

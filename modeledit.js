@@ -7,7 +7,7 @@ import { slotInfo } from './clipdata.js';
 export const BODY_IDS = ['urban', 'tactical', 'raider', 'shadow'];
 export const BODY_NAMES = { urban: 'Urban Enforcer', tactical: 'Tactical Enforcer', raider: 'Raider', shadow: 'Shadow Attacker' };
 /** What each section of a body's numbers is called (the pistol and animation numbers are shared by all bodies). */
-export const SECTION_NAMES = { bones: 'Body parts', pose: 'Pose', style: 'Style', hold: 'Gun hold', grip: 'Grip offset', ik: 'Hand and foot targets (IK)', fingers: 'Fingers', kin: 'Kinetic options', ready: 'Skill-ready body parts, grip, targets and fingers' };
+export const SECTION_NAMES = { bones: 'Body parts', pose: 'Pose', style: 'Style', hold: 'Gun hold', grip: 'Grip offset', ik: 'Hand and foot targets (IK)', fingers: 'Fingers', kin: 'Kinetic options', gun: 'Pistol (one hand)', gunReady: 'Pistol (skill ready)', handR: 'Right hand (first person)', handL: 'Left hand (first person)', handRReady: 'Right hand (first person, skill ready)', handLReady: 'Left hand (first person, skill ready)', ready: 'Skill-ready body parts, grip, targets and fingers' };
 export const STATES = [['rest', 'One-handed hold'], ['ready', 'Skill ready (two hands)']];
 export const SECTIONS = Object.keys(SECTION_NAMES);
 const BONES = BONE_GROUPS.flatMap(([, l]) => l);
@@ -110,24 +110,24 @@ export function mirrorAll(anim, id, from = 'l') {
 /** Put the chosen sections of one body onto all the others. */
 export function applyToAll(anim, fromId, sections = SECTIONS) { const clip = copyBody(anim, fromId, sections); for (const id of BODY_IDS) if (id !== fromId) pasteBody(anim, id, clip, sections); }
 export function resetBody(anim, id, sections = SECTIONS) {
-  if (sections.includes('grip')) resetPistol(anim); // the pistol's own placement goes with the grip
   const s = id === 'urban' ? anim : (anim.looks || {})[id];
   if (s) for (const k of sections) delete s[k];
   if (id !== 'urban' && anim.looks) { if (anim.looks[id] && !Object.keys(anim.looks[id]).length) delete anim.looks[id]; if (!Object.keys(anim.looks).length) delete anim.looks; }
 }
-/** Clear the pistol's placement in the hand: its own numbers and every body's grip offset (the first-person numbers and the flash point stay). */
-export function resetPistol(anim) {
-  for (const n of ['gun', 'gunReady']) if (anim[n]) { for (const k of Object.keys(anim[n])) if (k[0] !== 'f' && k[0] !== 'v') delete anim[n][k]; if (!Object.keys(anim[n]).length) delete anim[n]; }
-  for (const id of BODY_IDS) { const s = id === 'urban' ? anim : (anim.looks || {})[id]; if (s) { delete s.grip; if (s.ready) delete s.ready.grip; } }
+/** Clear the pistol's placement in this soldier's hand: its own numbers and its grip offset (its first-person numbers and the flash point stay). */
+export function resetPistol(anim, id = 'urban') {
+  const s = id === 'urban' ? anim : (anim.looks || {})[id]; if (!s) return;
+  for (const n of ['gun', 'gunReady']) if (s[n]) { for (const k of Object.keys(s[n])) if (k[0] !== 'f' && k[0] !== 'v') delete s[n][k]; if (!Object.keys(s[n]).length) delete s[n]; }
+  delete s.grip; if (s.ready) delete s.ready.grip;
   pruneEmpty(anim);
 }
-export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id); delete anim.gun; delete anim.gunReady; for (const h of ['handR', 'handL', 'handRReady', 'handLReady']) delete anim[h]; }
-/** Copy one state's body-part and grip numbers (this body) and the pistol's numbers onto the other state: only when asked for. */
+export function resetAll(anim) { for (const id of BODY_IDS) resetBody(anim, id); }
+/** Copy one state's body-part, grip, pistol and target numbers (this soldier) onto the other state: only when asked for. */
 export function copyState(anim, id, from, to) {
   const s = bodyStore(anim, id), src = from === 'ready' ? s.ready || {} : s, dst = to === 'ready' ? (s.ready ||= {}) : s;
   for (const k of ['bones', 'grip', 'ik', 'fingers']) { if (src[k]) dst[k] = clone(src[k]); else delete dst[k]; }
   const g = from === 'ready' ? 'gunReady' : 'gun', h = to === 'ready' ? 'gunReady' : 'gun';
-  if (anim[g]) anim[h] = clone(anim[g]); else delete anim[h];
+  if (s[g]) s[h] = clone(s[g]); else delete s[h];
 }
 export const bodyEdited = (anim, id) => { const s = id === 'urban' ? anim : (anim.looks || {})[id]; return !!s && SECTIONS.some((k) => s[k] && Object.keys(s[k]).length); };
 
