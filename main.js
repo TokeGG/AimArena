@@ -15,6 +15,8 @@ import { autoWindows } from '/windows.js';
 import { loadAssets, ensureSounds, customBody, customGun, customSfx, wrapSfx, gateSfx, soundMuted, assetVer, state as assetState } from '/assets.js';
 import { hudViewmodel, hudEditing, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon, openPlateEditor, plateProfile, plateVersion, plateWorld, drawPlate, PLATE_CW, PLATE_CH, PLATE_AY } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
+import { initFx, updateFx, setFxQuality, setFxReduced, clearParticles, addFire, removeFire, fx as fxState } from '/firefx.js';
+import { initSkillFx, setVfx, skillSpell, skillTarget, skillTrail, skillMuzzle, overShot, skillColor, skillCss, zoneTick, firePoolLanded, previewSkill, playerAura, sweepAuras, dropAura, ropeTick, ringFx } from '/skillfx.js';
 import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from '/exelink.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
@@ -891,7 +893,7 @@ function enterMap(id) {
   worldMapId = id;
   applyQuality();
 }
-function applyQuality() { setCharacterDetail(cfg.quality === 'low' ? 0.55 : 1); world.setQuality(renderer, cfg.quality); resize(); }
+function applyQuality() { setFxQuality(cfg.quality); setCharacterDetail(cfg.quality === 'low' ? 0.55 : 1); world.setQuality(renderer, cfg.quality); resize(); }
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -937,6 +939,23 @@ function applyViewmodelHud() {
   for (const x of vmMats) { const c = x.glove ? v.hand : v.sleeve; if (x.base) x.m.color.copy(x.base); if (x.base) { if (c) x.m.color.set(c); } else x.m.color.set(c || (x.glove ? 0x17181a : vmSleeve0)); } // the real arms keep their own colours unless the editor sets one
   gun.userData.hudHide = v.hide;
 }
+// A soft glow at the muzzle while a skill is armed (in the skill's colour); the over-charged shot and bind / barbed windows glow too.
+let armGlow = null;
+function updateArmGlow(now) {
+  if (!armGlow) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    armGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false }));
+    armGlow.renderOrder = 30; armGlow.visible = false;
+  }
+  const id = meAlive && meArmed >= 0 ? meLoadout[meArmed] : (meBf & 4) ? 'overcharge' : (meBf & 8) ? 'bind' : (meBf & 2) ? 'barbed' : '';
+  if (!id || fxState.reduced || !gunRifle) { armGlow.visible = false; return; }
+  if (armGlow.parent !== gunRifle) { gunRifle.add(armGlow); }
+  const f = gunRifle.userData.flash; if (f) armGlow.position.copy(f.position);
+  armGlow.material.color.setHex(skillColor(id)); armGlow.visible = true;
+  const p = 0.8 + 0.2 * Math.sin(now / 110);
+  armGlow.scale.setScalar(0.16 * p); armGlow.material.opacity = 0.55 + 0.25 * p;
+}
 /** The gun's per-frame motion: idle sway, recoil (kick), the muzzle flash and the support hand (comes up when a skill is ready, or always / never as set in the HUD editor). */
 function updateViewmodel(dt, now, anyReady) {
   kick = Math.max(0, kick - dt * 0.5);
@@ -946,6 +965,7 @@ function updateViewmodel(dt, now, anyReady) {
   gun.position.set(GUN_X + Math.sin(t * 1.3) * 0.0018 * sw, GUN_Y + Math.sin(t * 1.9 + 1) * 0.0022 * sw, GUN_Z + kick * 2 * v.rec);
   gun.rotation.set(GUN_RX0 + v.pitch + kick * 3.2 * v.rec + Math.sin(t * 1.1) * 0.004 * sw, GUN_RY0 + v.yaw + Math.sin(t * 0.8) * 0.005 * sw, GUN_RZ0 + v.roll); // the muzzle climbs with each shot
   gun.userData.flash.visible = flashT > 0;
+  updateArmGlow(now);
   vmReadyK += ((v.left === 'always' ? 1 : v.left === 'off' ? 0 : anyReady ? 1 : 0) - vmReadyK) * Math.min(1, dt * 12);
   updateViewGun(gunRifle, vmReadyK); // the dev's one-handed and two-handed pistol numbers, blended with the other hand coming up
   if (vmRig && vmHands.visible) vmRig.update(vmReadyK, t); // the real arms take the hold (same animator as the third-person body)
@@ -1003,10 +1023,34 @@ function drawFrame(showGun) {
 
 // ------------------------------------------------------------------ entities
 const ents = new Map();
-const shieldGeo = new THREE.SphereGeometry(1.15, 20, 14);
+const shieldGeo = new THREE.SphereGeometry(1.15, 24, 16);
+/** The shield bubble: a hex pattern that glows at the rim (so the middle stays clear to see through) and ripples where it was hit. */
+function shieldMaterial() {
+  const c = new THREE.Color(skillColor('shield'));
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uHitT: { value: 9 }, uHitA: { value: 0 }, uCol: { value: c } },
+    vertexShader: 'varying vec3 vN; varying vec3 vO; varying vec3 vV; void main() { vO = normal; vN = normalize(mat3(modelMatrix) * normal); vec4 wp = modelMatrix * vec4(position, 1.0); vV = normalize(cameraPosition - wp.xyz); gl_Position = projectionMatrix * viewMatrix * wp; }',
+    fragmentShader: `uniform float uTime; uniform float uHitT; uniform float uHitA; uniform vec3 uCol; varying vec3 vN; varying vec3 vO; varying vec3 vV;
+      float hexd(vec2 p) { p = abs(p); return max(dot(p, vec2(0.866025, 0.5)), p.y); }
+      void main() {
+        float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+        vec2 q = vec2(atan(vO.z, vO.x) * 2.5465, vO.y * 4.2);
+        vec2 r = vec2(1.0, 1.7320508); vec2 h = r * 0.5;
+        vec2 a = mod(q, r) - h; vec2 b = mod(q - h, r) - h;
+        float d = min(hexd(a), hexd(b)) * 2.0;
+        float line = smoothstep(0.78, 0.97, d);
+        float sh = 0.5 + 0.5 * sin(uTime * 2.0 + vO.y * 5.0);
+        vec3 hd = vec3(cos(uHitA), 0.0, sin(uHitA));
+        float rip = max(0.0, 1.0 - uHitT * 1.8) * smoothstep(0.35, 0.0, abs(acos(clamp(dot(normalize(vN), hd), -1.0, 1.0)) - uHitT * 2.4));
+        float a2 = 0.05 + fres * 0.42 + line * (0.1 + fres * 0.5 + 0.1 * sh) + rip * 0.7;
+        gl_FragColor = vec4(uCol * (0.7 + rip + fres * 0.6), min(0.85, a2));
+      }`,
+    transparent: true, depthWrite: false, side: THREE.FrontSide,
+  });
+}
 const auraGeo = new THREE.SphereGeometry(0.95, 16, 12);
 const glowMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
-const AURA_MATS = { burn: glowMat(0xff6a1a, 0.32), bleed: glowMat(0xd01030, 0.3), slow: glowMat(0x6ab8ff, 0.28) };
+const AURA_MATS = { burn: glowMat(0xff6a1a, 0.08), bleed: glowMat(0xd01030, 0.08), slow: glowMat(0x6ab8ff, 0.1) }; // faint body tint; the flames, drips and frost are particles (skillfx.js)
 const discGeo = new THREE.CircleGeometry(0.62, 24);
 const rootGeo = new THREE.RingGeometry(0.55, 0.75, 28);
 const rootMat = new THREE.MeshBasicMaterial({ color: 0xb36bff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
@@ -1051,7 +1095,7 @@ function makeEntity(pd) {
     g.position.set(0.3, 1.02, -0.3);
     group.add(g);
   }
-  const shield = new THREE.Mesh(shieldGeo, new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.22, depthWrite: false }));
+  const shield = new THREE.Mesh(shieldGeo, shieldMaterial());
   shield.position.y = 0.9;
   shield.visible = false;
   group.add(shield);
@@ -1181,19 +1225,8 @@ const zoneMeshes = new Map();
 const zoneDiscGeo = new THREE.CircleGeometry(1, 40);
 const smokeGeo = new THREE.SphereGeometry(1, 10, 8);
 const zoneEdgeGeo = new THREE.RingGeometry(0.92, 1, 40);
-// Fire Pool flames: MMO's fire flipbook (fx/fire-sheet.webp, 5 x 5 frames of flame on black, drawn additively); the plain cone is used until it has loaded
-let fireSheet = null;
-try { new THREE.TextureLoader().load('/fx/fire-sheet.webp', (t) => { t.colorSpace = THREE.SRGBColorSpace; fireSheet = t; }); } catch { /* cones stay */ }
-const fireSprite = () => {
-  const t = fireSheet.clone(); t.needsUpdate = true; t.repeat.set(0.2, 0.2);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-  sp.userData.sprite = true; sp.scale.set(1.1, 1.5, 1);
-  return sp;
-};
-const flameGeo = new THREE.ConeGeometry(0.22, 1, 6);
 const zoneDiscMat = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
 const zoneEdgeMat = new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
-const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa21f, transparent: true, opacity: 0.8, depthWrite: false });
 function syncZones(zn) {
   const ids = new Set();
   for (const z of zn) {
@@ -1247,16 +1280,8 @@ function syncZones(zn) {
       const edge = new THREE.Mesh(zoneEdgeGeo, zoneEdgeMat);
       edge.rotation.x = -Math.PI / 2; edge.position.y = 0.05; edge.scale.set(z.r, z.r, 1);
       group.add(disc, edge);
+      group.userData.fire = addFire({ kind: 'zone', x: z.x, y: 0.05, z: z.z, r: z.r, size: 1, i: 1 }); // flames, glow and embers (firefx.js)
       const flames = [];
-      const count = Math.max(4, Math.round(z.r * 3));
-      for (let i = 0; i < count; i++) {
-        const f = fireSheet ? fireSprite() : new THREE.Mesh(flameGeo, flameMat);
-        const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * z.r * 0.85;
-        f.position.set(Math.cos(a) * d, 0.3, Math.sin(a) * d);
-        f.userData.phase = Math.random() * 6.28;
-        group.add(f);
-        flames.push(f);
-      }
       group.position.set(z.x, 0, z.z);
       group.userData.flames = flames;
       scene.add(group);
@@ -1264,30 +1289,26 @@ function syncZones(zn) {
       zoneMeshes.set(z.id, m);
     }
     m.userData.t = z.t;
+    const zd = m.userData.zd || (m.userData.zd = { x: z.x, z: z.z, r: z.r, k: z.k, t: 0, fxAcc: 0 });
+    zd.t = z.t;
   }
   for (const [id, m] of zoneMeshes) {
-    if (!ids.has(id)) { scene.remove(m); zoneMeshes.delete(id); }
+    if (!ids.has(id)) { scene.remove(m); if (m.userData.fire) removeFire(m.userData.fire); zoneMeshes.delete(id); }
   }
 }
+let zoneLast = 0, armCss = '';
+const ropeTmp = [0, 0, 0];
+const ropePos = (id, out) => { const e = id === myId ? me : ents.get(id); if (!e) return false; out[0] = e.x; out[1] = e.y; out[2] = e.z; return true; };
 function animateZones(now) {
+  const zdt = Math.min(0.1, Math.max(0, (now - zoneLast) / 1000)); zoneLast = now;
   for (const m of zoneMeshes.values()) {
     if (m.userData.spin) m.userData.spin.forEach((s, i) => { const f = (now / 900 + i / 3) % 1, rr = m.userData.r * (1 - f); s.scale.set(rr, rr, 1); });
     if (m.userData.puffs) {
       for (const p of m.userData.puffs) p.position.y = p.userData.y0 + Math.sin(now / 700 + p.userData.phase) * 0.15;
       m.userData.mat.opacity = Math.min(0.9, m.userData.t > 1 ? 0.9 : m.userData.t * 0.9);
     }
-    for (const f of m.userData.flames) {
-      const s = 0.7 + 0.5 * Math.sin(now / 90 + f.userData.phase);
-      if (f.userData.sprite) { // flipbook: 25 frames, each flame at its own point in the loop
-        const fr = Math.floor(now / 55 + f.userData.phase * 4) % 25;
-        f.material.map.offset.set((fr % 5) * 0.2, 1 - 0.2 * (Math.floor(fr / 5) + 1));
-        f.scale.set(1.1, 1.3 * s + 0.4, 1);
-        f.position.y = 0.05 + (1.3 * s + 0.4) * 0.5;
-        continue;
-      }
-      f.scale.set(1, s, 1);
-      f.position.y = 0.05 + s * 0.5;
-    }
+    if (m.userData.fire) m.userData.fire.fade = Math.min(1, m.userData.t / 0.8); // the flames die down as the pool runs out
+    if (m.userData.zd) zoneTick(m.userData.zd, zdt, camera.position);
   }
   const pulse = 0.3 + 0.1 * Math.sin(now / 150);
   zoneDiscMat.opacity = pulse;
@@ -1355,17 +1376,7 @@ function killFx(id, x, y, z, teamCol) {
   });
 }
 
-function ring(x, y, z, color, maxR, dur, vertical = false) {
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
-  const m = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40), mat);
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(x, y + 0.05, z);
-  addEffect(m, dur, (f) => {
-    m.scale.setScalar(0.3 + maxR * f);
-    if (vertical) m.position.y = y + 0.05 + f * 1.8;
-    mat.opacity = 0.8 * (1 - f);
-  });
-}
+const ring = ringFx; // rings are pooled particles (skillfx.js)
 
 // Floating damage numbers (DOM, projected each frame) and the red damage-direction arc.
 const floaters = [];
@@ -1995,12 +2006,13 @@ function handleEvent(ev, d) {
     if (ev.id === myId) return;
     const shooter = d.byId[ev.id];
     if (ev.sk && (ev.sk === 'shockwave' || ev.sk === 'polymorph' || ev.sk === 'grapple')) return; // those draw their own beam
-    if (ev.sk) { addTracer([ev.ox, ev.oy - 0.25, ev.oz], [ev.ex, ev.ey, ev.ez], SKILL_COLOR[ev.sk] || 0xffffff, 0.3, 0.035); return; }
+    if (ev.sk) { skillTrail(ev.sk, ev.ox, ev.oy - 0.25, ev.oz, ev.ex, ev.ey, ev.ez, false); return; }
     addTracer([ev.ox, ev.oy - 0.25, ev.oz], [ev.ex, ev.ey, ev.ez], ev.oc ? 0xffd24a : ev.bd ? 0xb36bff : shooter ? colorOf(shooter.tm) : 0xffffff, ev.bd || ev.oc ? 0.25 : 0.1, ev.bd || ev.oc ? 0.03 : 0.012);
     const dist = Math.hypot(ev.ox - cam.x, ev.oz - cam.z);
     const vol = 0.04 * clamp(1 - dist / 60, 0, 1);
     if (vol > 0.002) SFX.shot(vol / 0.04 * 0.5);
   } else if (ev.k === 'hit') {
+    if (ev.tg === 'sh') { const vp1 = d.byId[ev.v], ap1 = d.byId[ev.a]; if (vp1) { const ang = ap1 ? Math.atan2(ap1.z - vp1.z, ap1.x - vp1.x) : 0; skillTarget('shieldhit', vp1.x, vp1.y, vp1.z, cam, ang); const en = ents.get(ev.v); if (en) { en.shHitT = performance.now() / 1000; en.shHitA = ang; } if (Math.hypot(vp1.x - cam.x, vp1.z - cam.z) < 30) beep(1300, 0.05, 'triangle', 0.02, -400); } }
     { // the victim's body flinches: thrown back from a shot in the front, pitched forward from one behind, twisted to the side it came from
       const vp0 = d.byId[ev.v], ap0 = d.byId[ev.a];
       if (vp0) {
@@ -2039,47 +2051,40 @@ function handleEvent(ev, d) {
     if (ev.v === myId && ev.a !== myId) startKillCam(ev.a);
   } else if (ev.k === 'spell') {
     castAt.set(ev.id, { t: performance.now() / 1000, s: ev.s });
-    if (ev.s === 'shockwave') {
-      addTracer([ev.ox, ev.oy - 0.25, ev.oz], [ev.ex, ev.ey, ev.ez], 0xffb347, 0.3, 0.05);
-      ring(ev.ex, ev.ey - 0.9, ev.ez, 0xffb347, 2.2, 0.4);
-      SFX.whoosh(250, 0.07); beep(110, 0.2, 'sine', 0.08, -50);
-    }
-    else if (ev.s === 'heal') { ring(ev.x, ev.y, ev.z, 0x4ade80, 1.2, 0.7, true); if (!csfx('heal')) beep(520, 0.25, 'sine', 0.06, 400); }
-    else if (ev.s === 'shield') { ring(ev.x, ev.y, ev.z, 0x7fe9ff, 1.4, 0.5); if (!csfx('shield')) beep(700, 0.2, 'triangle', 0.05, -300); }
-    else if (ev.s === 'dash') { ring(ev.x, ev.y, ev.z, 0xffffff, 1.6, 0.3); if (!csfx('dash')) beep(250, 0.15, 'sawtooth', 0.04, 400); }
-    else if (ev.s === 'nova') { ring(ev.x, ev.y, ev.z, 0x6ab8ff, ev.r + 0.5, 0.5); beep(180, 0.3, 'triangle', 0.07, 500); }
-    else if (ev.s === 'firepool') { ring(ev.tx, 0, ev.tz, 0xff7a1a, ev.r + 0.5, 0.6); beep(120, 0.35, 'sawtooth', 0.07, 200); }
-    else if (ev.s === 'bind') { ring(ev.x, ev.y, ev.z, 0xb36bff, 1.4, 0.5, true); beep(420, 0.1, 'triangle', 0.05, 200); }
-    else if (ev.s === 'pushback') {
-      ring(ev.x, ev.y, ev.z, 0xffb347, ev.r, 0.45);
-      ring(ev.x, ev.y + 0.9, ev.z, 0xffe0a0, ev.r * 0.7, 0.3);
-      beep(100, 0.3, 'sawtooth', 0.08, -40);
-    }
-    else if (ev.s === 'blink') { ring(ev.fx, ev.y, ev.fz, 0xb5e8ff, 1.6, 0.35); ring(ev.x, ev.y, ev.z, 0xb5e8ff, 1.6, 0.35, true); beep(900, 0.12, 'sine', 0.05, -500); }
-    else if (ev.s === 'grapple') { addTracer([ev.ox, ev.oy, ev.oz], [ev.ex, ev.ey, ev.ez], 0xd8d8d8, 0.4, 0.03); ring(ev.ex, ev.ey - 0.9, ev.ez, 0xffffff, 1.2, 0.3); beep(220, 0.18, 'square', 0.05, 300); }
-    else if (ev.s === 'smoke') { ring(ev.tx, 0, ev.tz, 0xc8ccd2, ev.r + 0.5, 0.5); beep(150, 0.25, 'triangle', 0.05, -60); }
-    else if (ev.s === 'decoy') { ring(ev.x, ev.y, ev.z, 0xe2b84a, 1.4, 0.4, true); beep(500, 0.1, 'triangle', 0.04, 150); }
-    else if (ev.s === 'slowtrap') { ring(ev.tx, 0, ev.tz, 0x6ab8ff, ev.r + 0.4, 0.4); SFX.trapPlace(); }
-    else if (ev.s === 'gravity') { ring(ev.tx, 0, ev.tz, 0xa070ff, ev.r + 0.5, 0.6); SFX.gravity(); }
-    else if (ev.s === 'overcharge') { ring(ev.x, ev.y, ev.z, 0xffd24a, 1.5, 0.5, true); SFX.overcharge(); }
-    else if (ev.s === 'polymorph') { addTracer([ev.ox, ev.oy - 0.25, ev.oz], [ev.ex, ev.ey, ev.ez], 0xff9be8, 0.3, 0.05); ring(ev.ex, ev.ey - 0.9, ev.ez, 0xff9be8, 1.8, 0.4); beep(700, 0.25, 'triangle', 0.07, -400); }
-    else if (ev.s === 'barbed') { ring(ev.x, ev.y, ev.z, 0xd01030, 1.5, 0.5, true); beep(200, 0.2, 'sawtooth', 0.05, -80); }
+    skillSpell(ev, ev.id === myId, cam);
+    if (ev.s === 'firepool') firePoolLanded(ev.tx, ev.tz, ev.r);
+    if (ev.s === 'shockwave') { SFX.whoosh(250, 0.07); beep(110, 0.2, 'sine', 0.08, -50); }
+    else if (ev.s === 'heal') { if (!csfx('heal')) beep(520, 0.25, 'sine', 0.06, 400); }
+    else if (ev.s === 'shield') { if (!csfx('shield')) beep(700, 0.2, 'triangle', 0.05, -300); }
+    else if (ev.s === 'dash') { if (!csfx('dash')) beep(250, 0.15, 'sawtooth', 0.04, 400); }
+    else if (ev.s === 'nova') { beep(180, 0.3, 'triangle', 0.07, 500); beep(1800, 0.12, 'sine', 0.03, -900); }
+    else if (ev.s === 'firepool') { beep(120, 0.35, 'sawtooth', 0.07, 200); }
+    else if (ev.s === 'bind') { beep(420, 0.1, 'triangle', 0.05, 200); }
+    else if (ev.s === 'pushback') { beep(100, 0.3, 'sawtooth', 0.08, -40); }
+    else if (ev.s === 'blink') { beep(900, 0.12, 'sine', 0.05, -500); }
+    else if (ev.s === 'grapple') { beep(220, 0.18, 'square', 0.05, 300); }
+    else if (ev.s === 'smoke') { beep(150, 0.25, 'triangle', 0.05, -60); }
+    else if (ev.s === 'decoy') { beep(500, 0.1, 'triangle', 0.04, 150); }
+    else if (ev.s === 'slowtrap') { SFX.trapPlace(); }
+    else if (ev.s === 'gravity') { SFX.gravity(); }
+    else if (ev.s === 'overcharge') { SFX.overcharge(); }
+    else if (ev.s === 'polymorph') { beep(700, 0.25, 'triangle', 0.07, -400); }
+    else if (ev.s === 'barbed') { beep(200, 0.2, 'sawtooth', 0.05, -80); }
   } else if (ev.k === 'trapped') {
-    ring(ev.x, 0, ev.z, 0x6ab8ff, 2.4, 0.4); SFX.trap();
+    skillTarget('trapped', ev.x, 0, ev.z, cam); SFX.trap();
   } else if (ev.k === 'marked') {
-    const v = d.byId[ev.v]; if (v) ring(v.x, v.y, v.z, 0xffd24a, 1.4, 0.4, true);
-    if (v) SFX.mark();
+    const v = d.byId[ev.v]; if (v) { skillTarget('marked', v.x, v.y, v.z, cam); SFX.mark(); }
   } else if (ev.k === 'poly') {
-    const v = d.byId[ev.v]; if (v) { ring(v.x, v.y, v.z, 0xff9be8, 1.6, 0.5, true); SFX.poly(); }
+    const v = d.byId[ev.v]; if (v) { skillTarget('poly', v.x, v.y, v.z, cam); SFX.poly(); }
   } else if (ev.k === 'decoypop') {
-    ring(ev.x, ev.y, ev.z, 0xe2b84a, 1.8, 0.35);
+    skillTarget('decoypop', ev.x, ev.y, ev.z, cam);
     beep(700, 0.1, 'square', 0.05, -400);
   } else if (ev.k === 'pushed') {
     const v = d.byId[ev.v];
-    if (v) { ring(v.x, v.y, v.z, 0xffb347, 2, 0.35); beep(120, 0.2, 'square', 0.06, -50); }
+    if (v) { skillTarget('pushed', v.x, v.y, v.z, cam); beep(120, 0.2, 'square', 0.06, -50); }
   } else if (ev.k === 'bound') {
     const v = d.byId[ev.v];
-    if (v) { ring(v.x, v.y, v.z, 0xb36bff, 1.4, 0.6); beep(150, 0.25, 'square', 0.06, -60); }
+    if (v) { skillTarget('bound', v.x, v.y, v.z, cam); beep(150, 0.25, 'square', 0.06, -60); }
   } else if (ev.k === 'respawn') {
     const v = d.byId[ev.v];
     if (v) ring(v.x, v.y, v.z, 0xffffff, 1.8, 0.5, true);
@@ -2482,7 +2487,7 @@ function localSkillShot(id) {
   if (!Number.isFinite(t)) t = 80;
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   const start = [ex + rx * 0.25 + dx * 0.7, ey - 0.22 + dy * 0.7, ez + rz * 0.25 + dz * 0.7];
-  addTracer(start, [ex + dx * t, ey + dy * t, ez + dz * t], SKILL_COLOR[id] || 0xffffff, 0.3, 0.035);
+  skillTrail(id, start[0], start[1], start[2], ex + dx * t, ey + dy * t, ez + dz * t, true); skillMuzzle(id, start[0], start[1], start[2]);
   flashT = 0.05;
   kick = 0.09;
   SFX.whoosh(900, 0.06); beep(180, 0.1, 'sine', 0.08, -60);
@@ -2502,6 +2507,7 @@ function viewTick(now) {
   return snaps[0].d.n;
 }
 
+const overShot2 = (st, x, y, z) => overShot(st[0], st[1], st[2], x, y, z);
 function localShot() {
   shotCount++; shotAt.set(myId, performance.now() / 1000);
   const [dx, dy, dz] = lookDir(yaw, pitch);
@@ -2511,6 +2517,7 @@ function localShot() {
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   const start = [ex + rx * 0.25 + dx * 0.7, ey - 0.22 + dy * 0.7, ez + rz * 0.25 + dz * 0.7];
   const bindShot = (meBf & 8) !== 0, overShot = (meBf & 4) !== 0;
+  if (overShot) overShot2(start, ex + dx * t, ey + dy * t, ez + dz * t);
   addTracer(start, [ex + dx * t, ey + dy * t, ez + dz * t], overShot ? 0xffd24a : bindShot ? 0xb36bff : colorOf(myTeam), bindShot || overShot ? 0.25 : 0.1, bindShot || overShot ? 0.03 : 0.012);
   flashT = 0.04;
   kick = 0.07;
@@ -2607,7 +2614,7 @@ function exitToMenu() {
   for (const e of ents.values()) disposeEntity(e);
   ents.clear(); shotAt.clear(); castAt.clear(); hurtAt.clear();
   syncZones([]);
-  tickEffects(Infinity);
+  tickEffects(Infinity); clearParticles();
   for (const f of floaters) f.el.remove();
   floaters.length = 0;
   $('dmgnums').innerHTML = '';
@@ -2653,7 +2660,7 @@ function frame(now) {
 
 function render(dt, now) {
   if (assetVer !== seenAssetVer) { // a dev's model, sound or animation arrived: rebuild what uses it
-    seenAssetVer = assetVer; animCfg = { ...DEFAULT_ANIM, ...assetState.anim }; applyKnightAnim(assetState.anim);
+    seenAssetVer = assetVer; setVfx(assetState.anim.vfx); animCfg = { ...DEFAULT_ANIM, ...assetState.anim }; applyKnightAnim(assetState.anim);
     setViewGun(effLook());
     if (!playing) setPreview(effLook());
   }
@@ -2683,6 +2690,7 @@ function render(dt, now) {
     world.update(now, camera);
     animateZones(now);
     tickEffects(now);
+    updateFx(now, camera, dt); sweepAuras(now);
     const vmPreview = hudEditing() && !!gunRifle; // the HUD editor shows the real 3D gun and hands over the showroom
     if (vmPreview) { updateViewmodel(dt, now, false); gun.visible = !vmSet.hide; }
     drawFrame(vmPreview && !vmSet.hide);
@@ -2715,7 +2723,7 @@ function render(dt, now) {
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
     ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
     ent.group.position.set(s.x, s.y, s.z);
-    if (pd.dcy) { ent.sprite.visible = false; ent.group.rotation.y = s.yaw; ent.group.scale.set(1, 1, 1); ent.shield.visible = false; for (const k in ent.auras) ent.auras[k].visible = false; ent.root.visible = false; continue; }
+    if (pd.dcy) { if (!ent.born) ent.born = now; if (now - ent.born < 450) ent.group.visible = ((now - ent.born) / 55 | 0) % 2 === 0; ent.sprite.visible = false; ent.group.rotation.y = s.yaw; ent.group.scale.set(1, 1, 1); ent.shield.visible = false; for (const k in ent.auras) ent.auras[k].visible = false; ent.root.visible = false; continue; }
     ent.group.rotation.y = s.yaw;
     const sheeped = !!(pd.sf & 32);
     if (ent.sheep.visible !== sheeped) { ent.sheep.visible = sheeped; ent.model.visible = !sheeped; ent.gun.visible = !sheeped; }
@@ -2726,6 +2734,13 @@ function render(dt, now) {
     ent.auras.bleed.visible = !!(pd.sf & 8) && !(pd.sf & 4);
     ent.auras.slow.visible = !!(pd.sf & 2) && !(pd.sf & 12);
     ent.root.visible = !!(pd.sf & 1);
+    { // everything else a status shows: flames, drips, frost, vines, sparks (skillfx.js), and the shield's hex bubble
+      const cast = castAt.get(pd.id), dist = Math.hypot(camera.position.x - s.x, camera.position.z - s.z);
+      playerAura(pd, s.x, s.y, s.z, dt, dist, cast ? cast.s : '', cast ? now / 1000 - cast.t : 9, marked, now);
+      if (sheeped !== !!ent.sheepWas) { if (ent.sheepWas !== undefined && !sheeped) skillTarget('polyend', s.x, s.y, s.z, camera.position); ent.sheepWas = sheeped; }
+      if (pd.sh) { if (!ent.shOn) { ent.shOn = now; } const k = Math.min(1, (now - ent.shOn) / 260); ent.shield.scale.setScalar(0.55 + 0.45 * (1 - Math.pow(1 - k, 3))); const u = ent.shield.material.uniforms; u.uTime.value = now / 1000; u.uHitT.value = ent.shHitT ? now / 1000 - ent.shHitT : 9; u.uHitA.value = ent.shHitA || 0; }
+      else ent.shOn = 0;
+    }
     const crouching = !!(pd.sf & 16);
     ent.cy += ((crouching ? (animCfg.crouch || 0.78) : 1) - ent.cy) * Math.min(1, dt * 14);
     ent.group.scale.set(1, ent.model.userData.knight ? 1 : ent.cy, 1); // a rigged body crouches with its knees (squashing it as well would bend it twice)
@@ -2809,6 +2824,10 @@ function render(dt, now) {
   animateZones(now);
 
   tickEffects(now);
+  if (window.__fxCam) { const c = window.__fxCam; camera.position.set(c[0], c[1], c[2]); camera.rotation.set(c[4] || 0, c[3] || 0, 0); } // test hook: look at a place from outside the match
+  ropeTick(ropePos, ropeTmp);
+  sweepAuras(now);
+  updateFx(now, camera, dt);
 
   drawFrame(meAlive);
   updateHud(now);
@@ -2866,7 +2885,7 @@ function updateHud(now) {
     const tag = spells[i].querySelector('.rdy'); const want = on ? 'SHOOT!' : 'READY';
     if (tag.textContent !== want) tag.textContent = want;
   }
-  $('crosshair').classList.toggle('armed', meAlive && meArmed >= 0);
+  { const armedOn = meAlive && meArmed >= 0; $('crosshair').classList.toggle('armed', armedOn); const ac = armedOn && meLoadout[meArmed] ? skillCss(meLoadout[meArmed]) : ''; if (ac !== armCss) { armCss = ac; if (ac) $('crosshair').style.setProperty('--armc', ac); } }
   const BUFF_BIT = { barbed: 2, bind: 8, overcharge: 4 };
   for (let i = 0; i < spells.length; i++) spells[i].classList.toggle('buffed', !!(meAlive && (meBf & (BUFF_BIT[meLoadout[i]] || 0))));
   const tags = [];
@@ -2926,6 +2945,7 @@ loadAccount().then(() => {
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
   startSpectate(code);
 });
+initSkillFx(); setVfx(assetState.anim.vfx);
 requestAnimationFrame(frame);
 
 // Small read-only handle used by automated browser tests.
@@ -2952,6 +2972,8 @@ window.__aim = {
   forceDead(v) { deadOverride = v; meAlive = !v; },
   forceKillCam(id) { startKillCam(id); },
   forceFire(v) { locked = v; shootBuf = v ? 0.14 : 0; },
+  playFx(id) { previewSkill(id, camera); },
+  fx: fxState, camera,
 };
 
 // Discord status in the Windows app (only inside it: the launcher adds ?exe=1): menu, queue, match or watching
@@ -3054,6 +3076,8 @@ setInterval(syncHeader, 500);
   };
   on('uiscale', 'change', (e) => { ui.scale = Number(e.target.value) || 1; store.set('uiScale', ui.scale); applyUi(); });
   on('cbsel', 'change', (e) => { ui.cb = e.target.value; store.set('colorblind', ui.cb); applyUi(); });
+  { const fxOn = !!store.get('reduceFx', false); setFxReduced(fxOn); $('fxtog').checked = fxOn; $('fxval').textContent = fxOn ? 'On' : 'Off'; }
+  on('fxtog', 'change', (e) => { store.set('reduceFx', e.target.checked); setFxReduced(e.target.checked); $('fxval').textContent = e.target.checked ? 'On' : 'Off'; });
   on('rmtog', 'change', (e) => { ui.rm = e.target.checked; store.set('reduceMotion', ui.rm); $('rmval').textContent = ui.rm ? 'On' : 'Off'; applyUi(); });
   on('tipstog', 'change', (e) => { ui.tips = e.target.checked; store.set('showTips', ui.tips); $('tipsval').textContent = ui.tips ? 'On' : 'Off'; applyUi(); });
   on('bright', 'input', (e) => { ui.bright = Number(e.target.value); store.set('brightness', ui.bright); $('brightv').textContent = `${Math.round(ui.bright * 100)}%`; applyUi(); });

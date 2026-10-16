@@ -65,6 +65,7 @@ export const cleanName = (s, d = 'Untitled') => String(s || d).replace(/[^\w .,'
 
 import { cleanRig, FX_INFO, migrateAnim } from './rigfx.js';
 import { cleanClipSlots } from './clipdata.js';
+import { cleanVfx } from './vfxdata.js';
 import { cleanWallPiece, MAX_PIECES, LEGACY_MAPS } from './maps.js';
 import { spreadSpawns, SPAWN_MIN_GAP } from './ffaspawn.js';
 export function cleanAnim(rawIn) {
@@ -83,6 +84,7 @@ export function cleanAnim(rawIn) {
     if (Object.keys(fx).length) out.fx = fx;
   }
   Object.assign(out, cleanRig(raw));
+  { const vf = cleanVfx(raw.vfx); if (Object.keys(vf).length) out.vfx = vf; } // skill visuals: intensity, size and colour per skill (vfxdata.js)
   { const cs = cleanClipSlots(raw.clips); if (Object.keys(cs).length) out.clips = cs; } // which uploaded clip plays in which slot (the server drops slots whose clip is gone)
   if (had || moved) out.v2 = 1;
   if (out.v2 && (raw.v3 || moved || had)) out.v3 = 1; // the skill-ready numbers are their own from here on (see rigfx.js migrateAnim)

@@ -203,7 +203,7 @@ const highline = {
     stars: true,
     marble: 0x8aa0c0, marbleDark: 0x4a5c7a, sand: 0x6a7a96, sandDark: 0x3e4a62, gold: 0x9fd0ff,
     floor: '#3e4e68', floorTint: 'rgba(180,210,255,.07)', hemi: [0x8ab0ff, 0x1c2840, 1.0], moon: [0xc8dcff, 1.3], moonDisc: 0xf0f6ff, moonHalo: 0x7fa8ff,
-    torch: 0x8fd0ff, ground: 0x10182a, mountain: 0x1a2640, cloud: 0x44608a, accent: 0x9fd0ff,
+    torch: 0x8fd0ff, fire: 0x8fd0ff, ground: 0x10182a, mountain: 0x1a2640, cloud: 0x44608a, accent: 0x9fd0ff,
   }),
   colors: { stone: '#aac4ff', sand: '#b8c8e8', floor: '#9fb0d8' },
 };
@@ -288,6 +288,8 @@ export function registerCustomMap(def) {
   if (look.visual === false || (base.visual && def.rev !== base.visual.rev)) delete map.visual; // (a copy made on an older layout keeps its own pieces)
   if (look.env) { map.env = look.env; map.theme = applyEnv(map.theme, look.env); }
   if (look.hidden) map.hidden = true;
+  if (look.fire) { if (look.fire.i !== undefined) map.theme.fireI = look.fire.i; if (look.fire.color) map.theme.fire = parseInt(look.fire.color.slice(1), 16); }
+  if (look.decor) map.decor = look.decor;
   if (look.textures) map.textures = look.textures;
   if (Array.isArray(def.spawns) && def.spawns.length && !base.ffa) map.spawns = copy(def.spawns);
   if (Array.isArray(def.ffaSpawns) && def.ffaSpawns.length && base.ffa) map.ffaSpawns = copy(def.ffaSpawns);
@@ -365,6 +367,7 @@ export const CUSTOM_STYLES = ['marble', 'forge', 'ice', 'brick', 'crypt', 'sands
 /** Slots a custom map can put its own uploaded tileable picture on (dev panel, Maps > Textures). Each is an /uploads/t<id>.<ext> address. */
 export const TEXTURE_SLOTS = ['wall', 'sand', 'floor'];
 export const TEXTURE_URL = /^\/uploads\/t[0-9a-f]{10}\.(png|webp|jpg)$/;
+export const MAX_DECOR = 24; // fires a custom map may place
 export const CUSTOM_COLORS = ['haze', 'gold', 'accent', 'torch', 'stone', 'sand', 'floor']; // stone / sand / floor tint the style's textures (see world.js)
 /** The optional look of a custom map from a saved or posted definition: { style?, colors?: {key: '#rrggbb'}, hidden? }. */
 export function cleanLook(raw) {
@@ -389,6 +392,21 @@ export function cleanLook(raw) {
     if (az !== null && el !== null) { e.sunAz = az; e.sunEl = el; }
     for (const k of ['skyTop', 'skyHorizon']) if (typeof e0[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(e0[k])) e[k] = e0[k].toLowerCase();
     if (Object.keys(e).length) out.env = e;
+  }
+  if (raw.fire && typeof raw.fire === 'object') { // the map's flames: strength (1 = normal, 0 = none) and an optional own colour (without one the flames keep the sheet's orange)
+    const f = {}, i = Number(raw.fire.i);
+    if (Number.isFinite(i)) f.i = +Math.max(0, Math.min(2.5, i)).toFixed(2);
+    if (typeof raw.fire.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.fire.color)) f.color = raw.fire.color.toLowerCase();
+    if (Object.keys(f).length) out.fire = f;
+  }
+  if (Array.isArray(raw.decor)) { // fires placed on the map (no collision): { k: 'fire', x, z, s: size 0.4 to 3 }
+    const d = [];
+    for (const p of raw.decor.slice(0, MAX_DECOR)) {
+      const x = Number(p && p.x), z = Number(p && p.z), s = Number(p && p.s);
+      if (!p || p.k !== 'fire' || !Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 200 || Math.abs(z) > 200) continue;
+      d.push({ k: 'fire', x: +x.toFixed(2), z: +z.toFixed(2), s: Number.isFinite(s) ? +Math.max(0.4, Math.min(3, s)).toFixed(2) : 1 });
+    }
+    if (d.length) out.decor = d;
   }
   if (raw.hidden === true) out.hidden = true;
   if (raw.visual === false) out.visual = false; // a map made from one with a real model can leave the model out (the editor's view of the pieces)

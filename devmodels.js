@@ -15,6 +15,7 @@ import { makeFpEditor } from '/fpedit.js';
 import { Stage, ModelView, CLIPS, newPv, givePistol, el, makeWindow } from '/modelwin.js';
 import { BODY_IDS, BODY_NAMES, SECTIONS, SECTION_NAMES, bodyStore, makeHistory, changeList, copyBody, pasteBody, mirrorPart, mirrorAll, applyToAll, resetBody, resetAll, resetPistol, bodyEdited, inspectModel, clone, pruneEmpty, liveStore, copyState, STATES, replaceIn } from '/modeledit.js';
 import { clipsPage } from '/clipui.js';
+import { vfxPage } from '/vfxedit.js';
 import { SOUND_CATALOG, SOUND_GROUPS, playSteps, stepsLength } from '/soundcat.js';
 
 export { Stage };
@@ -392,7 +393,7 @@ export function animPage({ nav, detail, ctx }) {
   const { draft, refreshCount } = ctx;
   if (!ctx.histA || ctx.histA.anim !== draft.anim) { ctx.histA = makeHistory(draft.anim); ctx.histA.anim = draft.anim; }
   const hist = ctx.histA;
-  const sel = ctx.fxSel && (FX_GROUPS.includes(ctx.fxSel) || ctx.fxSel.startsWith('feel:') || ctx.fxSel === 'clips' || ANIM_LABELS[ctx.fxSel]) ? ctx.fxSel : 'running';
+  const sel = ctx.fxSel && (FX_GROUPS.includes(ctx.fxSel) || ctx.fxSel.startsWith('feel:') || ctx.fxSel === 'clips' || ctx.fxSel === 'vfx' || ANIM_LABELS[ctx.fxSel]) ? ctx.fxSel : 'running';
   const body = ctx.animBody || 'urban';
   nav.innerHTML = ''; nav.appendChild(el('div', 'dgroup', '▼ Motions (all bodies)'));
   for (const g of FX_GROUPS) {
@@ -408,6 +409,7 @@ export function animPage({ nav, detail, ctx }) {
     if (JSON.stringify([mine.pose, mine.style]) !== JSON.stringify([theirs.pose, theirs.style])) b.classList.add('chg');
     b.onclick = () => { ctx.fxSel = 'feel:' + id; ctx.animBody = id; ctx.paint(); }; nav.appendChild(b);
   }
+  { const b = el('button', 'dnavitem' + (sel === 'vfx' ? ' on' : '')); b.append(el('span', 'dnavic', '✨'), el('span', 'dnavname', 'Skill effects'), el('small', '', 'glow · size · colour')); if (JSON.stringify(draft.anim.vfx || {}) !== JSON.stringify(ctx.saved.anim.vfx || {})) b.classList.add('chg'); b.onclick = () => { ctx.fxSel = 'vfx'; ctx.paint(); }; nav.appendChild(b); }
   { const b = el('button', 'dnavitem' + (sel === 'clips' ? ' on' : '')); b.append(el('span', 'dnavic', '🎞'), el('span', 'dnavname', 'Animation clips'), el('small', '', 'Mixamo / glb upload')); if (JSON.stringify(draft.anim.clips || {}) !== JSON.stringify(ctx.saved.anim.clips || {})) b.classList.add('chg'); b.onclick = () => { ctx.fxSel = 'clips'; ctx.paint(); }; nav.appendChild(b); }
   nav.appendChild(el('div', 'dgroup', '▼ Stand-in knight (while the model loads)'));
   for (const [id, [name]] of Object.entries(ANIM_LABELS)) {
@@ -416,6 +418,7 @@ export function animPage({ nav, detail, ctx }) {
     b.onclick = () => { ctx.fxSel = id; ctx.paint(); }; nav.appendChild(b);
   }
   if (sel === 'clips') { detail.innerHTML = ''; clipsPage({ detail, ctx }); return; }
+  if (sel === 'vfx') { detail.innerHTML = ''; vfxPage({ detail, ctx }); return; }
   const isFx = FX_GROUPS.includes(sel), isFeel = sel.startsWith('feel:'), key = isFeel ? sel.slice(5) : body;
   detail.innerHTML = '';
   const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', isFx ? FX_INFO[sel].title : isFeel ? `How the ${BODY_NAMES[key]} moves` : 'Stand-in knight'));
