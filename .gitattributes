@@ -1,0 +1,4 @@
+# Same line endings on every computer: some tests and the wiki check compare files exactly.
+* text=auto eol=lf
+*.pak binary
+*.webp binary

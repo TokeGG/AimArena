@@ -4,7 +4,7 @@ Instructions for every coding agent (Codex reads this file, Claude reads it thro
 
 ## Run it
 
-Node 18 or newer, no packages to install, no build step.
+Node 18 or newer, no build step. The game and its server need no packages; only some tests do (see below).
 
 PowerShell:
 
@@ -22,6 +22,7 @@ Then open http://localhost:3000. Always set `DATA_DIR=.localdata` (ignored by gi
 
 ## Test it
 
+- Once per clone: `npm install --no-save --no-package-lock three@0.170.0`. The animation tests import it; the browser loads the same version from a CDN. Do not add it to `package.json`.
 - `npm test` runs everything, one file after another, and stops at the first failure. Run it before opening a pull request.
 - One file: `node test/skills.mjs`.
 - Do not run two full suites at once on one computer. Several tests measure timing or open local ports.

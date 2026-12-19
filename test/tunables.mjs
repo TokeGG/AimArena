@@ -316,6 +316,7 @@ console.log('tunables: bots play with every number at its extremes');
     assert.deepEqual(r.nums, { dash: { dist: 12 } }, 'out of range / unknown entries are dropped');
     assert.deepEqual((await get()).nums, { dash: { dist: 12 } });
     assert.equal((await post('/api/admin/rules', { rules: { ROUND_TIME: 75, MAX_HP: 120 } })).ok, true);
+    await new Promise((res) => setTimeout(res, 800)); // (the store writes a moment after a change, and Windows stops the server without letting it finish)
     srv.kill(); await new Promise((res) => srv.on('exit', res));
     srv = await boot(); // numbers survive a restart
     t = await get();
