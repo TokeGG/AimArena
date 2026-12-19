@@ -42,8 +42,13 @@ const SALT = process.env.IP_SALT || process.env.ADMIN_KEY || 'aim-arena';
 /** Short irreversible id for an IP address (raw addresses are never stored or logged). */
 export const ipHash = (ip) => crypto.createHash('sha256').update(`${SALT}|${ip}`).digest('hex').slice(0, 12);
 
-/** Client address from a request. TRUST_PROXY_HOPS = how many proxies are in front (Render: 1). */
+/**
+ * Client address from a request. CLIENT_IP_HEADER = the header the host itself fills in with the player's address (Railway: x-real-ip);
+ * when it is set nothing else is believed. Otherwise TRUST_PROXY_HOPS = how many proxies in front add to X-Forwarded-For.
+ */
 export function clientIp(req) {
+  const named = String(process.env.CLIENT_IP_HEADER || '').trim().toLowerCase();
+  if (named) return String(req.headers[named] || '').trim() || String((req.socket && req.socket.remoteAddress) || '');
   const hops = Math.max(0, Number(process.env.TRUST_PROXY_HOPS) || 0);
   const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (xff.length && hops > 0) return xff[Math.max(0, xff.length - hops)];

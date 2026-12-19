@@ -6,6 +6,22 @@ import os from 'node:os';
 import fs from 'node:fs';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { clientIp } from '../safety.js';
+
+// whose address is it: the host's own header when CLIENT_IP_HEADER names one, never something a player can type
+{
+  const keep = { h: process.env.CLIENT_IP_HEADER, p: process.env.TRUST_PROXY_HOPS };
+  const put = (k, v) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+  const req = (headers) => ({ headers, socket: { remoteAddress: '10.0.0.9' } });
+  put('TRUST_PROXY_HOPS'); put('CLIENT_IP_HEADER', 'X-Real-IP');
+  assert.equal(clientIp(req({ 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '1.2.3.4' })), '203.0.113.7', 'the named header wins over a typed X-Forwarded-For');
+  assert.equal(clientIp(req({ 'x-forwarded-for': '1.2.3.4' })), '10.0.0.9', 'without the named header the connection address is used, not X-Forwarded-For');
+  put('CLIENT_IP_HEADER');
+  assert.equal(clientIp(req({ 'x-real-ip': '203.0.113.7' })), '10.0.0.9', 'X-Real-IP means nothing unless the server was told to trust it');
+  put('TRUST_PROXY_HOPS', '1');
+  assert.equal(clientIp(req({ 'x-forwarded-for': '1.2.3.4, 198.51.100.2' })), '198.51.100.2', 'TRUST_PROXY_HOPS still works');
+  put('CLIENT_IP_HEADER', keep.h); put('TRUST_PROXY_HOPS', keep.p);
+}
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 4100 + Math.floor(Math.random() * 90);

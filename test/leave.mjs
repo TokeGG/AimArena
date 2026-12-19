@@ -1,5 +1,6 @@
 // Leaving a match: every leave route goes through leaveMatch (stop the match, show Loading, then reload),
 // and the static server answers repeat loads (the reload) with 304 and gzip instead of resending everything.
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -39,7 +40,7 @@ assert.ok(html.includes('id="boot"') && main.includes("getElementById('boot')"),
 
 // static server: ETag + 304 + gzip
 const port = 38000 + Math.floor(Math.random() * 1000);
-const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port) }, cwd: new URL('..', import.meta.url).pathname, stdio: 'ignore' });
+const srv = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port) }, cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: 'ignore' });
 const get = (p, h = {}) => new Promise((res, rej) => { http.get({ port, path: p, headers: h }, (r) => { const c = []; r.on('data', (d) => c.push(d)); r.on('end', () => res({ r, body: Buffer.concat(c) })); }).on('error', rej); });
 try {
   for (let i = 0; i < 50; i++) { try { await get('/version'); break; } catch { await new Promise((r) => setTimeout(r, 200)); } }
