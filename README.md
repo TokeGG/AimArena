@@ -174,28 +174,33 @@ Slots: idle, skill-ready idle, walk, run, walk backwards, strafe left/right, fou
 
 ## For the owner (hosting and moderation)
 
-Players do not need any of this. The game is hosted on Render from the GitHub repo `TokeGG/aimarena`; every push to `main` redeploys it (wait for **Deploy live**, then players reload with Ctrl+Shift+R). Running it locally is only for development: `node server.js` (Node 18+, no dependencies) then open http://localhost:3000, and `npm test` runs the test suite.
+Players do not need any of this. The game is hosted on [Railway](https://railway.com) from the GitHub repo `TokeGG/AimArena`; every push to `main` redeploys it, which ends live matches (wait until the deployment is active, then players reload with Ctrl+Shift+R). `railway.json` holds the start command, health check, region and sleep setting. Keep it at **one** replica: rooms live in the memory of a single server, so a second copy would split players up. Running it locally is only for development, see [AGENTS.md](AGENTS.md).
 
-### Environment variables (Render > Environment)
+On Railway's Free plan the server sleeps after a few idle minutes and wakes on the next visit. On the Hobby plan, set `sleepApplication` to `false` in `railway.json` to keep it awake.
+
+### Environment variables (Railway > the service > Variables)
 
 | Variable | Purpose |
 |---|---|
 | `ADMIN_KEY` | Secret of 12+ characters that unlocks `/admin`. Without it the admin page is switched off. |
 | `OWNER_USERS` | Comma-separated game account names that count as owner (free-form title, icon and name colour). |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Free Upstash Redis database so accounts, stats, bans and logs survive restarts (Render's free disk is wiped on every restart). |
-| `TRUST_PROXY_HOPS` | Set to `1` on Render so the real player address (not Render's proxy) is used for limits and bans. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Free Upstash Redis database so accounts, stats, bans and logs survive restarts (the server's own disk is wiped on every deploy). |
+| `CLIENT_IP_HEADER` | Set to `x-real-ip` on Railway so the real player address is used for limits and bans. Only name a header the host fills in itself; nothing else is believed while this is set. |
+| `TRUST_PROXY_HOPS` | For hosts that only offer `X-Forwarded-For`: how many proxies are in front. Not used on Railway. |
 | `ALLOWED_ORIGINS` | Extra origins allowed to open game sockets (a custom domain). The site's own address is always allowed. |
 | `MAX_CONN_PER_IP` | Sockets allowed per address (default 10). |
 | `SPEC_DELAY` | Spectator delay in seconds (default 8, `0` = off). |
 | `IP_SALT` | Secret salt for address hashes (set any random string so hashes can't be reversed). |
 | `BLOCKED_WORDS` | Comma-separated extra words to block in names. |
-| `PORT`, `DATA_DIR` | Port and fallback data folder (Render sets the port itself). |
+| `PORT`, `DATA_DIR` | Port and fallback data folder (Railway sets the port itself). |
 
 ### Upstash setup
 
 1. Create a free Redis database at https://upstash.com.
 2. Copy the REST URL and REST TOKEN.
-3. Add them as `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Render and redeploy.
+3. Add them as `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Railway and redeploy.
+
+Upstash deletes a free database after about 30 days without requests, so do not leave the game switched off for weeks without a backup.
 
 Without them the menu warns that accounts are temporary. `/api/status` shows `persistent: true` when it works.
 
