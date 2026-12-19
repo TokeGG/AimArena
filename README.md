@@ -6,7 +6,7 @@ A fast arena shooter that runs in your browser. 2v2, 3v3 or free-for-all, three 
 
 ## Play now
 
-**https://aimarena.onrender.com**
+**https://aim-arena-production.up.railway.app**
 
 Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pick a mode, a map, your look and three skills, then press **QUICK PLAY** (or **RANKED** once you have an account).
 
@@ -210,7 +210,7 @@ Without them the menu warns that accounts are temporary. `/api/status` shows `pe
 
 ### Moderating (the Admin page)
 
-1. Set `ADMIN_KEY`, then open `https://aimarena.onrender.com/admin` (or the **Admin** menu button) and press Unlock.
+1. Set `ADMIN_KEY`, then open `https://aim-arena-production.up.railway.app/admin` (or the **Admin** menu button) and press Unlock.
 2. Tabs: who is online (account and address hash), flags and reports, bans, Ban someone, and **Owner & titles**.
 3. Click Ban account or Ban IP on a row, choose a duration, Ban. The player is disconnected immediately. Unban from the Bans tab.
 
