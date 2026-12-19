@@ -37,7 +37,7 @@ Then open http://localhost:3000. Always set `DATA_DIR=.localdata` (ignored by gi
 
 ## Version
 
-Every pull request that changes the game bumps the version in three places, all equal: `VERSION` in `sim.js`, `version` in `package.json`, and a new first entry in `patches.json`. If `main` moved on meanwhile, take the next free number. Patch notes are for players, in plain words, and may not contain the words admin, owner or debug (`test/patches.mjs` checks).
+Every pull request that changes the game bumps the version in four places, all equal: `VERSION` in `sim.js`, `CLIENT_VERSION` in `main.js`, `version` in `package.json`, and a new first entry in `patches.json` (`test/patches.mjs` checks all four). If `main` moved on meanwhile, take the next free number. Patch notes are for players, in plain words, and may not contain the words admin, owner or debug (`test/patches.mjs` checks).
 
 ## Hosting
 
