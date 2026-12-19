@@ -42,7 +42,7 @@ Every pull request that changes the game bumps the version in three places, all 
 ## Hosting
 
 - Merging to `main` deploys to Railway by itself, which restarts the server and ends live matches.
-- `railway.json` is the deploy config. Keep one replica: rooms live in memory.
+- Deploy settings (region, sleep, health check, replicas) live on the Railway service, listed in `README.md`. Railway ignores `railway.json` on this service, so do not add one. Keep one replica: rooms live in memory.
 - Secrets (`ADMIN_KEY`, `IP_SALT`, the Upstash keys, `GITHUB_TOKEN`) live only in Railway's variables. This repo is public: never commit or print them.
 
 ## Code rules

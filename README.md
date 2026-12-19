@@ -174,13 +174,13 @@ Slots: idle, skill-ready idle, walk, run, walk backwards, strafe left/right, fou
 
 ## For the owner (hosting and moderation)
 
-Players do not need any of this. The game is hosted on [Railway](https://railway.com) from the GitHub repo `TokeGG/AimArena`; every push to `main` redeploys it, which ends live matches (wait until the deployment is active, then players reload with Ctrl+Shift+R). `railway.json` holds the start command, health check, region and sleep setting. Keep it at **one** replica: rooms live in the memory of a single server, so a second copy would split players up. Running it locally is only for development, see [AGENTS.md](AGENTS.md).
+Players do not need any of this. The game is hosted on [Railway](https://railway.com) from the GitHub repo `TokeGG/AimArena`; every push to `main` redeploys it, which ends live matches (wait until the deployment is active, then players reload with Ctrl+Shift+R). The service settings on Railway are: region US East, health check `/version`, sleep when idle (Serverless) on, restart on failure, 10 seconds to save on shutdown (draining time), **one** replica. Keep it at one: rooms live in the memory of a single server, so a second copy would split players up. Running it locally is only for development, see [AGENTS.md](AGENTS.md).
 
 Railway plans (December 2026, check [their page](https://docs.railway.com/pricing/free-plan)):
 
 - **Trial:** every new account starts here, 30 days or $5 of usage, whichever ends first. Then the game **stops** until you pick a plan on the [Plans page](https://railway.com/workspace/plans) and redeploy.
 - **Free:** $0, $5 of usage every month. The server sleeps after a few idle minutes and wakes on the next visit, and you cannot choose the region. When the $5 is used up the game stops until the next month.
-- **Hobby:** $5 a month including $5 of usage, then pay for what is used. Set `sleepApplication` to `false` in `railway.json` to keep the server awake.
+- **Hobby:** $5 a month including $5 of usage, then pay for what is used. Turn off Serverless in the service settings to keep the server awake.
 
 ### Environment variables (Railway > the service > Variables)
 
