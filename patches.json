@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.30.1",
+  "date": "2026-12-22",
+  "at": "2026-12-22T22:11:29Z",
+  "title": "A clean match display",
+  "changes": [
+   "Everyone starts with the new match display. Layouts made for the old one pushed weapons off the screen, so they are no longer used. You can arrange your own again under Options, Match display."
+  ]
+ },
+ {
   "version": "0.30.0",
   "date": "2026-12-22",
   "at": "2026-12-22T22:02:46Z",

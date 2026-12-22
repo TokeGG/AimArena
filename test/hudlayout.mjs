@@ -10,15 +10,16 @@ globalThis.document = { createElement: el, head: el(), body: el(), getElementByI
 globalThis.innerWidth = 1000; globalThis.innerHeight = 500;
 globalThis.addEventListener = () => {};
 // an old pixel layout, saved before fractions existed
-store.set('aimarena.hudlayout.v1', JSON.stringify({ ammo: { dx: 100, dy: -50, s: 1.2 }, viewmodel: { dx: -20, dy: 10, s: 0.8 }, nonsense: { dx: 1 } }));
+store.set('aimarena.hudlayout.v2', JSON.stringify({ spells: { fx: 0.3 } })); // from Aim Arena: must not count
+store.set('theomachy.hudlayout.v1', JSON.stringify({ ammo: { dx: 100, dy: -50, s: 1.2 }, viewmodel: { dx: -20, dy: 10, s: 0.8 }, nonsense: { dx: 1 } }));
 
 const m = await import('../hudlayout.js');
 assert.ok(m.HUD_ITEMS.some(([id]) => id === 'viewmodel'));
-const saved = JSON.parse(store.get('aimarena.hudlayout.v2'));
+const saved = JSON.parse(store.get('theomachy.hudlayout.v1'));
 assert.equal(saved.ammo.fx, 0.1, 'pixels became a fraction of the width');
 assert.equal(saved.ammo.fy, -0.1, 'and of the height');
 assert.equal(saved.ammo.dx, undefined);
-assert.equal(saved.nonsense, undefined, 'unknown parts are dropped');
+assert.equal(saved.nonsense, undefined, 'unknown parts are dropped'); assert.equal(saved.spells, undefined, 'a layout made for the old display is left alone');
 const vm = m.hudViewmodel();
 assert.equal(vm.s, 0.8); assert.equal(Math.round(vm.dx), -20); assert.equal(vm.fov, 70); assert.equal(vm.hands, true);
 

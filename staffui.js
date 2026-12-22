@@ -116,7 +116,7 @@ async function serverTab(body, { api, say, may }) {
     body.appendChild($el('h4', '', 'HUD default for everyone'));
     body.appendChild($el('div', 'dsummary', 'Publishes your own HUD layout (made with the HUD editor in the menu) as the starting layout. Players who made their own keep it.'));
     const row = $el('div', 'dacts'); const pub = $el('button', 'dgold', 'Publish my layout'), clr = $el('button', 'dsmall', 'Clear the default');
-    pub.onclick = async () => { let l = null; try { l = JSON.parse(localStorage.getItem('aimarena.hudlayout.v1') || 'null'); } catch { l = null; } if (!l || !Object.keys(l).length) return say('Your HUD is the standard one: change it with the HUD editor first.'); const x = await api('/api/admin/hudlayout', { layout: l }); say(x.ok ? 'Published.' : (x.error || 'Failed.')); };
+    pub.onclick = async () => { let l = null; try { l = JSON.parse(localStorage.getItem('theomachy.hudlayout.v1') || 'null'); } catch { l = null; } if (!l || !Object.keys(l).length) return say('Your HUD is the standard one: change it with the HUD editor first.'); const x = await api('/api/admin/hudlayout', { layout: l }); say(x.ok ? 'Published.' : (x.error || 'Failed.')); };
     clr.onclick = async () => { const x = await api('/api/admin/hudlayout', { layout: null }); say(x.ok ? 'Cleared.' : (x.error || 'Failed.')); };
     row.append(pub, clr); body.appendChild(row);
   }
