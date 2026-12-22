@@ -58,7 +58,7 @@ for (const [id, [, list]] of Object.entries(MASKS)) maskIdx[id] = RIG_BONES.map(
 
 /** One body's clip player. Built by poseKnight the first time clips are on. */
 export class ClipLayer {
-  constructor(anim, bodyKey = 'urban', unit = 1) {
+  constructor(anim, bodyKey = 'zeus', unit = 1) {
     this.anim = anim; this.body = bodyKey; this.unit = unit;
     this.rig = new ClipRig(anim).setNames(RIG_BONES);
     this.tracks = []; this.over = null; this.lock = null; this.wasAir = false; this.clock = 0;

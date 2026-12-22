@@ -110,7 +110,7 @@ room.phase = 'live';
   r.phase = 'live'; r.phaseT = 0; r.roundT = 999;
   b.ammo = 12; b.armed = 0; b.loadout = ['polymorph', 'dash', 'heal'];
   const snap = r.snapshot(), eb = snap.p.find((x) => x.id === b.id);
-  assert.equal(eb.am, 12); assert.equal(eb.ak, 'polymorph');
+  assert.equal(eb.am, -1, 'shots have no limit'); assert.equal(eb.ak, 'polymorph');
   let hid = null; for (let x = -28; x <= 28 && !hid; x += 2) for (let z = -28; z <= 28 && !hid; z += 2) { a.x = -15; a.z = 28; b.x = x; b.z = z; r.time += 5; const e = r.viewSnapshot(r.snapshot(), a).p.find((q) => q.id === b.id); if (e.hid) hid = e; }
   assert.ok(hid, 'found a hiding place'); assert.equal(hid.am, -1); assert.equal(hid.ak, undefined);
 }

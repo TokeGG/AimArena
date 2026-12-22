@@ -13,10 +13,11 @@ assert.equal(cleanWallPiece({ minX: 0, maxX: 2, minZ: 0, maxZ: 2, h: 3 }, 50).wa
 assert.deepEqual(cleanLook({ colors: { stone: '#112233', floor: '#fff', gold: '#000000' } }), { colors: { stone: '#112233', gold: '#000000' } });
 // availability: unknown maps and non-false values are dropped; off everywhere = out of the pick lists, off in one mode = still listed
 assert.deepEqual(cleanMapOff({ hubplaza: { m2: false, ranked: 1 }, nope: { m2: false }, range: { m2: false } }), { hubplaza: { m2: false } });
-applyMapOff({ cellblock: { m2: false, m3: false }, dust2: { quick: false }, highline: { ranked: false } });
-assert.ok(!TEAM_MAP_IDS.includes('cellblock') && FFA_MAP_IDS.includes('dust2') && TEAM_MAP_IDS.includes('highline'));
-assert.equal(mapAllowed('highline', 'm2', 'ranked'), false); assert.equal(mapAllowed('highline', 'm2', 'quick'), true); assert.equal(mapAllowed('hubplaza', 'm3', 'ranked'), true);
-applyMapOff({}); assert.ok(TEAM_MAP_IDS.includes('cellblock'));
+registerCustomMap({ id: 'c_avail1', name: 'A', from: 'hubplaza', walls: [] });
+applyMapOff({ colosseum: { m2: false, m3: false }, colosseumffa: { quick: false }, c_avail1: { ranked: false } });
+assert.ok(!TEAM_MAP_IDS.includes('colosseum') && FFA_MAP_IDS.includes('colosseumffa') && TEAM_MAP_IDS.includes('c_avail1'));
+assert.equal(mapAllowed('c_avail1', 'm2', 'ranked'), false); assert.equal(mapAllowed('c_avail1', 'm2', 'quick'), true); assert.equal(mapAllowed('hubplaza', 'm3', 'ranked'), true);
+applyMapOff({}); assert.ok(TEAM_MAP_IDS.includes('colosseum')); hideCustomMap('c_avail1');
 // a draft stays out of the lists through an availability change
 registerCustomMap({ id: 'c_tint01', name: 'T', from: 'cellblock', walls: [], style: 'sandstone', colors: { stone: '#445566' }, hidden: true });
 assert.equal(MAPS.c_tint01.colors.stone, '#445566'); assert.equal(typeof MAPS.c_tint01.theme.floor, 'string', 'the floor css colour is not replaced'); applyMapOff({}); assert.ok(!TEAM_MAP_IDS.includes('c_tint01')); hideCustomMap('c_tint01');

@@ -23,7 +23,7 @@ for (const need of ['clearInterval(pingTimer)', 'ws.close()', 'ws = null', 'play
 assert.ok(!/location\.reload/.test(exitFn), 'exitToMenu never reloads by itself');
 assert.ok(/try \{ exitToMenu\(\); \} catch/.test(leaveFn) && leaveFn.includes('reloadToMenu()'), 'leaveMatch falls back to the reload when the reset fails');
 assert.ok(/replayOpen/.test(leaveFn), 'a replay still reloads');
-assert.ok(/function frame\(now\) \{\n  if \(leaving\) return;/.test(main), 'the frame loop stops while reloading');
+assert.ok(/function frame\(now\) \{\r?\n  if \(leaving\) return;/.test(main), 'the frame loop stops while reloading');
 assert.ok(html.includes('id="boot"') && main.includes("getElementById('boot')"), 'a Loading splash covers the page until the menu is ready');
 
 // pure state check: the reload path against a fake DOM

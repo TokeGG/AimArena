@@ -15,8 +15,8 @@ assert.equal(pillars.length, 4, 'exactly four pillars');
 assert.deepEqual(pillars.map((p) => Math.sign((p.minX + p.maxX)) + ':' + Math.sign(p.minZ + p.maxZ)).sort(), ['-1:-1', '-1:1', '1:-1', '1:1'].sort().map((s) => s.replace('-1', '-1')).sort(), 'one in each quadrant');
 for (const p of pillars) assert.ok(p.maxX - p.minX >= 3 && p.h >= 4, 'pillars are real cover');
 assert.deepEqual(G.map((g) => g.gate.dir), ['up', 'up']);
-assert.ok(TEAM_MAP_IDS.length >= 8 && FFA_MAP_IDS.includes('frozenlake') && FFA_MAP_IDS.includes('overgrown'));
-for (const id of ['forum', 'skybridge', 'frostfield', 'smelter', 'thegate']) assert.ok(TEAM_MAP_IDS.includes(id), id);
+assert.ok(TEAM_MAP_IDS.includes('colosseum') && FFA_MAP_IDS.includes('colosseumffa'));
+for (const id of ['forum', 'skybridge', 'frostfield', 'smelter', 'thegate']) assert.ok(MAPS[id] && !TEAM_MAP_IDS.includes(id), id); // known, not offered
 
 // ---- gate maths
 const g = cleanGate({ open: 2, dur: 4, dir: 'px' });

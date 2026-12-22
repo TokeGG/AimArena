@@ -1,154 +1,103 @@
-// The sidearm: a Glock 17 (models/glock.pak) and its paint jobs. A skin recolours the gun's own texture by brightness, so the slide
-// serrations, the grip texture and the edge wear all stay, the way Counter-Strike's finishes sit on the same model.
-// The gun points down -Z with the top of the slide up (+Y), and its origin is the middle of the grip, about 0.26 long.
-// While the file loads (or if it cannot) a plain box pistol stands in, and the asset version bump rebuilds everything that holds one.
+// What a god holds: trident, spear, bident or bow (models/god-arms.pak, made in art/god_arms.py), and the power that burns on it. Zeus holds nothing: his power is in the hand itself.
+// In the hand's own frame the fist is the origin, the target is down -Z and up is +Y; a weapon file stands along +Y. HOLD leans it forward from there.
+// While the file loads a plain rod stands in; when it arrives the asset version bump rebuilds everything that holds one.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fetchModel } from './modelpack.js';
-import { parseGlb, decode } from './kit.js';
 import { bumpAssetVer } from './assets.js';
 import { gunNum } from './rigfx.js';
+import { GODS, weaponPower, arrowMesh } from './godshots.js';
 
-const GUN_FILE = '/models/glock.glb';
-const LEN = 0.5, MUZZLE = 0.4; // the file's own units: the gun is 0.5 long and its muzzle is 0.4 from the grip point (see scripts/models/weapons.json)
-const GRIP = [-0.115, 0.045, 0]; // the middle of the handle in the file's frame (x = toward the top of the slide when the muzzle is up)
-export const GUN_SCALE = 0.52; // 0.5 file units -> a 0.26 m pistol in the hand
+const _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const ARMS_FILE = '/models/god-arms.glb?v=4', RAD = Math.PI / 180;
+/** tip: where the shot leaves (the weapon's own frame). from: where its power starts. turn: a turn of the file itself.
+ *  hand: [lean forward, lean to the side, spin, size] in another player's hand; view: the same for your own eyes, then [x, y, z] of the fist. */
+const HOLD = { // the staffs stand upright in the fist and are cast from the point. The size goes together with the grips measured in art/god_hands.py (HAND radius): change both or neither
+  zeus: { tip: [-0.03, 0.012, -0.1], from: 0, hand: [0, 0, 0, 1], view: [0, -76, -46, 1, 0.03, 0.02, -0.03] }, // nothing in his hands but lightning
+  poseidon: { tip: [0, 0.72, 0], from: 0.3, hand: [0, 0, 0, 1.15], view: [33, 15, 20, 1.05, 0.06, -0.09, -0.09] },
+  athena: { tip: [0, 0.66, 0], from: 0.3, hand: [0, 0, 0, 1.15], view: [33, 15, 30, 1.05, 0.06, -0.08, -0.09] },
+  hades: { tip: [0, 0.69, 0], from: 0.36, hand: [0, 0, 0, 1.15], view: [33, 15, 20, 1.05, 0.06, -0.09, -0.09] },
+  artemis: { tip: [0, 0.045, -0.2], from: 0, turn: 180, pull: 0.25, hand: [0, 0, 0, 1.0], view: [4, 9, 0, 1.0, 0.04, -0.03, -0.2], viewPull: 0.17 },
+};
+/** Your own cast: how far the staff in your hand is dipped towards the target right now (degrees), on top of its lean. The game sets it each frame. */
+export const viewCast = { dip: 0 };
+const leanQ = (n, out, more = 0) => out.setFromEuler(_e.set(-(n[0] + more) * RAD, 0, -n[1] * RAD, 'ZXY'));
+/** How your own hand has to turn so its fist stays round the shaft the way it is in another player's hand; `roll` swings the arm round the shaft (degrees). */
+export function viewHandTurn(god, roll, out = new THREE.Quaternion()) { const H = HOLD[godOf(god)]; return leanQ(H.view, out, viewCast.dip).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), roll * RAD)).multiply(leanQ(H.hand, new THREE.Quaternion()).invert()); }
+/** Where your own fist is, next to where the weapon hand normally sits (metres). */
+export const viewHandAt = (god, out) => out.fromArray(HOLD[godOf(god)].view, 4);
+export const godOf = (g) => (GODS.includes(g) ? g : 'zeus');
 
-// ------------------------------------------------------------------ skins
-const hash = (x, y, s) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const smooth = (t) => t * t * (3 - 2 * t);
-/** Value noise, 0..1. */
-function noise(x, y, s = 0) {
-  const x0 = Math.floor(x), y0 = Math.floor(y), fx = smooth(x - x0), fy = smooth(y - y0);
-  const a = hash(x0, y0, s), b = hash(x0 + 1, y0, s), c = hash(x0, y0 + 1, s), d = hash(x0 + 1, y0 + 1, s);
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-}
-const fbm = (x, y, s) => noise(x, y, s) * 0.55 + noise(x * 2.1, y * 2.1, s + 7) * 0.3 + noise(x * 4.3, y * 4.3, s + 13) * 0.15;
-const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const ramp = (stops, t) => { t = Math.max(0, Math.min(1, t)); for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const [t0, c0] = stops[i - 1], [t1, c1] = stops[i]; return mix(c0, c1, (t - t0) / (t1 - t0 || 1)); } return stops[stops.length - 1][1]; };
-const hexRgb = (h) => { const n = parseInt(String(h).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-
-/**
- * paint(u, v, L, slide, glow): the colour of one texel. L is the base texture's own brightness (0..1, detail), slide is 1 on the dark slide
- * and 0 on the lighter frame, (u, v) the texture position, glow the player's glow colour as [r, g, b].
- * Order MUST match LOOK_PARTS.gun in sim.js. `unlock` levels are in LOOK_UNLOCK.gun.
- */
-export const SKINS = [
-  { name: 'Factory Issue', keep: true, rough: 0.55, met: 0.25 },
-  { name: 'Dune Camo', rough: 0.9, met: 0.1, paint: (u, v, L, sl) => { const n = fbm(u * 9, v * 9, 3); const c = n < 0.42 ? [150, 118, 74] : n < 0.58 ? [201, 170, 118] : [96, 78, 52]; return mix(c, c.map((x) => x * 0.55), sl * 0.5).map((x) => x * (0.45 + L * 1.1)); } },
-  { name: 'Candy Apple', rough: 0.2, met: 0.55, paint: (u, v, L, sl) => mix([210, 20, 36], [110, 6, 18], sl).map((x) => x * (0.5 + L * 1.05)) },
-  { name: 'Aqua Spirit', rough: 0.25, met: 0.5, paint: (u, v, L, sl) => { const w = fbm(u * 6 + Math.sin(v * 9) * 0.6, v * 6, 11); const c = ramp([[0, [8, 60, 120]], [0.5, [20, 150, 205]], [0.8, [190, 240, 255]], [1, [255, 255, 255]]], w * 1.25); return mix(c, c.map((x) => x * 0.5), sl * 0.55).map((x) => x * (0.5 + L)); } },
-  { name: 'Ember Burner', rough: 0.4, met: 0.4, glowy: true, paint: (u, v, L, sl) => { const t = 1 - v + (fbm(u * 8, v * 5, 5) - 0.5) * 0.7; const c = ramp([[0, [16, 10, 10]], [0.35, [150, 30, 6]], [0.65, [255, 120, 20]], [1, [255, 215, 90]]], t); return c.map((x) => x * (0.45 + L * 0.95)); } },
-  { name: 'Sunset Fade', rough: 0.3, met: 0.45, paint: (u, v, L, sl) => { const t = u * 0.8 + v * 0.4 + (noise(u * 5, v * 5, 2) - 0.5) * 0.12; const c = ramp([[0, [255, 205, 40]], [0.4, [255, 120, 70]], [0.7, [225, 60, 150]], [1, [110, 60, 200]]], t); return mix(c, c.map((x) => x * 0.6), sl * 0.45).map((x) => x * (0.5 + L)); } },
-  { name: 'Neon Noir', rough: 0.35, met: 0.5, glowy: true, paint: (u, v, L, sl, gl) => { const line = Math.abs(Math.sin((u * 1.4 + v) * 38)) > 0.93 ? 1 : 0; const base = sl ? [12, 12, 16] : [24, 24, 30]; const c = line ? gl : base; return c.map((x, i) => (line ? x : x + (L * 40))); } },
-  { name: 'Gamma Burst', rough: 0.3, met: 0.45, glowy: true, paint: (u, v, L) => { const n = fbm(u * 7 + fbm(u * 3, v * 3, 4) * 2, v * 7, 9); const c = ramp([[0, [6, 40, 36]], [0.45, [20, 160, 90]], [0.7, [140, 230, 60]], [1, [220, 255, 140]]], n * 1.2); return c.map((x) => x * (0.5 + L * 0.9)); } },
-  { name: 'Night Galaxy', rough: 0.25, met: 0.6, glowy: true, paint: (u, v, L) => { const n = fbm(u * 6, v * 6, 21); const c = ramp([[0, [14, 8, 44]], [0.5, [60, 30, 130]], [1, [150, 90, 220]]], n * 1.3); const star = hash(Math.floor(u * 260), Math.floor(v * 260), 5) > 0.992 ? 255 : 0; return c.map((x) => Math.min(255, x * (0.45 + L * 0.9) + star)); } },
-  { name: 'Dragon Ink', rough: 0.3, met: 0.5, paint: (u, v, L, sl) => { const gx = u * 46, gy = v * 46 + (Math.floor(gx) % 2) * 0.5; const fx = gx - Math.floor(gx), fy = gy - Math.floor(gy); const scale = Math.hypot(fx - 0.5, fy - 0.5) < 0.42 ? 1 : 0; const c = scale ? mix([190, 24, 28], [120, 10, 16], hash(Math.floor(gx), Math.floor(gy), 3)) : [14, 10, 10]; return mix(c, c.map((x) => x * 0.5), sl * 0.5).map((x) => x * (0.5 + L)); } },
-];
-
-const matCache = new Map();
-let sourceImage = null; // the gun's own texture
-function skinMaterial(skinIdx, glow) {
-  const sk = SKINS[skinIdx] || SKINS[0];
-  const key = `${skinIdx}|${sk.glowy && skinIdx === 6 ? glow : ''}`;
-  if (matCache.has(key)) return matCache.get(key);
-  let mat;
-  if (sk.keep || !sourceImage || typeof document === 'undefined') {
-    mat = new THREE.MeshStandardMaterial({ roughness: sk.rough, metalness: sk.met });
-    if (sourceImage) { const t = new THREE.Texture(sourceImage); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; mat.map = t; }
-    else mat.color = new THREE.Color(0x3a3a3f);
-  } else {
-    const S = 512, cv = document.createElement('canvas');
-    cv.width = cv.height = S;
-    const g = cv.getContext('2d', { willReadFrequently: true });
-    g.drawImage(sourceImage, 0, 0, S, S);
-    const img = g.getImageData(0, 0, S, S), d = img.data, gl = hexRgb(glow);
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const i = (y * S + x) * 4;
-      const L = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
-      const sat = Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]);
-      const slide = L < 0.3 && sat < 55 ? 1 : 0; // the black slide against the tan frame
-      const c = sk.paint(x / S, y / S, Math.min(1, L * 1.5), slide, gl);
-      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
-    }
-    g.putImageData(img, 0, 0);
-    const map = new THREE.CanvasTexture(cv);
-    map.flipY = false; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
-    mat = new THREE.MeshStandardMaterial({ map, roughness: sk.rough, metalness: sk.met });
-    if (sk.glowy) { mat.emissive = new THREE.Color(0xffffff); mat.emissiveMap = map; mat.emissiveIntensity = 0.55; }
-  }
-  matCache.set(key, mat);
-  return mat;
-}
-
-// ------------------------------------------------------------------ the model
-let gunGeo = null, loading = null;
-export const gunReady = () => !!gunGeo;
-/** Fetch and parse the Glock once; bumps the asset version so guns already built rebuild with it. */
+let arms = null, loading = null;
+export const gunReady = () => !!arms;
+/** Fetch and parse the weapons once; bumps the asset version so weapons already built rebuild with them. */
 export function loadGun() {
-  if (!loading) {
-    loading = fetchModel(GUN_FILE).then(async (buf) => {
-      const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
-      // decode the texture ourselves: an image element only needs blob: images (a strict page policy can refuse the loader's own route)
-      const { json, bin } = parseGlb(buf);
-      const im = json.images[0], bv = json.bufferViews[im.bufferView];
-      sourceImage = await decode(bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength), im.mimeType);
-      gltf.scene.traverse((o) => { if (o.isMesh && !gunGeo) gunGeo = o.geometry; });
-      matCache.clear();
-      bumpAssetVer();
-      return !!gunGeo;
-    }).catch(() => false);
-  }
+  loading ||= fetchModel(ARMS_FILE).then(async (buf) => {
+    const gltf = await new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no)), got = {};
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return; o.geometry.userData.shared = true; const m = o.material; m.userData.shared = true; m.envMapIntensity = 1.9;
+      for (const k in m) if (m[k]?.isTexture) { m[k].userData.shared = true; m[k].anisotropy = 4; }
+      const id = GODS.find((g) => (o.name + ' ' + (o.parent?.name || '')).includes(g)); if (id) got[id] = { geo: o.geometry, mat: m };
+    });
+    arms = got; bumpAssetVer(); return true;
+  }).catch((e) => { console.warn('god weapons', e); return false; });
   return loading;
 }
 
-const boxMat = (c, r = 0.5, m = 0.4) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
-/** The box pistol shown until the Glock file has arrived. */
-function placeholder() {
-  const g = new THREE.Group();
-  const add = (w, h, l, y, z, m) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); me.position.set(0, y, z); g.add(me); };
-  add(0.026, 0.034, 0.2, 0.03, -0.07, boxMat(0x23252b));
-  add(0.024, 0.07, 0.04, -0.03, 0.02, boxMat(0x3a3a3f));
-  return g;
+/** Build a god's weapon. opts.view: held in front of your own eyes; opts.shadow: it casts shadows. userData.flash is the point the shot leaves from. */
+export function buildArm(god, color = '#9fdcff', opts = {}) {
+  god = godOf(god); const H = HOLD[god], root = new THREE.Group(), inner = new THREE.Group(), part = arms && arms[god]; root.add(inner);
+  if (part) { const me = new THREE.Mesh(part.geo, part.mat); me.rotation.y = (H.turn || 0) * RAD; me.castShadow = !!opts.shadow; inner.add(me); if (H.pull) { me.material = bendy(part.mat); root.userData.limbs = me.material.userData.bend; } }
+  else if (god === 'zeus') loadGun();
+  else { const me = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x3a2f28, roughness: 0.6 })); inner.add(me); loadGun(); }
+  const power = weaponPower(god, color, H.from, H.tip[1]); inner.add(power);
+  if (H.pull) { const m = new THREE.MeshStandardMaterial({ color: 0xe9edf5, roughness: 0.45, emissive: 0x8fa0c8, emissiveIntensity: 0.5 }), g = new THREE.CylinderGeometry(0.0013, 0.0013, 1, 6); root.userData.string = [1, -1].map((s) => { const me = new THREE.Mesh(g, m); me.userData.s = s; inner.add(me); return me; }); const ar = root.userData.arrow = arrowMesh(); ar.castShadow = !!opts.shadow; inner.add(ar); }
+  const flash = new THREE.Object3D(); flash.position.set(...H.tip); inner.add(flash);
+  Object.assign(root.userData, { god, power, flash, viewInner: inner, view: !!opts.view });
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloMap(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: !opts.view })); halo.visible = false; halo.renderOrder = 30; halo.position.set(...(H.halo || H.tip)); inner.add(halo);
+  Object.assign(root.userData, { halo, color, armed: 0, tint: null }); lean(root, 0); setBow(root, 1); return root;
 }
-
-/** Build the Glock. opts.flash adds the muzzle-flash mesh (userData.flash); opts.shadow makes it cast shadows. */
-export function buildRifle(skinIdx = 0, glow = '#35e0ff', opts = {}) {
-  const root = new THREE.Group();
-  const inner = new THREE.Group();
-  if (gunGeo) {
-    const mesh = new THREE.Mesh(gunGeo, skinMaterial(skinIdx, glow));
-    if (opts.shadow) mesh.castShadow = true;
-    // file frame (muzzle +Y, slide top +X, side +Z) -> game frame (muzzle -Z, top +Y), the middle of the handle at the origin
-    mesh.position.set(-GRIP[0], -GRIP[1], -GRIP[2]);
-    inner.add(mesh);
-    inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0)));
-    inner.scale.setScalar(GUN_SCALE);
-  } else { inner.add(placeholder()); loadGun(); }
-  if (opts.view) { root.userData.viewInner = inner; root.userData.viewBase = { q: inner.quaternion.clone(), s: inner.scale.x }; applyView(root, 0); }
-  root.add(inner);
-  const accent = new THREE.MeshBasicMaterial({ color: glow }); // the glow colour (no floating sight dot: it belonged to the old rifle and hung in the air above the Glock)
-  root.userData.accent = accent;
-  if (opts.flash) {
-    const flash = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
-    flash.position.set(gunNum('fx'), 0.13 + gunNum('fy'), -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02 - gunNum('fz')); root.userData.flashBase = [0, 0.13, -(MUZZLE - GRIP[1]) * GUN_SCALE - 0.02]; // the dev panel can move the flash point (Models > Pistol)
-    flash.visible = false;
-    root.add(flash);
-    root.userData.flash = flash;
-  }
-  return root;
+/** Limbs that bend: towards the archer and a little shorter, more so near the tips. uBend 0 at rest, 1 fully drawn. */
+function bendy(mat) {
+  const m = mat.clone(), bend = { value: 0 }; m.userData = { bend }; m.onBeforeCompile = (s) => { s.uniforms.uBend = bend; s.vertexShader = 'uniform float uBend;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float bd = smoothstep(.06, .56, abs(position.y)); bd *= bd * uBend; transformed.z -= bd * .075; transformed.y *= 1. - bd * .07;'); }; m.customProgramCacheKey = () => 'bow'; return m;
 }
-/** The first-person numbers at grip amount k (0 one hand, 1 both): the pistol's tilt, size and place in your hands, and the muzzle flash point. */
-function applyView(root, k) {
-  const inner = root.userData.viewInner, b = root.userData.viewBase; if (!inner || !b) return;
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunNum('vrx', k) * Math.PI / 180, gunNum('vry', k) * Math.PI / 180, gunNum('vrz', k) * Math.PI / 180)), size = gunNum('vsize', k);
-  inner.quaternion.copy(b.q).premultiply(q); inner.scale.setScalar(b.s * size); inner.position.set(gunNum('vpx', k), gunNum('vpy', k), gunNum('vpz', k));
-  root.userData.viewE = q;
+/** One shot of the bow, by how far it is on the way to the next one (0: the arrow leaves, 1: ready to loose again).
+ *  hand: how far back the drawing hand is (1: at full draw); string: the same for the string; hook: fingers closed on it; arrow: a new arrow is there. */
+function bowAt(u) {
+  const ez = (a, b) => { const t = Math.min(1, Math.max(0, (u - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const hand = u < 0.44 ? 1 + 0.12 * ez(0, 0.09) - 1.12 * ez(0.12, 0.4) : ez(0.5, 0.92); // follows through, comes forward to the string, draws
+  return { hand, string: u >= 0.5 ? hand : u < 0.045 ? 1 - u / 0.045 : 0.1 * Math.sin((u - 0.045) * 100) * Math.exp(-(u - 0.045) * 15), hook: Math.max(1 - ez(0, 0.05), ez(0.4, 0.49)), arrow: ez(0.38, 0.48) };
 }
-export function updateViewGun(root, k) {
-  if (!root) return; applyView(root, k);
-  const f = root.userData.flash, fb = root.userData.flashBase, inner = root.userData.viewInner;
-  // the muzzle flash rides with the pistol (its turn, size and place in the hand), then the dev's own flash-point nudge
-  if (f && fb) { f.position.set(fb[0], fb[1], fb[2]).multiplyScalar(gunNum('vsize', k)).applyQuaternion(root.userData.viewE || new THREE.Quaternion()).add(inner ? inner.position : new THREE.Vector3()).add(new THREE.Vector3(gunNum('fx', k), gunNum('fy', k), -gunNum('fz', k))); }
+/** Put string, limbs, arrow and (through userData.pull and hook, knight.js) the drawing hand where they are at `u`. */
+const STRING = new THREE.Vector3(0, 0.505, 0.123), _s0 = new THREE.Vector3(), _s1 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function setBow(root, u) {
+  const d = root.userData; if (!d.string) return; const b = bowAt(u), P = d.view && HOLD[d.god].viewPull || HOLD[d.god].pull, z = P * b.string, bend = Math.max(0, z / HOLD[d.god].pull);
+  d.pull = P * b.hand; d.hook = b.hook; d.nocked = b.arrow; if (d.limbs) d.limbs.value = bend; d.power.position.z = z;
+  d.arrow.visible = b.arrow > 0.02; d.arrow.position.set(0, HOLD[d.god].tip[1], STRING.z + z); d.arrow.scale.setScalar(0.4 + 0.6 * b.arrow);
+  for (const me of d.string) { _s0.set(0, STRING.y * (1 - 0.055 * bend) * me.userData.s, STRING.z + 0.058 * bend); _s1.set(0, HOLD[d.god].tip[1], STRING.z + z); me.position.lerpVectors(_s0, _s1, 0.5); _s1.sub(_s0); { const w = d.view ? 0.5 : 1; me.scale.set(w, _s1.length(), w); } me.quaternion.setFromUnitVectors(_up, _s1.normalize()); }
 }
-export { LEN as GUN_LENGTH };
+/** Put the weapon in the fist: HOLD, then the numbers of the dev panel (k: 0 one hand, 1 a skill is ready). */
+function lean(root, k) {
+  const { viewInner: inner, god, view } = root.userData; if (!inner) return; const n = view ? HOLD[god].view : HOLD[god].hand;
+  leanQ(n, inner.quaternion, view ? viewCast.dip : 0).multiply(_q.setFromEuler(_e.set(0, n[2] * RAD, 0))); inner.scale.setScalar(n[3]); inner.position.set(n[4] || 0, n[5] || 0, n[6] || 0);
+  if (!view) return;
+  inner.quaternion.premultiply(_q.setFromEuler(_e.set(gunNum('vrx', k) * RAD, gunNum('vry', k) * RAD, gunNum('vrz', k) * RAD, 'XYZ'))); inner.scale.multiplyScalar(gunNum('vsize', k)); inner.position.x += gunNum('vpx', k); inner.position.y += gunNum('vpy', k); inner.position.z += gunNum('vpz', k);
+}
+export function updateViewGun(root, k) { if (root) lean(root, k); }
+let haloTex = null;
+function haloMap() {
+  if (haloTex) return haloTex; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [at, a] of [[0, 1], [0.12, 0.55], [0.4, 0.14], [1, 0]]) r.addColorStop(at, `rgba(255,255,255,${a})`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); haloTex = new THREE.CanvasTexture(c); haloTex.userData.shared = true; return haloTex;
+}
+const _c0 = new THREE.Color(), _c1 = new THREE.Color();
+/** How the weapon looks `ready` of the way (0..1) from the last shot to the next: the power on it builds up again, a bow is drawn. Less than 0: nothing left to shoot. `tint` is the colour of the power that is ready to go (null: none): the whole aura turns to it, grows and beats,
+ *  for you and for everyone who sees you. */
+export function setPower(root, ready, tint = null, now = performance.now()) {
+  const u = root && root.userData, p = u && u.power; if (!p) return;
+  const dt = Math.min(0.1, (now - (u.at || now)) / 1000); u.at = now; u.armed += ((tint ? 1 : 0) - u.armed) * Math.min(1, dt * 16); if (u.armed < 0.004) u.armed = 0; if (tint) u.tint = tint;
+  const k = u.armed, beat = k ? 0.5 + 0.5 * Math.sin(now / 95) : 0, v = ready < 0 ? 0 : 0.06 + 0.94 * ready * ready, key = ready.toFixed(4) + (k ? '|' + now : ''); if (key === u.key) return; u.key = key;
+  setBow(root, ready < 0 ? 0.3 : ready); const e = Math.max(v, k) * (u.nocked ?? 1); p.visible = e > 0.02; if (k) _c1.set(u.tint).convertLinearToSRGB(); _c0.set(u.color).convertLinearToSRGB().lerp(_c1, k);
+  for (const r of p.children) { const m = r.material.uniforms; m.uGain.value = r.userData.gain * e * (1 + k * (0.5 + 0.35 * beat)); m.uCol.value.copy(_c0); m.uWidth.value = (r.userData.width ??= m.uWidth.value) * (1 + k * (0.45 + 0.2 * beat)); }
+  u.halo.visible = k > 0.02; if (k) { u.halo.material.color.set(u.tint); u.halo.material.opacity = k * (0.55 + 0.3 * beat); u.halo.scale.setScalar((u.view ? 0.2 : 0.55) * (0.85 + 0.25 * beat)); }
+  if (u.arrow) { u.arrow.material.emissive.set(0x5f79c4).lerp(_c1.set(u.tint || u.color), k); u.arrow.material.emissiveIntensity = 0.08 + 0.6 * k; }
+}

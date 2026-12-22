@@ -20,7 +20,7 @@ assert.equal(saved.ammo.fy, -0.1, 'and of the height');
 assert.equal(saved.ammo.dx, undefined);
 assert.equal(saved.nonsense, undefined, 'unknown parts are dropped');
 const vm = m.hudViewmodel();
-assert.equal(vm.s, 0.8); assert.equal(Math.round(vm.dx), -20); assert.equal(vm.fov, 70); assert.equal(vm.left, 'auto'); assert.equal(vm.hands, true);
+assert.equal(vm.s, 0.8); assert.equal(Math.round(vm.dx), -20); assert.equal(vm.fov, 70); assert.equal(vm.hands, true);
 
 // nameplate profiles: a flat map of what differs, cleaned on the way in
 const d = m.defaultProfile();
@@ -51,8 +51,8 @@ assert.ok(w.alpha > 0 && w.alpha < 1, 'fades with distance');
 const src = (await import('node:fs')).readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 const body = src.slice(src.indexOf('function cleanHud'), src.indexOf('const hudSaveLimit'));
 const cleanHud = new Function('return (' + body.replace('function cleanHud', 'function') + ')')();
-const out = cleanHud({ viewmodel: { fx: 0.1, fy: -0.2, s: 1.5, vz: 5, vfov: 80, vleft: 'always', vhand: '#aabbcc', vsleeve: 'bad', evil: 1 }, ammo: { dx: 10, dy: 20, h: 90, rad: 8, opt: { 'ammo.label': 'hide', 'x.y': '<b>' } }, nameplates: { enemy: { 'bar.h': 14, 'bad key!': 1, 'name.color': 'custom' }, bogus: { a: 1 } }, hudskin: { id: 'glass' } });
-assert.equal(out.viewmodel.fx, 0.1); assert.equal(out.viewmodel.vz, 5); assert.equal(out.viewmodel.vfov, 80); assert.equal(out.viewmodel.vleft, 'always'); assert.equal(out.viewmodel.vhand, '#aabbcc'); assert.equal(out.viewmodel.vsleeve, undefined); assert.equal(out.viewmodel.evil, undefined);
+const out = cleanHud({ viewmodel: { fx: 0.1, fy: -0.2, s: 1.5, vz: 5, vfov: 80, vhand: '#aabbcc', vsleeve: 'bad', evil: 1 }, ammo: { dx: 10, dy: 20, h: 90, rad: 8, opt: { 'ammo.label': 'hide', 'x.y': '<b>' } }, nameplates: { enemy: { 'bar.h': 14, 'bad key!': 1, 'name.color': 'custom' }, bogus: { a: 1 } }, hudskin: { id: 'glass' } });
+assert.equal(out.viewmodel.fx, 0.1); assert.equal(out.viewmodel.vz, 5); assert.equal(out.viewmodel.vfov, 80); assert.equal(out.viewmodel.vhand, '#aabbcc'); assert.equal(out.viewmodel.vsleeve, undefined); assert.equal(out.viewmodel.evil, undefined);
 assert.equal(out.ammo.h, 90); assert.equal(out.ammo.rad, 8); assert.deepEqual(out.ammo.opt, { 'ammo.label': 'hide' });
 assert.deepEqual(out.nameplates, { enemy: { 'bar.h': 14, 'name.color': 'custom' } }); assert.deepEqual(out.hudskin, { id: 'glass' });
 console.log('hudlayout ok');

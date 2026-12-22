@@ -49,7 +49,7 @@ assert.equal(rate({ rtt: 600, behind: 0 }, 20).hit, 0, 'a 600 ms connection cann
 
 // sub-tick interpolation: half way between two stored samples
 {
-  const room = new Room(2);
+  const room = new Room(2, 'hubplaza');
   const p = room.players[0];
   p.hist = [{ n: 10, x: 0, y: 0, z: 0, crouch: 0 }, { n: 11, x: 1, y: 0, z: 0, crouch: 0 }, { n: 12, x: 3, y: 0, z: 0, crouch: 0 }];
   room.tick = 12;

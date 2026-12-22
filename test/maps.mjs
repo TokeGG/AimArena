@@ -66,13 +66,15 @@ function longestLine(map) {
   return best;
 }
 
-assert.deepEqual(MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate', 'dust2', 'frozenlake', 'overgrown', 'bazaar', 'cobblerow', 'harbor', 'range']);
-assert.equal(DEFAULT_MAP, 'hubplaza');
-assert.deepEqual(TEAM_MAP_IDS, ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate']);
-assert.deepEqual(FFA_MAP_IDS, ['dust2', 'frozenlake', 'overgrown', 'bazaar', 'cobblerow', 'harbor']);
+assert.deepEqual(MAP_IDS, ['colosseum', 'colosseumffa', 'hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate', 'dust2', 'frozenlake', 'overgrown', 'bazaar', 'cobblerow', 'harbor', 'range']);
+assert.equal(DEFAULT_MAP, 'colosseum');
+// Fleche offers its own arenas only; the older ones stay known (custom maps and replays made on them), but on no list
+const OLD_TEAM = ['hubplaza', 'cellblock', 'highline', 'forum', 'skybridge', 'frostfield', 'smelter', 'thegate'];
+assert.deepEqual(TEAM_MAP_IDS, ['colosseum']); assert.ok(TEAM_MAP_IDS.every((id) => MAPS[id].visual.pbr));
+assert.deepEqual(FFA_MAP_IDS, ['colosseumffa']);
 // the three team maps are three sizes (small, medium, large) and three looks
-assert.deepEqual(TEAM_MAP_IDS.map((id) => MAPS[id].size).sort((a, b) => a - b), [22, 30, 32, 34, 36, 36, 38, 42]);
-assert.equal(new Set(TEAM_MAP_IDS.map((id) => MAPS[id].style)).size, TEAM_MAP_IDS.length, 'each team map has its own texture style');
+assert.deepEqual(OLD_TEAM.map((id) => MAPS[id].size).sort((a, b) => a - b), [22, 30, 32, 34, 36, 36, 38, 42]);
+assert.equal(new Set(OLD_TEAM.map((id) => MAPS[id].style)).size, OLD_TEAM.length, 'each team map has its own texture style');
 // every map the game used to have is mapped to a new one
 for (const [old, now] of Object.entries(LEGACY_MAPS)) { assert.ok(!MAPS[old] && MAPS[now], `${old} -> ${now}`); assert.equal(mapIdOf(old), now); }
 assert.equal(mapIdOf('nonsense'), DEFAULT_MAP); assert.equal(mapIdOf('dust2'), 'dust2');
@@ -94,7 +96,9 @@ for (const id of MAP_IDS) {
     for (const k of ['minX', 'maxX', 'minZ', 'maxZ', 'h']) assert.ok(Number.isFinite(w[k]), `${id} wall ${k}`);
     assert.ok(w.minX < w.maxX && w.minZ < w.maxZ, `${id} degenerate wall`);
     assert.ok(KINDS.includes(w.kind), `${id} bad kind ${w.kind}`);
-    if (HAND_BUILT(map)) {
+    if (map.visual?.pbr) { // fully modelled arenas: the model has its own heights, but low cover must be jumpable and tall cover must hide a standing player
+      assert.ok(w.kind === 'low' ? w.h >= 0.9 && w.h <= 1.15 : w.h >= 2.2 && w.h <= 9, `${id} bad height ${w.kind} ${w.h}`);
+    } else if (HAND_BUILT(map)) {
       assert.ok(w.h === 3 || w.h === 1 || w.kind === 'temple' || w.kind === 'shield' || w.kind === 'ramp' || w.kind === 'walkway' || w.kind === 'gate', `${id} bad height ${w.h}`);
       if (w.kind === 'low') assert.equal(w.h, 1);
       if (w.kind === 'cover') assert.equal(w.h, 3);

@@ -8,6 +8,7 @@ import { cleanGate, GATE_MIN_H } from './gate.js';
 import { MORE_MAPS } from './maps-more.js';
 import { FFA_BIG_MAPS } from './maps-ffa.js';
 import { spreadSpawns } from './ffaspawn.js';
+import { FLECHE_MAPS, FLECHE_RANGE } from './maps-fleche.js';
 
 const SHIELD_H = 3.5;
 
@@ -258,16 +259,18 @@ const range = {
 };
 
 const { frozenlake, overgrown, ...MORE_TEAM_MAPS } = MORE_MAPS; // (Dust 2 stays the first free-for-all map)
-export const MAPS = { hubplaza, cellblock, highline, ...MORE_TEAM_MAPS, dust2, frozenlake, overgrown, ...FFA_BIG_MAPS, range };
+export const MAPS = { ...FLECHE_MAPS, hubplaza, cellblock, highline, ...MORE_TEAM_MAPS, dust2, frozenlake, overgrown, ...FFA_BIG_MAPS, range: { ...range, ...FLECHE_RANGE } };
+/** Fleche offers only its own arenas. The older ones are still known (old replays, custom maps made from them), just not on any list. */
+const offered = (id) => !!MAPS[id].visual?.pbr || !!MAPS[id].custom;
 export const MAP_IDS = Object.keys(MAPS);
-export const DEFAULT_MAP = 'hubplaza';
+export const DEFAULT_MAP = 'colosseum';
 /** The maps this game had before 0.27: saved custom maps, replays and old settings that still name them are moved to the closest new map. */
-export const LEGACY_MAPS = { olympus: 'hubplaza', agora: 'hubplaza', colosseum: 'hubplaza', foundry: 'cellblock', frostpeak: 'highline', dunes: 'highline', necropolis: 'dust2', ashpit: 'dust2' };
+export const LEGACY_MAPS = { olympus: 'hubplaza', agora: 'hubplaza', foundry: 'cellblock', frostpeak: 'highline', dunes: 'highline', necropolis: 'dust2', ashpit: 'dust2' };
 /** What the retired maps were called (match history and old replays still name them). */
 export const LEGACY_NAMES = { olympus: 'Temple of Zeus', foundry: "Hades' Foundry", frostpeak: 'Frostpeak Ruins', colosseum: 'Gladiator Colosseum', agora: 'Agora Market', dunes: 'Ember Dunes', necropolis: 'Necropolis', ashpit: 'Ashpit' };
 export const mapIdOf = (id) => (MAPS[id] ? id : LEGACY_MAPS[id] || DEFAULT_MAP);
-export const TEAM_MAP_IDS = MAP_IDS.filter((id) => !MAPS[id].ffa);
-export const FFA_MAP_IDS = MAP_IDS.filter((id) => MAPS[id].ffa && !MAPS[id].range);
+export const TEAM_MAP_IDS = MAP_IDS.filter((id) => !MAPS[id].ffa && offered(id));
+export const FFA_MAP_IDS = MAP_IDS.filter((id) => MAPS[id].ffa && !MAPS[id].range && offered(id));
 
 // ---------------------------------------------------------------- custom maps (made in the dev panel, registered at runtime)
 // A custom map is a copy of a built-in map's look and spawns with its own walls. Both server and browser call this with the
@@ -345,7 +348,7 @@ export function mapAllowed(id, mode, queue) {
 const offEverywhere = (id) => { const o = MAP_OFF[id]; if (!o) return false; const m = MAPS[id]; return (m.ffa ? o.ffa === false : o.m2 === false && o.m3 === false) || (o.ranked === false && o.quick === false); };
 function relist() {
   for (const [list, ffa] of [[TEAM_MAP_IDS, false], [FFA_MAP_IDS, true]]) {
-    const next = MAP_IDS.filter((id) => !MAPS[id].range && !!MAPS[id].ffa === ffa && !UNLISTED.has(id) && !offEverywhere(id));
+    const next = MAP_IDS.filter((id) => !MAPS[id].range && !!MAPS[id].ffa === ffa && offered(id) && !UNLISTED.has(id) && !offEverywhere(id));
     list.length = 0; list.push(...next);
   }
 }
@@ -421,7 +424,7 @@ const PACK_KINDS = ['cover', 'low', 'ramp', 'walkway', 'shield', 'temple', 'gate
 /** Pieces (as cleanWallPiece returns them) -> text. */
 export function packWalls(walls) {
   return walls.map((w) => {
-    const f = [w.minX, w.maxX, w.minZ, w.maxZ, w.h, Math.max(0, PACK_KINDS.indexOf(w.kind)), w.ramp ? RAMP_DIRS.indexOf(w.ramp) : 0, w.y0 || 0, w.roof ? 1 : 0, w.tint ? w.tint.slice(1) : ''];
+    const f = [w.minX, w.maxX, w.minZ, w.maxZ, w.h, Math.max(0, PACK_KINDS.indexOf(w.kind)) + (w.disc ? 10 : 0), w.ramp ? RAMP_DIRS.indexOf(w.ramp) : 0, w.y0 || 0, w.roof ? 1 : 0, w.tint ? w.tint.slice(1) : ''];
     if (w.gate) f.push(`${w.gate.open}:${w.gate.dur}:${w.gate.dir}`);
     while (f.length > 8 && (f[f.length - 1] === 0 || f[f.length - 1] === '')) f.pop();
     return f.join(',');
@@ -433,8 +436,8 @@ export function unpackWalls(text) {
   if (typeof text !== 'string' || !text) return [];
   return text.split('\n').map((line) => {
     const f = line.split(',');
-    const [minX, maxX, minZ, maxZ, h, k, r, y0] = f.slice(0, 8).map(Number), kind = PACK_KINDS[k] || 'cover';
-    return { minX, maxX, minZ, maxZ, h, kind, ...(kind === 'ramp' ? { ramp: RAMP_DIRS[r] || 'px', y0: y0 || 0 } : kind === 'walkway' ? { y0 } : {}), ...(f[8] === '1' && kind === 'walkway' ? { roof: true } : {}), ...(/^[0-9a-fA-F]{6}$/.test(f[9] || '') ? { tint: '#' + f[9].toLowerCase() } : {}), ...(kind === 'gate' ? { gate: unpackGate(f[10]) } : {}) };
+    const [minX, maxX, minZ, maxZ, h, k, r, y0] = f.slice(0, 8).map(Number), kind = PACK_KINDS[k % 10] || 'cover'; // (10 and up: the same kinds, round)
+    return { minX, maxX, minZ, maxZ, h, kind, ...(k >= 10 ? { disc: true } : {}), ...(kind === 'ramp' ? { ramp: RAMP_DIRS[r] || 'px', y0: y0 || 0 } : kind === 'walkway' ? { y0 } : {}), ...(f[8] === '1' && kind === 'walkway' ? { roof: true } : {}), ...(/^[0-9a-fA-F]{6}$/.test(f[9] || '') ? { tint: '#' + f[9].toLowerCase() } : {}), ...(kind === 'gate' ? { gate: unpackGate(f[10]) } : {}) };
   });
 }
 
@@ -470,5 +473,6 @@ export function cleanWallPiece(w, lim) {
     return { wall: { ...out, kind: 'walkway', y0: +y0.toFixed(2), ...(w.roof === true ? { roof: true } : {}) } }; // roof: a ceiling or lintel, nothing walks on it (bots ignore it)
   }
   out.kind = ['cover', 'low', 'shield', 'temple'].includes(w.kind) ? w.kind : h < 2 ? 'low' : 'cover';
+  if (w.disc === true) out.disc = true; // a round pillar, as wide as the piece
   return { wall: out };
 }

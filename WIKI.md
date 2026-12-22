@@ -15,7 +15,7 @@
 | --- | --- |
 | Health | 150 HP |
 | Rifle | one shot every 0.5s, 22 damage to the body, 45 to the head, reaches 100 m |
-| Ammo | 15 rounds at the start of every round or life, +5 per kill, at most 30 |
+| Shots | no limit |
 | Movement | 7 m/s, 5.3 m/s crouched, jump speed 7.5 |
 | Size | 1.8 m tall, 1.4 m crouched |
 | Slow | 45% slower while slowed |
@@ -24,7 +24,7 @@
 
 ## Skills
 
-Skills marked **aimed** are armed with their key and then fired by your next shot (no ammo used). The others cast at once.
+Skills marked **aimed** are armed with their key and then fired by your next shot. The others cast at once.
 
 | Skill | Points | Cooldown | Type | What it does |
 | --- | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ Skills marked **aimed** are armed with their key and then fired by your next sho
 | [Bind](#skill-bind) | 2 | 11s | aimed | Press, then shoot: the shot roots the enemy it hits for 1.8s (6s to use it). |
 | [Fire Pool](#skill-firepool) | 2 | 14s | aimed | Press, then shoot: ignites the ground where it lands (up to 30m), 3m wide, burns enemies for 5s (14 damage per second). |
 | [Frost Nova](#skill-nova) | 2 | 12s | instant | Blast within 5m: 12 damage and 3s slow on enemies. |
-| [Barbed Rounds](#skill-barbed) | 1 | 14s | aimed | Press, then shoot: for 6s your pistol hits make the target bleed for 4s, 6 damage per second (x1.8 when moving). |
+| [Barbed Shots](#skill-barbed) | 1 | 14s | aimed | Press, then shoot: for 6s your hits make the target bleed for 4s, 6 damage per second (x1.8 when moving). |
 | [Blink](#skill-blink) | 2 | 9s | instant | Teleport 9m forward where you look (stops at walls). |
 | [Grapple](#skill-grapple) | 2 | 8s | aimed | Press, then shoot a wall: hooks it and pulls you there (up to 28m), at 30m/s. |
 | [Smoke](#skill-smoke) | 1 | 14s | aimed | Press, then shoot: a smoke cloud where it lands. 3.6m wide. Blocks sight for 7s. |
@@ -44,7 +44,7 @@ Skills marked **aimed** are armed with their key and then fired by your next sho
 | [Slow Trap](#skill-slowtrap) | 1 | 12s | aimed | Press, then shoot: plants a mine where it lands (max 2). The first enemy to step on it is slowed for 3s. |
 | [Mark](#skill-mark) | 1 | 14s | aimed | Press, then shoot: the enemy you hit is seen by your team through walls for 5s. |
 | [Gravity Well](#skill-gravity) | 2 | 16s | aimed | Press, then shoot: a field where it lands pulls everything within 4.5m to its centre for 2.5s and slows enemies. |
-| [Polymorph](#skill-polymorph) | 2 | 18s | aimed | Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move but cannot shoot or use skills. |
+| [Polymorph](#skill-polymorph) | 2 | 18s | aimed | Press, then shoot: turns the enemy you hit into a ram for 2s. They can move but cannot shoot or use skills. |
 | [Overcharge](#skill-overcharge) | 2 | 14s | aimed | Press, then shoot: that shot deals 2x damage (6s to use it). |
 
 ### Dash <a id="skill-dash"></a>
@@ -111,9 +111,9 @@ Blast within 5m: 12 damage and 3s slow on enemies.
 - Skill points: **2** of 5
 - Instant: it happens when you press the key.
 
-### Barbed Rounds <a id="skill-barbed"></a>
+### Barbed Shots <a id="skill-barbed"></a>
 
-Press, then shoot: for 6s your pistol hits make the target bleed for 4s, 6 damage per second (x1.8 when moving).
+Press, then shoot: for 6s your hits make the target bleed for 4s, 6 damage per second (x1.8 when moving).
 
 - Cooldown: **14s**
 - Skill points: **1** of 5
@@ -177,7 +177,7 @@ Press, then shoot: a field where it lands pulls everything within 4.5m to its ce
 
 ### Polymorph <a id="skill-polymorph"></a>
 
-Press, then shoot: turns the enemy you hit into a sheep for 2s. They can move but cannot shoot or use skills.
+Press, then shoot: turns the enemy you hit into a ram for 2s. They can move but cannot shoot or use skills.
 
 - Cooldown: **18s**
 - Skill points: **2** of 5
@@ -193,25 +193,47 @@ Press, then shoot: that shot deals 2x damage (6s to use it).
 
 ## Maps
 
-15 built-in maps.
+17 built-in maps.
 
 | Map | Mode | Size | Walls | Hazards | About |
 | --- | --- | --- | --- | --- | --- |
-| [Hub Plaza](#map-hubplaza) | team | 60 × 60 m | 28 | 0 | Medium plaza: fight for the raised hub in the middle |
-| [Cellblock](#map-cellblock) | team | 44 × 44 m | 37 | 0 | Small and tight: narrow corridors, doors and corners |
-| [Highline](#map-highline) | team | 84 × 84 m | 43 | 0 | Large and open: high catwalks, long ramps, long sight lines |
-| [Sunken Forum](#map-forum) | team | 68 × 68 m | 24 | 0 | Medium and open: a raised dais ringed by pillars |
-| [Skybridge](#map-skybridge) | team | 76 × 76 m | 20 | 0 | Large and open: rooftops, a long catwalk and a night skyline |
-| [Frostfield](#map-frostfield) | team | 72 × 72 m | 21 | 0 | Medium and wide open: islands of ice cover under the stars |
-| [Smelter](#map-smelter) | team | 64 × 64 m | 17 | 3 | Medium: a catwalk over a lava pit, hot ground on the flanks |
-| [THE GATE](#map-thegate) | team | 72 × 72 m | 14 | 0 | Gates open, then fight around four pillars |
-| [Dust 2](#map-dust2) | free-for-all | 152 × 152 m | 4651 | 0 | The real Dust2 as a big free-for-all arena |
-| [Frozen Lake](#map-frozenlake) | free-for-all | 88 × 88 m | 13 | 0 | Free-for-all: a wide frozen lake with ice islands |
-| [Overgrown Ruins](#map-overgrown) | free-for-all | 84 × 84 m | 17 | 0 | Free-for-all: mossy ruins with open courts and broken arches |
-| [Bazaar Square](#map-bazaar) | free-for-all | 128 × 128 m | 321 | 0 | Free-for-all: market town, big plaza, two open squares |
-| [Cobble Row](#map-cobblerow) | free-for-all | 120 × 120 m | 262 | 0 | Free-for-all: narrow lanes, a bending road, walled yards |
-| [Harbor Yard](#map-harbor) | free-for-all | 144 × 144 m | 453 | 0 | Free-for-all: container stacks, warehouses, a crane quay |
-| [Practice Range](#map-range) | - | 44 × 44 m | 10 | 0 | Solo target practice with moving dummies |
+| [Colosseum](#map-colosseum) | team | 52 × 52 m | 13 | 0 | The arena of the gods, by night |
+| [Colosseum](#map-colosseumffa) | free-for-all | 52 × 52 m | 13 | 0 | Every god alone, around the great fire |
+| [Hub Plaza](#map-hubplaza) | - | 60 × 60 m | 28 | 0 | Medium plaza: fight for the raised hub in the middle |
+| [Cellblock](#map-cellblock) | - | 44 × 44 m | 37 | 0 | Small and tight: narrow corridors, doors and corners |
+| [Highline](#map-highline) | - | 84 × 84 m | 43 | 0 | Large and open: high catwalks, long ramps, long sight lines |
+| [Sunken Forum](#map-forum) | - | 68 × 68 m | 24 | 0 | Medium and open: a raised dais ringed by pillars |
+| [Skybridge](#map-skybridge) | - | 76 × 76 m | 20 | 0 | Large and open: rooftops, a long catwalk and a night skyline |
+| [Frostfield](#map-frostfield) | - | 72 × 72 m | 21 | 0 | Medium and wide open: islands of ice cover under the stars |
+| [Smelter](#map-smelter) | - | 64 × 64 m | 17 | 3 | Medium: a catwalk over a lava pit, hot ground on the flanks |
+| [THE GATE](#map-thegate) | - | 72 × 72 m | 14 | 0 | Gates open, then fight around four pillars |
+| [Dust 2](#map-dust2) | - | 152 × 152 m | 4651 | 0 | The real Dust2 as a big free-for-all arena |
+| [Frozen Lake](#map-frozenlake) | - | 88 × 88 m | 13 | 0 | Free-for-all: a wide frozen lake with ice islands |
+| [Overgrown Ruins](#map-overgrown) | - | 84 × 84 m | 17 | 0 | Free-for-all: mossy ruins with open courts and broken arches |
+| [Bazaar Square](#map-bazaar) | - | 128 × 128 m | 321 | 0 | Free-for-all: market town, big plaza, two open squares |
+| [Cobble Row](#map-cobblerow) | - | 120 × 120 m | 262 | 0 | Free-for-all: narrow lanes, a bending road, walled yards |
+| [Harbor Yard](#map-harbor) | - | 144 × 144 m | 453 | 0 | Free-for-all: container stacks, warehouses, a crane quay |
+| [Practice Range](#map-range) | - | 52 × 52 m | 13 | 0 | Solo target practice with moving dummies |
+
+### Colosseum <a id="map-colosseum"></a>
+
+The arena of the gods, by night
+
+- Id: `colosseum`
+- Mode: team
+- Arena: 52 × 52 m
+- Walls: 11 cover, 2 low
+- Hazards: none
+
+### Colosseum <a id="map-colosseumffa"></a>
+
+Every god alone, around the great fire
+
+- Id: `colosseumffa`
+- Mode: free-for-all
+- Arena: 52 × 52 m
+- Walls: 11 cover, 2 low
+- Hazards: none
 
 ### Hub Plaza <a id="map-hubplaza"></a>
 
@@ -298,7 +320,7 @@ Gates open, then fight around four pillars
 The real Dust2 as a big free-for-all arena
 
 - Id: `dust2`
-- Mode: free-for-all
+- Mode: team
 - Arena: 152 × 152 m
 - Walls: 3410 cover, 12 low, 702 walkway, 527 ramp
 - Hazards: none
@@ -308,7 +330,7 @@ The real Dust2 as a big free-for-all arena
 Free-for-all: a wide frozen lake with ice islands
 
 - Id: `frozenlake`
-- Mode: free-for-all
+- Mode: team
 - Arena: 88 × 88 m
 - Walls: 1 temple, 4 cover, 4 low, 2 walkway, 2 ramp
 - Hazards: none
@@ -318,7 +340,7 @@ Free-for-all: a wide frozen lake with ice islands
 Free-for-all: mossy ruins with open courts and broken arches
 
 - Id: `overgrown`
-- Mode: free-for-all
+- Mode: team
 - Arena: 84 × 84 m
 - Walls: 1 walkway, 2 ramp, 10 cover, 4 low
 - Hazards: none
@@ -328,7 +350,7 @@ Free-for-all: mossy ruins with open courts and broken arches
 Free-for-all: market town, big plaza, two open squares
 
 - Id: `bazaar`
-- Mode: free-for-all
+- Mode: team
 - Arena: 128 × 128 m
 - Walls: 234 cover, 18 walkway, 5 ramp, 64 low
 - Hazards: none
@@ -338,7 +360,7 @@ Free-for-all: market town, big plaza, two open squares
 Free-for-all: narrow lanes, a bending road, walled yards
 
 - Id: `cobblerow`
-- Mode: free-for-all
+- Mode: team
 - Arena: 120 × 120 m
 - Walls: 186 cover, 13 walkway, 3 ramp, 60 low
 - Hazards: none
@@ -348,7 +370,7 @@ Free-for-all: narrow lanes, a bending road, walled yards
 Free-for-all: container stacks, warehouses, a crane quay
 
 - Id: `harbor`
-- Mode: free-for-all
+- Mode: team
 - Arena: 144 × 144 m
 - Walls: 283 cover, 8 walkway, 2 ramp, 160 low
 - Hazards: none
@@ -359,8 +381,8 @@ Solo target practice with moving dummies
 
 - Id: `range`
 - Mode: team
-- Arena: 44 × 44 m
-- Walls: 6 cover, 4 low
+- Arena: 52 × 52 m
+- Walls: 11 cover, 2 low
 - Hazards: none
 
 ## Bots
@@ -380,27 +402,27 @@ XP: 5 per kill, 40 for finishing a match, 60 for a win. The top level is 30.
 
 | Level | XP needed | Unlocks |
 | --- | --- | --- |
-| 1 | 0 | Standard issue, Tactical beanie, None, Armour plates, None, Assault pack, Standard, Woodland camo, Muzzle burst, Factory Issue |
-| 2 | 60 | Dune Camo |
+| 1 | 0 | Standard issue, Tactical beanie, None, Armour plates, None, Assault pack, Standard, Woodland camo, Thunderclap, The god’s own |
+| 2 | 60 | Sun gold |
 | 3 | 240 | Sling bag, Sparks |
-| 4 | 540 | Boonie hat, Desert camo, Candy Apple |
+| 4 | 540 | Boonie hat, Desert camo, Blood red |
 | 5 | 960 | Radio + mic |
-| 6 | 1500 | Glass shatter, Aqua Spirit |
+| 6 | 1500 | Shattered marble, Sea blue |
 | 7 | 2160 | Radio pack, Urban grey |
-| 8 | 2940 | Night-vision goggles, Ember Burner |
-| 9 | 3840 | Rank tabs, Flashbang pop |
+| 8 | 2940 | Night-vision goggles, Ember |
+| 9 | 3840 | Rank tabs, Blinding light |
 | 10 | 4860 | Night black |
-| 11 | 6000 | Bedroll + canteen, Sunset Fade |
-| 12 | 7260 | Gas mask, Confetti |
-| 14 | 10140 | Arctic white, Neon Noir |
+| 11 | 6000 | Bedroll + canteen, Rose dawn |
+| 12 | 7260 | Gas mask, Laurel leaves |
+| 14 | 10140 | Arctic white, Violet |
 | 15 | 11760 | Ballistic faceguard, Tac light |
-| 16 | 13500 | Medic bag, Ghost rise |
-| 17 | 15360 | Gamma Burst |
+| 16 | 13500 | Medic bag, Rising shade |
+| 17 | 15360 | Venom |
 | 18 | 17340 | Cap + shades |
-| 20 | 21660 | Gold trim, Gold coins, Night Galaxy |
+| 20 | 21660 | Gold trim, Gold coins, Starlight |
 | 22 | 26460 | Beret |
-| 24 | 31740 | Flag + patch rig, Dragon Ink |
-| 25 | 34560 | Smoke implosion |
+| 24 | 31740 | Flag + patch rig, Night fire |
+| 25 | 34560 | Smoke |
 | 26 | 37500 | Digital camo |
 | 27 | 40560 | Rifle case |
 
@@ -457,29 +479,29 @@ XP: 5 per kill, 40 for finishing a match, 60 for a win. The top level is 30.
 
 | Option | Level |
 | --- | --- |
-| Factory Issue | 1 |
-| Dune Camo | 2 |
-| Candy Apple | 4 |
-| Aqua Spirit | 6 |
-| Ember Burner | 8 |
-| Sunset Fade | 11 |
-| Neon Noir | 14 |
-| Gamma Burst | 17 |
-| Night Galaxy | 20 |
-| Dragon Ink | 24 |
+| The god’s own | 1 |
+| Sun gold | 2 |
+| Blood red | 4 |
+| Sea blue | 6 |
+| Ember | 8 |
+| Rose dawn | 11 |
+| Violet | 14 |
+| Venom | 17 |
+| Starlight | 20 |
+| Night fire | 24 |
 
 ### Fx options
 
 | Option | Level |
 | --- | --- |
-| Muzzle burst | 1 |
+| Thunderclap | 1 |
 | Sparks | 3 |
-| Glass shatter | 6 |
-| Flashbang pop | 9 |
-| Confetti | 12 |
-| Ghost rise | 16 |
+| Shattered marble | 6 |
+| Blinding light | 9 |
+| Laurel leaves | 12 |
+| Rising shade | 16 |
 | Gold coins | 20 |
-| Smoke implosion | 25 |
+| Smoke | 25 |
 
 ## Daily challenges
 

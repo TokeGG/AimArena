@@ -8,10 +8,11 @@ import { buildCharacter, lookKey, setCharacterDetail, characterDetail } from './
 import { buildWarrior } from './warrior.js';
 import { buildKnight, loadKnight, RIGGED_LOOKS } from './knight.js';
 import { addArenaModel, setShadows, setAnisotropy } from './arenamodel.js';
+import { buildHall } from './hall.js';
 import { initFx, addFire } from './firefx.js';
 export { lookKey, setCharacterDetail };
 
-export const TEAM_COLOR = [0x3b82ff, 0xff5436];
+export const TEAM_COLOR = [0x4c8dff, 0xff2e4d];
 const css = (hex) => `#${hex.toString(16).padStart(6, '0')}`;
 const mix = (a, b, t) => {
   const ch = (h, sh) => (h >> sh) & 255;
@@ -444,6 +445,7 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
     teamOfWall = (x, z) => (x * ax + z * az > 0 ? 0 : 1);
   } else teamOfWall = () => -1;
   torchLights.length = 0;
+  if (map.visual && map.visual.pbr) { initFx(parent); return buildHall(parent, map); } // a fully modelled arena brings its own light, sky and model (hall.js)
   const scene = new THREE.Group(); // everything we build lives in here so a different arena can replace it
   parent.add(scene);
   initFx(parent);
@@ -727,13 +729,18 @@ export function buildWorld(parent, mapId = DEFAULT_MAP) {
 // ------------------------------------------------------------------ menu showroom
 // A podium just outside the arena wall; the menu camera looks at it with the arena wall behind.
 const SHOWROOM_BASE_Z = 46;
-export const SHOWROOM = { x: 0, z: SHOWROOM_BASE_Z, y: 0.4 };
+export const SHOWROOM = { x: 0, z: SHOWROOM_BASE_Z, y: 0.4, face: 1, size: 1.35, inside: false }; // face: the side of the model the camera stands on (1 = +z, -1 = -z)
 /** Put the podium 16m outside the wall of the arena being previewed (the menu camera looks at it with that wall behind). */
-export function placeShowroom(size) { SHOWROOM.z = size + 16; }
+export function placeShowroom(map) {
+  const show = map.visual && map.visual.show; // a fully modelled arena names a spot inside itself: the model stands on its floor, at its real size
+  if (show) Object.assign(SHOWROOM, { x: show.x, y: 0, z: show.z, face: show.face, size: 1, inside: true });
+  else Object.assign(SHOWROOM, { x: 0, y: 0.4, z: map.size + 16, face: 1, size: 1.35, inside: false });
+}
 export function buildShowroom(parent) {
   const scene = new THREE.Group(); // the whole podium lives in one group so it can be hidden during matches
   parent.add(scene);
   initFx(parent);
+  if (SHOWROOM.inside) return scene;
   const g = new THREE.Group();
   g.position.set(SHOWROOM.x, 0, SHOWROOM_BASE_Z);
   const step = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.2, 0.16, 40), SAND);
@@ -759,7 +766,7 @@ export function buildModel(look, teamColor) {
   if (RIGGED_LOOKS.includes(look.model)) {
     const k = buildKnight(teamColor, undefined, look.model, look); // MMO's rigged bodies, once their files have loaded
     if (k) return k;
-    loadKnight(look.model);
+    loadKnight(look.model); // rim light: main.js turns it off for the menu's own figure
     if (look.model === 'warrior') return buildWarrior(teamColor, { outlines: characterDetail() > 0.7 });
   }
   return buildCharacter(look, teamColor);

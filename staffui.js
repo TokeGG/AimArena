@@ -99,9 +99,9 @@ async function requestsTab(body, { api, say, tbl }) {
 async function serverTab(body, { api, say, may }) {
   if (may('maintain')) {
     body.appendChild($el('h4', '', 'Announcement'));
-    body.appendChild($el('div', 'dsummary', 'A banner for players, in Aim Arena, MMO Arena, or both.'));
+    body.appendChild($el('div', 'dsummary', 'A banner for players, in Theomachy, MMO Arena, or both.'));
     const f = $el('div', 'dacts'); const tx = input('text', 'Announcement'); tx.maxLength = 200; tx.style.flex = '1';
-    const to = sel([['aim', 'Aim Arena'], ['mmo', 'MMO Arena'], ['both', 'Both games']]);
+    const to = sel([['aim', 'Theomachy'], ['mmo', 'MMO Arena'], ['both', 'Both games']]);
     const go = $el('button', 'dgold', 'Send'); go.onclick = async () => { say('Sending…'); const r = await api('/api/admin/announce', { text: tx.value, target: to.value }); say(r.ok ? 'Announcement sent. ' + (r.note || '') : (r.error || 'Failed.')); if (r.ok) tx.value = ''; };
     f.append(tx, to, go); body.appendChild(f);
     body.appendChild($el('h4', '', 'Maintenance mode'));

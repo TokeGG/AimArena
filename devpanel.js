@@ -7,7 +7,7 @@ import { applyKnightAnim } from '/knight.js';
 import { mapView3D } from '/mapview3d.js';
 import { useNav, navNodeAt, G as navG } from '/nav.js';
 import { staffTab, matchTools } from '/staffui.js';
-import { runTour, TOURS, TOUR_CSS, tourSeen } from '/devtour.js';
+import { runTour, TOURS, TOUR_CSS } from '/devtour.js';
 import { DEV_POWERS, hasPower, withPower } from '/devpowers.js';
 import { loadAssets, state as assetState } from '/assets.js';
 import { spawnWarnings } from '/ffaspawn.js';
@@ -1233,6 +1233,5 @@ export async function openDevPanel({ SPELLS, MAPS, ICON, token, tab = 'dev', try
   addEventListener('keydown', function esc2(e) { if (e.code === 'Escape' && document.getElementById('devp')) { root.remove(); } if (!document.getElementById('devp')) removeEventListener('keydown', esc2); });
   document.body.appendChild(root);
   paint(); showTop(tab === 'admin' ? 'admin' : 'dev');
-  if (!tourSeen('dev') && tab !== 'admin') setTimeout(() => { if (root.isConnected) runTour('dev', tourHooks, root); }, 400);
-  else if (!tourSeen('admin') && tab === 'admin') setTimeout(() => { if (root.isConnected) runTour('admin', tourHooks, root); }, 900);
+  // the tours start from the Tours button only: the panel opens ready to use
 }

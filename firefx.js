@@ -7,9 +7,25 @@ import * as THREE from 'three';
 export const SHEET_URL = '/fx/fire-sheet.webp?v=1';
 const MAX_ADD = 1536, MAX_SMOKE = 192;
 // particle modes (see the fragment shader)
-export const M = { FLAME: 0, GLOW: 1, SMOKE: 2, RING: 3, GROUND_RING: 4, GROUND_DISC: 5, PLUS: 6, SHARD: 7 };
+export const M = { FLAME: 0, GLOW: 1, SMOKE: 2, RING: 3, GROUND_RING: 4, GROUND_DISC: 5, PLUS: 6, SHARD: 7, LEAF: 8, COIN: 9, STONE: 10 }; // the last three are solid things: spawn them in the smoke layer; they tumble as they turn (rotv)
 
+// ---- clouds of the Smoke power hide what burns, shines or is written behind them, like they hide everything solid (skillfx.js draws the cloud itself)
+export const CLOUDS = { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4(0, 0, 1, 0)) }; // x, z, radius, how thick (0: none)
+/** GLSL: how much of a light at p reaches the eye through the clouds, 0..1. */
+export const CLOUD_GLSL = `uniform vec4 uCloud[6];
+float pastClouds(vec3 p) {
+  float m = 0.0; vec3 w = p - cameraPosition; float len = max(length(w), 1e-4);
+  for (int i = 0; i < 6; i++) { vec4 c = uCloud[i]; if (c.w <= 0.0) continue; vec3 R = vec3(c.z * 1.15, c.z * 0.9, c.z * 1.15), o = (cameraPosition - vec3(c.x, 1.25, c.y)) / R, d = w / len / R; float a = dot(d, d), b = dot(o, d), h = b * b - a * (dot(o, o) - 1.0); if (h <= 0.0) continue; h = sqrt(h); m += c.w * max(0.0, min(len, (h - b) / a) - max(0.0, (-b - h) / a) - 0.5); }
+  return exp(-m * 1.3);
+}`;
+/** The same sum for things that are not particles (name plates). */
+export function pastClouds(ax, ay, az, bx, by, bz) {
+  let m = 0; const wx = bx - ax, wy = by - ay, wz = bz - az, len = Math.max(1e-4, Math.hypot(wx, wy, wz));
+  for (const c of CLOUDS.value) { if (c.w <= 0) continue; const R = c.z * 1.15, H = c.z * 0.9, ox = (ax - c.x) / R, oy = (ay - 1.25) / H, oz = (az - c.y) / R, dx = wx / len / R, dy = wy / len / H, dz = wz / len / R; const a = dx * dx + dy * dy + dz * dz, b = ox * dx + oy * dy + oz * dz; let h = b * b - a * (ox * ox + oy * oy + oz * oz - 1); if (h <= 0) continue; h = Math.sqrt(h); m += c.w * Math.max(0, Math.min(len, (h - b) / a) - Math.max(0, (-b - h) / a) - 0.5); }
+  return Math.exp(-m * 1.3);
+}
 const VERT = `
+${CLOUD_GLSL}
 attribute vec3 aPos; attribute vec2 aSize; attribute vec4 aCol; attribute vec4 aMisc;
 varying vec2 vUv; varying vec4 vCol; varying vec4 vMisc; varying float vFade;
 void main() {
@@ -29,11 +45,11 @@ void main() {
     wp = aPos + right * r.x + camUp * r.y;
   }
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-  vUv = q + 0.5; vCol = aCol; vMisc = aMisc;
+  vUv = q + 0.5; vCol = aCol; vMisc = aMisc; vFade = pastClouds(aPos);
 }`;
 const FRAG = `
 uniform sampler2D uSheet;
-varying vec2 vUv; varying vec4 vCol; varying vec4 vMisc;
+varying vec2 vUv; varying vec4 vCol; varying vec4 vMisc; varying float vFade;
 void main() {
   float mode = vMisc.y;
   vec2 p = vUv * 2.0 - 1.0;
@@ -52,8 +68,21 @@ void main() {
   else if (mode < 3.5 || (mode > 3.5 && mode < 4.5)) { float w = vMisc.x; a = smoothstep(1.0 - w * 2.0, 1.0 - w, d) * (1.0 - smoothstep(1.0 - w * 0.6, 1.0, d)); }
   else if (mode < 5.5) { a = (1.0 - smoothstep(0.7, 1.0, d)) * (0.45 + 0.55 * smoothstep(0.55, 1.0, d) * vMisc.x); }
   else if (mode < 6.5) { vec2 s = abs(p); a = max(pow(max(0.0, 1.0 - s.x * 4.0), 2.0) * pow(max(0.0, 1.0 - s.y), 1.5), pow(max(0.0, 1.0 - s.y * 4.0), 2.0) * pow(max(0.0, 1.0 - s.x), 1.5)); a = max(a, pow(max(0.0, 1.0 - d * 1.6), 2.0) * 0.8); }
-  else { vec2 s = abs(p); a = (1.0 - smoothstep(0.55, 1.0, s.x * 2.4 + s.y * 0.85)) * (1.0 - 0.35 * s.y); col = mix(col, vec3(1.0), 0.45 * (1.0 - s.x)); }
-  gl_FragColor = vec4(col, a * vMisc.z);
+  else if (mode > 9.5) { // a broken piece of marble
+    float k = vMisc.x * 6.3, g = atan(p.y, p.x) + 3.1416, q = floor(g / 1.2566), m = g - (q + 0.5) * 1.2566, h = fract(sin(q * 12.9 + k * 7.0) * 43.7), r = (0.5 + 0.26 * h) / cos(m);
+    a = 1.0 - smoothstep(r - 0.06, r, d);
+    vec2 o = p - 0.25 * vec2(cos(k), sin(k)); float w = floor((atan(o.y, o.x) + 3.1416) / 2.0944);
+    col *= 0.45 + 0.65 * fract(sin(w * 5.3 + k * 3.1) * 17.3);
+  } else if (mode > 8.5) { // a coin, turning over
+    float t = max(0.1, abs(cos(vMisc.w * 1.9 + vMisc.x * 6.3))), c = length(vec2(p.x / t, p.y));
+    a = 1.0 - smoothstep(0.9, 1.0, c);
+    col *= 0.62 + 0.4 * smoothstep(0.7, 0.8, c) + 0.18 * smoothstep(0.42, 0.36, c); col += vec3(1.0, 0.9, 0.6) * pow(t, 14.0) * 0.55;
+  } else if (mode > 7.5) { // a laurel leaf, turning over
+    float w = 0.4 * (1.0 - p.y * p.y) * (0.25 + 0.75 * abs(cos(vMisc.w * 1.3 + vMisc.x * 6.3)));
+    a = 1.0 - smoothstep(w - 0.05, w, abs(p.x));
+    col *= p.x > 0.0 ? 1.12 : 0.78; col = mix(col, vec3(0.93, 0.9, 0.62), 0.55 * (1.0 - smoothstep(0.012, 0.045, abs(p.x))));
+  } else { vec2 s = abs(p); a = (1.0 - smoothstep(0.55, 1.0, s.x * 2.4 + s.y * 0.85)) * (1.0 - 0.35 * s.y); col = mix(col, vec3(1.0), 0.45 * (1.0 - s.x)); }
+  gl_FragColor = vec4(col, a * vMisc.z * vFade);
 }`;
 
 /** Draw a stand-in flame sheet (25 frames) on a canvas: used until the real sheet loads, or for good if it cannot. */
@@ -90,7 +119,7 @@ class Layer {
     const mk = (name, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * k), k); a.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(name, a); return a; };
     this.iPos = mk('aPos', 3); this.iSize = mk('aSize', 2); this.iCol = mk('aCol', 4); this.iMisc = mk('aMisc', 4);
     geo.instanceCount = 0;
-    this.uniforms = { uSheet: { value: null } };
+    this.uniforms = { uSheet: { value: null }, uCloud: CLOUDS };
     const mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true, fog: false, side: THREE.DoubleSide });
     if (additive) { mat.blending = THREE.AdditiveBlending; }
     this.mesh = new THREE.Mesh(geo, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = additive ? 20 : 19;

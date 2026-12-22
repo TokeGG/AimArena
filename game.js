@@ -1,11 +1,11 @@
 // Authoritative game room: players, bots, rounds, hitscan, skills, status effects.
 import {
-  DT, eyeH, FIRE_INTERVAL, AMMO_START, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE, SPELLS, MODELS, DEFAULT_MODEL, modelForTeam, SLOT_COUNT,
+  DT, eyeH, FIRE_INTERVAL, SHOT_LIMIT, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE, SPELLS, MODELS, DEFAULT_MODEL, modelForTeam, SLOT_COUNT,
   LOADOUT_BUDGET, loadoutCost, resolveWalls, unstick, PLAYER_R, num,
   WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT, HAZARD_DPS,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
   HEAD_Y, CROUCH_HEAD_Y,
-  ARENA, WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, spawnHeight, ffaSpawn, ffaSpawnCount,
+  WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, keepInArena, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, spawnHeight, ffaSpawn, ffaSpawnCount,
   setGateTime, hasGates, gatesOpen, gatesOpenAt,
 } from './sim.js';
 import { pickFfaSpawn, SPAWN_HOLD } from './ffaspawn.js';
@@ -36,7 +36,7 @@ let nextDecoyId = 1000000;
 
 const SPELL_IDS = Object.keys(SPELLS);
 const MODEL_IDS = Object.keys(MODELS);
-export const DEFAULT_BOT_NAMES = ['Apollo', 'Athena', 'Ares', 'Hermes', 'Zeus', 'Hera', 'Artemis', 'Hades', 'Nike', 'Eros', 'Atlas', 'Helios'];
+export const DEFAULT_BOT_NAMES = ['Achilles', 'Hector', 'Ajax', 'Atalanta', 'Odysseus', 'Theseus', 'Perseus', 'Jason', 'Cassandra', 'Medea', 'Orpheus', 'Daedalus', 'Icarus', 'Penelope', 'Patroclus', 'Diomedes'];
 let BOT_NAMES = [...DEFAULT_BOT_NAMES];
 /** The names bots play under (the dev panel's Bot names page); an empty or bad list puts the default back. */
 export function setBotNames(list) {
@@ -113,7 +113,7 @@ function makePlayer(team, slot, isBot, name, level = 'normal') {
     yaw: 0, pitch: 0, alive: true,
     model: DEFAULT_MODEL, look: sanitizeLook(null), maxHp: 150, speed: 7, healMult: 1, hp: 150,
     loadout: randomLoadout(), cd: [0, 0, 0], armed: -1, fireCd: 0, sKills: 0, sDeaths: 0, dHeads: 0, dDmg: 0, dCasts: 0,
-    credit: CREDIT_MAX, rttMs: null, strikes: {}, flagT: {}, kicked: false, dyawHist: [], aimLog: [], spawnTick: 0, ammo: AMMO_START, shieldT: 0,
+    credit: CREDIT_MAX, rttMs: null, strikes: {}, flagT: {}, kicked: false, dyawHist: [], aimLog: [], spawnTick: 0, ammo: SHOT_LIMIT, shieldT: 0,
     lastSeq: 0, lastQueued: 0, queue: [], lastInput: NEUTRAL(),
     kills: 0, deaths: 0, lastHurt: -99, respawnT: 0, invulnT: 0,
     hist: [], // recent positions {n,x,y,z} for lag compensation
@@ -125,6 +125,8 @@ function makePlayer(team, slot, isBot, name, level = 'normal') {
 }
 
 export class Room {
+  /** Nobody runs out of shots: the normal rule (Shots per round is 0 in the dev panel), and always so in the practice range or when a custom match asks for it. */
+  get infAmmo() { return SHOT_LIMIT <= 0 || this.freeAmmo; }
   constructor(mode, mapId = DEFAULT_MAP, opts = {}) {
     this.mode = mode;
     this.mapId = MAPS[mapId] ? mapId : DEFAULT_MAP;
@@ -142,7 +144,7 @@ export class Room {
     this.custom = opts.custom ? cleanCustom(opts.custom) : null;
     if (this.custom) this.noStats = true;
     this.skillsOn = !this.custom || this.custom.skills;
-    this.infAmmo = !!(opts.range || (this.custom && this.custom.inf));
+    this.freeAmmo = !!(opts.range || (this.custom && this.custom.inf));
     this.hsOnly = !!(this.custom && this.custom.hs);
     this.range = !!opts.range; // solo practice: harmless moving dummies, infinite ammo, never ends
     this.size = this.range ? RANGE_PLAYERS : this.ffa ? FFA_PLAYERS : mode;
@@ -346,7 +348,7 @@ export class Room {
       p.yaw = sp.yaw; p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
       if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp; // live Max health rule
       p.hp = p.maxHp; p.alive = true;
-      p.cd = [0, 0, 0]; p.armed = -1; p.fireCd = 0; p.ammo = AMMO_START; p.shieldT = 0;
+      p.cd = [0, 0, 0]; p.armed = -1; p.fireCd = 0; p.ammo = SHOT_LIMIT; p.shieldT = 0;
       clearStatuses(p);
       p.queue = [];
       p.hist = [];
@@ -433,7 +435,7 @@ export class Room {
     p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false;
     p.yaw = Math.atan2(c.x, c.z); p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
     if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp;
-    p.hp = p.maxHp; p.alive = true; p.fireCd = 0; p.ammo = AMMO_START;
+    p.hp = p.maxHp; p.alive = true; p.fireCd = 0; p.ammo = SHOT_LIMIT;
     clearStatuses(p);
     const prot = p.spawnFallback ? Math.max(SPAWN_PROTECT, 3) + 1.5 : SPAWN_PROTECT; // no good spot: a longer protection
     p.invulnT = this.range ? 0 : prot; p.shieldT = this.range ? 0 : prot;
@@ -627,7 +629,7 @@ export class Room {
     if (!Number.isFinite(t)) t = range;
     const hl = Math.hypot(dx, dz) || 1;
     const back = Math.min(0.7, t);
-    const spot = { x: clamp(ox + dx * t - (dx / hl) * back, -ARENA + 1, ARENA - 1), y: 0, z: clamp(oz + dz * t - (dz / hl) * back, -ARENA + 1, ARENA - 1), vx: 0, vz: 0, vy: 0 };
+    const spot = keepInArena({ x: ox + dx * t - (dx / hl) * back, y: 0, z: oz + dz * t - (dz / hl) * back, vx: 0, vz: 0, vy: 0 }, 1);
     resolveWalls(spot);
     return spot;
   }
@@ -890,7 +892,7 @@ export class Room {
         const range = num('firepool', 'range'), radius = num('firepool', 'radius');
         let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, range), range);
         if (!Number.isFinite(t)) t = range;
-        const px = clamp(ox + dx * t, -ARENA + 1, ARENA - 1), pz = clamp(oz + dz * t, -ARENA + 1, ARENA - 1);
+        const { x: px, z: pz } = keepInArena({ x: ox + dx * t, z: oz + dz * t }, 1);
         this.addZone(p, px, pz, radius, num('firepool', 'time'), undefined, { dps: num('firepool', 'dps'), linger: num('firepool', 'linger') });
         ev.tx = r2(px); ev.tz = r2(pz); ev.r = radius;
         break;
@@ -933,7 +935,7 @@ export class Room {
         const range = num('smoke', 'range');
         let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, range), range);
         if (!Number.isFinite(t)) t = range;
-        const px = clamp(ox + dx * t, -ARENA + 1, ARENA - 1), pz = clamp(oz + dz * t, -ARENA + 1, ARENA - 1);
+        const { x: px, z: pz } = keepInArena({ x: ox + dx * t, z: oz + dz * t }, 1);
         this.addZone(p, px, pz, num('smoke', 'radius'), num('smoke', 'time'), 'smoke');
         ev.tx = r2(px); ev.tz = r2(pz); ev.r = num('smoke', 'radius');
         break;
@@ -965,7 +967,7 @@ export class Room {
         const range = num('gravity', 'range');
         let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, range), range);
         if (!Number.isFinite(t)) t = range;
-        const px = clamp(ox + dx * t, -ARENA + 1, ARENA - 1), pz = clamp(oz + dz * t, -ARENA + 1, ARENA - 1);
+        const { x: px, z: pz } = keepInArena({ x: ox + dx * t, z: oz + dz * t }, 1);
         this.addZone(p, px, pz, num('gravity', 'radius'), num('gravity', 'time'), 'well', { pull: num('gravity', 'pull') });
         ev.tx = r2(px); ev.tz = r2(pz); ev.r = num('gravity', 'radius');
         break;

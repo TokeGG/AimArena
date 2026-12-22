@@ -405,11 +405,11 @@ export class RigAnimator {
             tRx += sy;
         }
         // airborne: arms swing up with the take-off, out wide at the top, and drop to balance on the way down
-        const armUp = (-0.9 * Math.max(0, rise) - 0.3 * (1 - Math.abs(rise)) + 0.1 * Math.max(0, -rise)) * fxNum('jump', 'armSwing');
+        const armUp = (-0.45 * Math.max(0, rise) - 0.2 * (1 - Math.abs(rise)) + 0.1 * Math.max(0, -rise)) * fxNum('jump', 'armSwing');
         tLx = lerp(tLx, armUp, airborne);
         tRx = lerp(tRx, armUp, airborne);
-        tLz = lerp(tLz, 0.65, airborne);
-        tRz = lerp(tRz, -0.65, airborne);
+        tLz = lerp(tLz, 0.34, airborne);
+        tRz = lerp(tRz, -0.34, airborne);
         // landing: arms swing down and forward to balance
         const landArms = clamp(land * fxNum('land', 'arms'), 0, 1);
         tLx = lerp(tLx, -0.35, landArms);

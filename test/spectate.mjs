@@ -16,11 +16,11 @@ try {
   assert.deepEqual(g.games, [], 'no games before anyone plays');
 
   const p = await open();
-  p.send(JSON.stringify({ t: 'join', name: 'Alice', mode: 2, map: 'cellblock', loadout: ['bind', 'dash', 'heal'] }));
+  p.send(JSON.stringify({ t: 'join', name: 'Alice', mode: 2, map: 'colosseum', loadout: ['bind', 'dash', 'heal'] }));
   await wait(300);
   g = (await (await fetch(`http://localhost:${port}/api/games`)).json()).games;
   assert.equal(g.length, 1);
-  assert.equal(g[0].map, 'cellblock'); assert.deepEqual(g[0].humans, ['Alice']); assert.equal(g[0].size, 4);
+  assert.equal(g[0].map, 'colosseum'); assert.deepEqual(g[0].humans, ['Alice']); assert.equal(g[0].size, 4);
 
   const s = await open();
   s.send(JSON.stringify({ t: 'spectate', room: 99999 }));
@@ -30,7 +30,7 @@ try {
   s.send(JSON.stringify({ t: 'spectate', room: g[0].id }));
   await wait(500);
   const w = s.got.find((m) => m.t === 'welcome');
-  assert.ok(w && w.spec && w.map === 'cellblock' && w.mode === 2, 'spectator welcome');
+  assert.ok(w && w.spec && w.map === 'colosseum' && w.mode === 2, 'spectator welcome');
   const snaps = s.got.filter((m) => m.t === 's');
   assert.ok(snaps.length >= 5, 'spectator gets snapshots');
   assert.equal(snaps.at(-1).me, undefined);

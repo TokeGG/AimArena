@@ -8,7 +8,7 @@ const SPEED_PER_TICK = 0.1; // target strafes 6 m/s
 const BEHIND = 12; // ticks of lag (200 ms)
 
 function run(sendVt) {
-  const room = new Room(2);
+  const room = new Room(2, 'hubplaza');
   const shooter = room.players.find((p) => p.team === 0);
   const enemy = room.players.find((p) => p.team === 1);
   for (const p of room.players) {
@@ -44,7 +44,7 @@ assert.equal(run(false), false, 'same shot without rewind should miss a moving t
 
 // rewind is clamped: a bogus far-past view tick cannot reach more than MAX_REWIND ticks back
 {
-  const room = new Room(2);
+  const room = new Room(2, 'hubplaza');
   const p = room.players[0];
   for (let i = 0; i < 100; i++) { p.x = i; room.tick++; p.hist.push({ n: room.tick, x: p.x, y: 0, z: 0 }); if (p.hist.length > 40) p.hist.shift(); }
   const pos = room.rewound(p, 1);

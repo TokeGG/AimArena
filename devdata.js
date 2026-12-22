@@ -90,7 +90,7 @@ export function cleanAnim(rawIn) {
   if (out.v2 && (raw.v3 || moved || had)) out.v3 = 1; // the skill-ready numbers are their own from here on (see rigfx.js migrateAnim)
   if (raw.looks && typeof raw.looks === 'object') {
     const looks = {};
-    for (const id of ['tactical', 'raider', 'shadow']) { const c = cleanRig(raw.looks[id]); if (Object.keys(c).length) looks[id] = c; }
+    for (const id of ['poseidon', 'athena', 'hades', 'artemis']) { const c = cleanRig(raw.looks[id]); if (Object.keys(c).length) looks[id] = c; }
     if (Object.keys(looks).length) out.looks = looks;
   }; // bones, pose and style of the rigged warrior
   return out;

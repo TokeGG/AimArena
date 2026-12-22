@@ -6,7 +6,7 @@
 // Each page draws into the panel's detail area and edits the shared `draft`.
 import * as THREE from 'three';
 import { buildWarrior, poseWarrior, DEFAULT_ANIM } from '/warrior.js';
-import { buildRifle } from '/weapon.js';
+import { buildArm } from '/weapon.js';
 import { makeBoxEditor } from '/boxeditor.js';
 import { BONE_GROUPS, BONE_LABEL, BONE_FIELDS, POSE_FIELDS, STYLE_FIELDS, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, HAND_FIELDS, FX_INFO, getGun, getGunReady, setGun, migrateAnim, setActiveBody } from '/rigfx.js';
 import { buildKnight, loadKnight, poseKnight, applyKnightAnim, knightReady, loadCustomRig } from '/knight.js';
@@ -49,7 +49,7 @@ export function posePreview(kn, t, pv) {
 
 /** Puts the rifle in the knight's hand the way the game does. */
 function giveRifle(kn) {
-  const rifle = buildRifle(0, '#35e0ff', {}); rifle.scale.setScalar(0.82 / kn.userData.scale);
+  const rifle = buildArm(kn.userData.bodyKey, '#9fdcff'); rifle.scale.setScalar(0.82 / kn.userData.scale);
   rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.62, 0.05);
   kn.userData.rig.armR.add(rifle);
 }
@@ -144,7 +144,7 @@ export function modelsPage({ nav, detail, ctx }) {
   }
   nav.appendChild(el('div', 'dgroup', ctx.modelSlot === 'gun' ? '▼ Held by' : '▼ Built-in bodies'));
   for (const id of BODY_IDS) {
-    const b = el('button', 'dnavitem' + ((ctx.bodyLook || 'urban') === id ? ' on' : '')); b.append(el('span', 'dnavic', '🧍'), el('span', 'dnavname', BODY_NAMES[id]));
+    const b = el('button', 'dnavitem' + ((ctx.bodyLook || 'zeus') === id ? ' on' : '')); b.append(el('span', 'dnavic', '🧍'), el('span', 'dnavname', BODY_NAMES[id]));
     if (bodyEdited(draft.anim, id)) b.appendChild(el('small', '', 'edited'));
     if (JSON.stringify(bodyStore(clone(draft.anim), id)) !== JSON.stringify(bodyStore(clone(ctx.saved.anim), id))) b.classList.add('chg');
     b.onclick = () => { ctx.bodyLook = id; paint(); }; nav.appendChild(b);
@@ -160,7 +160,7 @@ export function modelsPage({ nav, detail, ctx }) {
   }
 
   const slot = ctx.modelSlot; const a = draft.active[slot];
-  const look = ctx.bodyLook || 'urban';
+  const look = ctx.bodyLook || 'zeus';
   detail.innerHTML = '';
   const head = el('div', 'dhead'); head.appendChild(el('div', 'dtitle', slot === 'body' ? (a ? 'Player body' : `Player body: ${BODY_NAMES[look]}`) : `Pistol (held by the ${BODY_NAMES[look]})`));
   if (a) { const rs = el('button', 'dsmall', '↺ Back to built-in'); rs.onclick = () => { draft.active[slot] = null; paint(); }; head.appendChild(rs); }
@@ -344,7 +344,7 @@ function editorView(detail, ctx, slot, look) {
   fpDet.appendChild(el('div', 'dim', 'The pistol and muzzle flash as you see them when you play. Change the numbers under Exact numbers (First-person pistol rows, Muzzle flash rows); where it sits on the screen is set in the HUD editor.'));
   detail.appendChild(fpDet);
   function fpDraw() {
-    const r = buildRifle(0, '#35e0ff', { flash: true, view: true }); if (r.userData.flash) r.userData.flash.visible = true; r.scale.setScalar(3);
+    const r = buildArm('zeus', '#9fdcff', { view: true }); r.scale.setScalar(3);
     fpStage.show(r, [0, 0, 0], [1.7, 0.5, 1.7]); fpStage.controls.autoRotate = false;
   }
   fpDraw();
@@ -394,7 +394,7 @@ export function animPage({ nav, detail, ctx }) {
   if (!ctx.histA || ctx.histA.anim !== draft.anim) { ctx.histA = makeHistory(draft.anim); ctx.histA.anim = draft.anim; }
   const hist = ctx.histA;
   const sel = ctx.fxSel && (FX_GROUPS.includes(ctx.fxSel) || ctx.fxSel.startsWith('feel:') || ctx.fxSel === 'clips' || ctx.fxSel === 'vfx' || ANIM_LABELS[ctx.fxSel]) ? ctx.fxSel : 'running';
-  const body = ctx.animBody || 'urban';
+  const body = ctx.animBody || 'zeus';
   nav.innerHTML = ''; nav.appendChild(el('div', 'dgroup', '▼ Motions (all bodies)'));
   for (const g of FX_GROUPS) {
     const b = el('button', 'dnavitem' + (sel === g ? ' on' : ''));

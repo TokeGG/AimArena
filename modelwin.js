@@ -4,7 +4,7 @@
 // original numbers, and the camera buttons (hold to spin, tilt, zoom). Shared by devmodels.js and boxeditor.js.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildRifle } from '/weapon.js';
+import { buildArm } from '/weapon.js';
 import { customGun } from '/assets.js';
 import { poseKnight } from '/knight.js';
 import { phaseRate } from '/rigloco.js';
@@ -209,7 +209,7 @@ export function driveClip(kn, pv, flashMesh) {
 
 /** The pistol in the soldier's hand, the way the game puts it there (flash included, hidden until the shoot clip fires). */
 export function givePistol(kn) {
-  const rifle = customGun(true) || buildRifle(0, '#35e0ff', { flash: true }); rifle.scale.setScalar(1 / kn.userData.scale); // the same place and size the game puts it (main.js makeEntity)
+  const rifle = customGun(true) || buildArm(kn.userData.bodyKey, '#9fdcff'); rifle.scale.setScalar(1 / kn.userData.scale); // the same place and size the game puts it (main.js makeEntity)
   rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0))); rifle.position.set(0, -0.64, -0.07);
   rifle.userData.pistol = true; kn.userData.rig.armR.add(rifle); kn.userData.pistol = rifle;
   return rifle;

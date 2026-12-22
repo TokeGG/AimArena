@@ -55,7 +55,7 @@ const reset = () => { applySpellFields({}); applyRules({}); };
 // ------------------------------------------------------------ 2. every skill field changes behaviour and resets cleanly
 let seq = 0;
 function setup(loadout) {
-  const room = new Room(2);
+  const room = new Room(2, 'hubplaza');
   const shooter = room.players.find((p) => p.team === 0);
   const enemy = room.players.find((p) => p.team === 1);
   for (const p of room.players) {
@@ -197,20 +197,20 @@ console.log(`tunables: ${SPELL_FIELDS.length} skill fields change behaviour and 
     assert.equal(SIM[r.key], BASE_RULES[r.key], `${r.key} resets`);
   }
   applyRules({ ROUND_TIME: 45, WIN_ROUNDS: 2, ROUND_START_FREEZE: 1, MAX_HP: 90, FFA_KILLS: 7, FFA_TIME: 120 });
-  const r = new Room(2);
+  const r = new Room(2, 'hubplaza');
   assert.equal(r.roundT, 45); assert.equal(r.winRounds, 2); assert.equal(r.phaseT, 3); // first round of a match waits 2 s longer
   assert.ok(r.players.every((p) => p.maxHp === 90 && p.hp === 90), 'max health rule');
   r.phase = 'countdown'; r.phaseT = 0.01; r.step(); // countdown -> live
   assert.equal(r.phase, 'live');
-  const f = new Room('ffa');
+  const f = new Room('ffa', 'hubplaza');
   assert.equal(f.ffaKills, 7); assert.equal(f.roundT, 120);
   const cust = new Room(2, 'hubplaza', { custom: { rounds: 4, time: 100 } });
   assert.equal(cust.winRounds, 4); assert.equal(cust.roundTime, 100, 'custom matches keep their own');
   r.round = 1; r.scores = [1, 0]; r.endRound(0); assert.equal(r.phase, 'matchEnd', 'WIN_ROUNDS 2 ends the match after the second round win');
   applyRules({ ROUND_END_TIME: 9 });
-  const r2 = new Room(2); r2.phase = 'live'; r2.endRound(0); assert.equal(r2.phaseT, 9);
+  const r2 = new Room(2, 'hubplaza'); r2.phase = 'live'; r2.endRound(0); assert.equal(r2.phaseT, 9);
   applyRules({ FFA_KILLS: 7, RESPAWN_TIME: 11, SPAWN_PROTECT: 4 });
-  const q = new Room('ffa'); q.phase = 'live'; q.kill(q.players[1], q.players[0], false); assert.equal(q.players[1].respawnT, 11);
+  const q = new Room('ffa', 'hubplaza'); q.phase = 'live'; q.kill(q.players[1], q.players[0], false); assert.equal(q.players[1].respawnT, 11);
   reset();
   // hit radius and headshot height change what a shot hits
   const mk = () => { const { room, shooter, enemy } = setup(['dash', 'heal', 'shield']); enemy.x += 0.8; return { room, shooter, enemy }; };
@@ -238,6 +238,7 @@ console.log('tunables: global rules are live');
   assert.notEqual(client, server);
   const nums = { dash: { dist: 11, time: 0.3 }, blink: { dist: 14 }, shield: { reduce: 70 } };
   const rules = { MOVE_SPEED: 9, JUMP_V: 10, PLAYER_R: 0.5, CROUCH_SPEED: 0.5 };
+  server.useMap('hubplaza'); client.useMap('hubplaza'); // both on the same floor
   assert.deepEqual(server.applySpellFields(nums), client.applySpellFields(nums));
   assert.deepEqual(server.applyRules(rules), client.applyRules(rules));
   assert.deepEqual(JSON.stringify(server.SPELL_FIELDS), JSON.stringify(client.SPELL_FIELDS));

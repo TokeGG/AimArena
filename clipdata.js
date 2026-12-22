@@ -75,7 +75,7 @@ export const SLOTS = [
 ];
 export const SLOT_IDS = SLOTS.map((s) => s.id);
 export const slotInfo = (id) => SLOTS.find((s) => s.id === id) || null;
-export const BODY_KEYS = ['urban', 'tactical', 'raider', 'shadow'];
+export const BODY_KEYS = ['zeus', 'poseidon', 'athena', 'hades', 'artemis'];
 export const SLOT_DEFAULTS = { mask: 'all', blend: 0.2, weight: 1, speed: 1, mirror: false, match: true, rootMotion: false, bodies: 'all' };
 export const SLOT_RANGES = { blend: [0, 1.5], weight: [0, 1], speed: [0.25, 3] };
 

@@ -15,7 +15,7 @@ const HELMS = 8, SHOULDERS = 6, BACKS = 7, MATS = 8;
 const HEXRE = /^#[0-9a-f]{6}$/i;
 const MODEL_NAMES = ['warrior', 'striker', 'vanguard', 'phantom', 'warden'];
 // the soldiers' own bodies are rigged files; until one has loaded (or when it fails) the plain striker body stands in
-const FALLBACK_BODY = { urban: 'striker', tactical: 'striker', raider: 'striker', shadow: 'striker' };
+const FALLBACK_BODY = { zeus: 'striker', poseidon: 'striker', athena: 'striker', hades: 'striker', artemis: 'striker' };
 
 // ---------------------------------------------------------------- body style table
 // Heights (ankle/knee/hip/waist/chest/neck/head) are shared by every style, so hitboxes match.

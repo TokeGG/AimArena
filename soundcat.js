@@ -5,13 +5,18 @@
 //   ['n', seconds, volume, filter Hz, filter type, Q, delay ms]    a burst of noise through a filter
 const B = (f, d, t = 'sine', v = 0.05, s = 0, ms = 0) => ['b', f, d, t, v, s, ms];
 const N = (d, v = 0.05, f = 2000, t = 'bandpass', q = 1, ms = 0) => ['n', d, v, f, t, q, ms];
-export const SOUND_GROUPS = ['Gun', 'Hits you land', 'Hits you take', 'Skills', 'Traps and marks'];
+export const SOUND_GROUPS = ['Throws', 'Hits you land', 'Hits you take', 'Skills', 'Traps and marks'];
 /** id → { name, group, when, steps, sfx? (the main.js SFX method it replaces), loud? (how loud the built-in is in the game, 1 = normal) } */
 export const SOUND_CATALOG = {
-  shot: { name: 'Gun shot', group: 'Gun', when: 'every time a pistol fires (yours and other players’)', sfx: 'shot', steps: [N(0.09, 0.075, 1500, 'bandpass', 0.7), B(130, 0.11, 'sine', 0.13, -70)] },
-  dry: { name: 'Empty click', group: 'Gun', when: 'you pull the trigger with no ammo', sfx: 'dry', steps: [N(0.025, 0.04, 2500, 'bandpass', 1.2)] },
-  arm: { name: 'Skill armed', group: 'Gun', when: 'you press a skill and it gets ready to aim', sfx: 'arm', steps: [B(520, 0.06, 'sine', 0.04, 160)] },
-  skill_cast: { name: 'Skill shot', group: 'Gun', when: 'you fire an aimed skill', steps: [N(0.22, 0.06, 900, 'bandpass', 0.6), B(180, 0.1, 'sine', 0.08, -60)] },
+  shot: { name: 'Every shot', group: 'Shots', when: 'any god shoots (replaces the sounds below when changed)', sfx: 'shot', steps: [N(0.09, 0.075, 1500, 'bandpass', 0.7), B(130, 0.11, 'sine', 0.13, -70)] },
+  shot_zeus: { name: 'Lightning', group: 'Shots', when: 'Zeus shoots', steps: [N(0.04, 0.13, 4200, 'highpass', 0.7), N(0.2, 0.08, 1800, 'bandpass', 0.5), B(95, 0.2, 'sine', 0.15, -50), N(0.4, 0.04, 350, 'lowpass', 0.7, 40)] },
+  shot_poseidon: { name: 'Sea lance', group: 'Shots', when: 'Poseidon shoots', steps: [N(0.16, 0.1, 900, 'bandpass', 0.9), N(0.22, 0.05, 2400, 'bandpass', 1.6, 30), B(240, 0.16, 'sine', 0.11, -150), B(620, 0.08, 'sine', 0.025, 500, 50)] },
+  shot_athena: { name: 'Lance of light', group: 'Shots', when: 'Athena shoots', steps: [N(0.07, 0.07, 3200, 'bandpass', 0.8), B(160, 0.1, 'sine', 0.12, -70), B(1175, 0.3, 'sine', 0.04), B(1760, 0.34, 'sine', 0.026), B(2349, 0.2, 'sine', 0.012)] },
+  shot_hades: { name: 'Soul fire', group: 'Shots', when: 'Hades shoots', steps: [B(74, 0.3, 'sine', 0.16, -28), B(330, 0.4, 'sine', 0.028, -160), B(347, 0.4, 'sine', 0.028, -170), N(0.3, 0.06, 700, 'bandpass', 3.5), N(0.04, 0.06, 2200, 'bandpass', 0.8)] },
+  shot_artemis: { name: 'Silver arrow', group: 'Shots', when: 'Artemis shoots', steps: [B(196, 0.16, 'triangle', 0.1, -20), B(392, 0.1, 'triangle', 0.04, -30), N(0.05, 0.09, 2800, 'bandpass', 1), N(0.14, 0.035, 4000, 'bandpass', 2, 20)] },
+  dry: { name: 'Empty click', group: 'Shots', when: 'you throw with nothing left', sfx: 'dry', steps: [N(0.025, 0.04, 2500, 'bandpass', 1.2)] },
+  arm: { name: 'Skill armed', group: 'Shots', when: 'you press a skill and it gets ready to aim', sfx: 'arm', steps: [B(520, 0.06, 'sine', 0.04, 160)] },
+  skill_cast: { name: 'Skill shot', group: 'Shots', when: 'you fire an aimed skill', steps: [N(0.22, 0.06, 900, 'bandpass', 0.6), B(180, 0.1, 'sine', 0.08, -60)] },
   hit: { name: 'Hit', group: 'Hits you land', when: 'you hit a body', sfx: 'hitBody', steps: [B(620, 0.06, 'sine', 0.07, -80)] },
   headshot: { name: 'Headshot', group: 'Hits you land', when: 'you hit a head', sfx: 'hitHead', steps: [B(880, 0.07, 'sine', 0.07), B(1320, 0.1, 'sine', 0.06, 0, 50)] },
   kill: { name: 'Kill', group: 'Hits you land', when: 'you take someone down', sfx: 'kill', steps: [B(520, 0.12, 'sine', 0.08), B(780, 0.2, 'sine', 0.08, 0, 90)] },

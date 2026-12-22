@@ -46,9 +46,9 @@ hideCustomMap('c_abc123'); assert.ok(!TEAM_MAP_IDS.includes('c_abc123') && MAPS.
 assert.ok(!registerCustomMap({ id: 'hubplaza', from: 'hubplaza', walls: [] }), 'ids must look like c_xxxx');
 
 // the Warrior is the default body
-assert.equal(DEFAULT_MODEL, 'urban'); assert.ok(MODELS.urban); assert.equal(DEFAULT_LOOK.model, 'urban');
-assert.equal(sanitizeLook({ model: 'raider' }).model, 'raider');
-assert.equal(sanitizeLook({ model: 'striker' }).model, 'urban', 'old body names fall back to the default');
+assert.equal(DEFAULT_MODEL, 'zeus'); assert.ok(MODELS.zeus); assert.equal(DEFAULT_LOOK.model, 'zeus');
+assert.equal(sanitizeLook({ model: 'athena' }).model, 'athena');
+assert.equal(sanitizeLook({ model: 'striker' }).model, 'zeus', 'old body names fall back to the default');
 console.log('devdata: ok');
 
 // custom map spawn points: kept inside the arena, capped, yaw wrapped

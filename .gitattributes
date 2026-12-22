@@ -2,3 +2,8 @@
 * text=auto eol=lf
 *.pak binary
 *.webp binary
+*.glb binary
+*.hdr binary
+*.npz binary
+*.png binary
+*.jpg binary
