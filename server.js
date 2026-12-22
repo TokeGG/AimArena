@@ -44,7 +44,7 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'hall.js', 'maps-fleche.js', 'theomachy.css', 'skillicons.js', 'powerfx.js', 'hitshape.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'godshots.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'rigkin.js', 'kinedit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'ffaspawn.js', 'mapdata-ffa.js', 'maps-ffa.js', 'gate.js', 'maps-more.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js', 'clipdata.js', 'clipretarget.js', 'clipplay.js', 'clipimport.js', 'clipui.js', 'glbparse.js', 'mapconv.js', 'mappak.js', 'mapimportui.js', 'mapconv-worker.js', 'firefx.js', 'skillfx.js', 'vfxdata.js', 'vfxedit.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'hall.js', 'maps-fleche.js', 'theomachy.css', 'skillicons.js', 'powerfx.js', 'hitshape.js', 'stillshadow.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'godshots.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'rigkin.js', 'kinedit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'ffaspawn.js', 'mapdata-ffa.js', 'maps-ffa.js', 'gate.js', 'maps-more.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js', 'clipdata.js', 'clipretarget.js', 'clipplay.js', 'clipimport.js', 'clipui.js', 'glbparse.js', 'mapconv.js', 'mappak.js', 'mapimportui.js', 'mapconv-worker.js', 'firefx.js', 'skillfx.js', 'vfxdata.js', 'vfxedit.js']);
 
 function resolveFile(urlPath) {
   let p;
@@ -1474,6 +1474,13 @@ let last = performance.now();
 let acc = 0;
 let lastQueueTick = 0, lastProbe = 0, probeN = 0;
 let lastFlush = Date.now();
+/** A match hit a bug. Once in a while it carries on; when it keeps failing its players are sent back to the menu and it is closed. */
+function roomFailed(room, e) {
+  room.fails = (room.fails || 0) + 1; if (room.fails <= 3 || room.fails === 60) console.error(`match ${room.rid} (${room.mapId}):`, (e && e.stack) || e); room.events = [];
+  if (room.fails < 60) return;
+  for (const p of room.humans()) if (p.ws) { try { send(p.ws, { t: 'error', msg: 'This match stopped because of a problem on our side. Please start a new one.' }); } catch { /* gone already */ } const w = p.ws; setTimeout(() => w.terminate(), 50); }
+  rooms.delete ? rooms.delete(room) : rooms.splice(rooms.indexOf(room), 1);
+}
 setInterval(() => {
   const now = performance.now();
   acc += (now - last) / 1000;
@@ -1481,10 +1488,12 @@ setInterval(() => {
   let steps = 0;
   while (acc >= DT && steps < 5) {
     for (const room of rooms) {
-      if (room.paused) { room.pauseN = (room.pauseN || 0) + 1; if (room.pauseN % SNAPSHOT_EVERY === 0) broadcast(room); continue; } // frozen, but everyone still hears about it
-      room.step();
-      botLearner.observeRoom(room);
-      if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room);
+      try {
+        if (room.paused) { room.pauseN = (room.pauseN || 0) + 1; if (room.pauseN % SNAPSHOT_EVERY === 0) broadcast(room); continue; } // frozen, but everyone still hears about it
+        room.step();
+        botLearner.observeRoom(room);
+        if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room);
+      } catch (e) { roomFailed(room, e); } // one broken match never stops the others
     }
     acc -= DT;
     steps++;

@@ -61,7 +61,7 @@ function armsOnly(kn, side, own) {
     for (let i = 0; i < n; i++) { let k = 0; for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j; const nm = bones[si.getComponent(i, k)]?.name || ''; dom[i] = FINGER_BONE.test(nm) ? 'hand_' + nm.slice(-1) : nm; if (off && dom[i] !== 'hand_' + side && off(i)) dom[i] = ''; } // a finger bone counts as its hand: the fingers stay with the hand
     const fingers = dom.some((nm, i) => FINGER_BONE.test(bones[si.getX(i)]?.name || '')), iF = bones.findIndex((b) => b.name === 'forearm_' + side), iH = bones.findIndex((b) => b.name === 'hand_' + side), cuff = own && !fingers; // a wrist guard stays on the forearm when the hand bends away from it
     const rag = cuff ? dom.map((d) => d === 'hand_' + side) : null; if (cuff) for (let i = 0; i < n; i++) if (rag[i]) dom[i] = 'forearm_' + side;
-    const idx = g.index ? g.index.array : Array.from({ length: n }, (_, i) => i);
+    const idx = g.index ? (g.userData.lod ? g.index.array.subarray(0, g.userData.lod[0][1]) : g.index.array) : Array.from({ length: n }, (_, i) => i);
     const hand = [], sleeve = [];
     for (let t = 0; t + 2 < idx.length; t += 3) {
       const a = idx[t], b = idx[t + 1], c = idx[t + 2];

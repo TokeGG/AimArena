@@ -24,7 +24,7 @@ export const PISTOL_REST = { r: { x: -1.45, z: 0.5, e: -0.15 }, walk: 0.3, grace
 export const KNIGHT_HEIGHT = 1.85; // Aim's hitbox is 1.8 high
 
 /** Bump when the .pak files change (the soldiers got finger bones in revision 2): the address changes, so a browser holding the old files fetches the new ones. */
-const MODEL_REV = 11;
+const MODEL_REV = 12;
 const assets = {}, failedKeys = {}, loadings = {};
 /** The rigged player models (MMO's files): key → file and how that body moves (MMO's own tuning for each). The other looks keep the procedural body. */
 const ASSASSIN_STYLE = { bounce: 1.1, sway: 1.25, lean: 1.5, crouch: 0.16, arms: 0.7, guard: 0.3, landing: 1.1, tuck: 1.3, cast: 'conceal', strike: 'stab' };
@@ -165,6 +165,14 @@ export function rigOptions(cfg = {}, key = 'zeus') {
   return { pose, adjust: conv(cfg.bones), adjustReady: conv(cfg.ready && cfg.ready.bones) };
 }
 
+/** Draw a lighter version of the mesh when it is further away (scripts/lib/simplify.mjs puts them behind the full one in the same list). `lodBias` above 1 changes over sooner. */
+const _lp = new THREE.Vector3(), _lc = new THREE.Vector3(); export const lodBias = { v: 1 };
+function pickLod(m) {
+  const lod = m.geometry.userData.lod; if (!lod) return;
+  m.onBeforeRender = (r, s, cam) => { const d = _lp.setFromMatrixPosition(m.skeleton.bones[0].matrixWorld).distanceTo(_lc.setFromMatrixPosition(cam.matrixWorld)) * lodBias.v * (cam.fov ? cam.fov / 80 : 1); m.geometry.setDrawRange(...lod[d < 7.5 ? 0 : 1]); };
+  m.onBeforeShadow = () => m.geometry.setDrawRange(...lod[lod.length - 1]);
+}
+
 /** Light in the side's colour along the outline of a god, so friend and enemy read at a glance whatever they wear: a thin edge up close, broad and bright across the arena, where a dark god would be lost in the torchlight. `userData.rim` turns it up or down. */
 function teamRim(mat, tint) {
   const rim = { value: new THREE.Color(tint) }, amt = { value: tint ? 1 : 0 }; mat.userData = { ...mat.userData, rim: amt };
@@ -234,6 +242,7 @@ export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
     root.add(m);
     const own = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => { const c = mat.clone(); if (!BODIES[key]?.own) c.color.lerp(tint, 0.18); else teamRim(c, tint); return c; });
     m.material = Array.isArray(m.material) ? own : own[0];
+    pickLod(m); m.frustumCulled = true; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.0, 0), 1.75); // nobody behind you is drawn; the ball holds every pose
   }
   const k = Math.min(1.2, Math.max(0.6, KNIGHT_HEIGHT / (asset.meta.height || 2.1)));
   const pivot = new THREE.Group();

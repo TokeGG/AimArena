@@ -6,7 +6,7 @@ import { AMMO_MAX,
   eyeAt, headOf, HIT_PAD, HEAD_PAD, MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, SHOT_COLORS, shotColor, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, spawnPoint,
 } from '/sim.js';
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
-import { buildArm, updateViewGun, setPower, godOf, viewCast } from '/weapon.js';
+import { buildArm, updateViewGun, setPower, godOf, viewCast, loadGun } from '/weapon.js';
 import { throwShot, looseArrow, tickShots, clearShots } from '/godshots.js';
 import { SOUND_CATALOG, playSteps } from '/soundcat.js';
 import { setActiveBody } from '/rigfx.js';
@@ -19,7 +19,8 @@ import { loadAssets, ensureSounds, customBody, customGun, customSfx, wrapSfx, ga
 import { hudViewmodel, hudEditing, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon, openPlateEditor, plateProfile, plateVersion, plateWorld, drawPlate, PLATE_CW, PLATE_CH, PLATE_AY } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { initFx, updateFx, setFxQuality, setFxReduced, clearParticles, addFire, removeFire, pastClouds, fx as fxState } from '/firefx.js';
-import { SIGN, layedSign, whirl, vines, ram, aegisGeo, aegisMaterial, eyeTexture, tickPowers, clearPowers, loadPowerProps } from '/powerfx.js';
+import { SIGN, layedSign, whirl, sign, dome, ice, eye, chain, vines, ram, aegisGeo, aegisMaterial, eyeTexture, tickPowers, clearPowers, loadPowerProps } from '/powerfx.js';
+import { throwsShadow } from '/stillshadow.js';
 import { initSkillFx, setVfx, skillSpell, killSpell, skillTarget, skillTrail, skillMuzzle, overShot, skillColor, skillCss, zoneTick, smokeCloud, previewSkill, playerAura, sweepAuras, dropAura, ropeTick, dropRopes, ringFx } from '/skillfx.js';
 import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from '/exelink.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
@@ -663,7 +664,7 @@ function lookChanged() {
   store.set('look', cfg.look);
   renderLookView();
   renderCharSum();
-  setPreview(effLook());
+  setPreview(effLook()); warmGun();
 }
 function seg(label, items, cur, onPick, req) {
   const g = document.createElement('div');
@@ -807,7 +808,7 @@ $('teamsel').onchange = (e) => { cfg.team = Number(e.target.value); renderMenu()
 $('gfxsel').onchange = (e) => { $(e.target.value === 'high' ? 'qh' : 'ql').click(); };
 $('volsel').onchange = (e) => { const v = $('vol'); v.value = e.target.value; v.dispatchEvent(new Event('input', { bubbles: true })); renderMenu(); };
 for (const b of document.querySelectorAll('#teampick button')) b.onclick = () => { cfg.team = Number(b.dataset.team); renderMenu(); };
-$('qh').onclick = () => { cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
+$('qh').onclick = () => { resScale = 1; cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('ql').onclick = () => { cfg.quality = 'low'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('sfxvol').oninput = (e) => { sfxLevel = Number(e.target.value); store.set('sfxVol', sfxLevel); if (sfxBus) sfxBus.gain.value = sfxLevel; $('sfxvolv').textContent = `${Math.round(sfxLevel * 100)}%`; if (audio()) SFX.hitBody(); };
 $('vol').oninput = (e) => { setVolume(Number(e.target.value)); store.set('volume', cfg.volume); $('volv').textContent = `${Math.round(cfg.volume * 100)}%`; if (audio()) { SFX.hitBody(); } };
@@ -862,8 +863,9 @@ checkVersion(); setInterval(checkVersion, 180000);
 
 // ------------------------------------------------------------------ three.js scene
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const scene = new THREE.Scene();
+let warm = null; // see warmUp
 
 const camera = new THREE.PerspectiveCamera(80, 1, 0.08, 400);
 renderer.autoClear = false;
@@ -897,8 +899,10 @@ function enterMap(id) {
   worldMapId = id;
   applyQuality();
 }
-function applyQuality() { setFxQuality(cfg.quality); setCharacterDetail(cfg.quality === 'low' ? 0.55 : 1); world.setQuality(renderer, cfg.quality); resize(); }
+function applyQuality() { setFxQuality(cfg.quality); setCharacterDetail(cfg.quality === 'low' ? 0.55 : 1); world.setQuality(renderer, cfg.quality); resize(); warmDraw(); }
+let resScale = 1, resSlow = 0; // how sharp the picture is, against what the setting asks for: goes down by itself on a computer that cannot keep up (trackPerformance)
 function resize() {
+  const pr = world.pixelRatio ? world.pixelRatio() : 0; if (pr) renderer.setPixelRatio(pr * resScale);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -946,6 +950,26 @@ function applyViewmodelHud() {
   if (vmHands) { vmHands.scale.setScalar(GUN_SCALE); vmHands.visible = v.hands; }
   for (const x of vmMats) { const c = x.glove ? v.hand : v.sleeve; if (x.base) x.m.color.copy(x.base); if (x.base) { if (c) x.m.color.set(c); } else x.m.color.set(c || (x.glove ? 0x17181a : vmSleeve0)); } // the real arms keep their own colours unless the editor sets one
   gun.userData.hudHide = v.hide;
+}
+// ---- Nothing is built in the middle of a fight. The graphics card turns every material into a program the first time it is drawn, and takes up to half a second for one; so everything a match can show is made
+// once in the menu, in the background, and drawn one time far below the sand. The pieces are kept: a program is thrown away with the last material that uses it, and the next fire pool would freeze the game again.
+async function warmUp() {
+  if (warm) return warm.done; const hold = new THREE.Group(); hold.position.y = -80; hold.visible = false; scene.add(hold); warm = { hold, parts: [], done: null };
+  const own = godOf(effLook().model), gods = [own, ...RIGGED_LOOKS.filter((g) => g !== own)], y = -80, had = new Set(scene.children), wait = () => new Promise((ok) => requestAnimationFrame(ok));
+  gods.forEach((g, i) => { const e = makeEntity({ id: -1 - i, tm: i % 2, md: g, lk: encodeLook(sanitizeLook({ model: g })), x: 0, y, z: 0, yaw: 0, pit: 0 }); e.model.userData.knight && poseKnight(e.model, 0, { x: 0, y, z: 0, yaw: 0, pitch: 0, floor: y }); e.bound.userData.tick(true, 1); setPower(e.gun, 1, '#ffffff'); warm.parts.push(e.group); });
+  sign(SIGN.SHOCK, 0, y, 0, 1, 9, 0xffffff); dome(0, y, 0, 1, 9, 0xffffff); ice(0, y, 0, 0.5, 1, 6, 0.5, 9, 0xffffff); eye(0, y, 0); throwShot(scene, 'artemis', '#ffffff', [0, y, 0], [0, y, -9], { stick: true }); throwShot(scene, 'zeus', '#ffffff', [0, y, 0], [0, y, -9]);
+  const fx = new THREE.Group(), puff = smokeCloud(0, 0, 1); fx.add(layedSign(SIGN.LAVA, 1, 0xffffff), whirl(1, 0xffffff), puff); const rope = chain(); if (rope) { rope.userData.tick([0, 0, 0], [0, 0, -2], 1, 0); fx.add(rope); } puff.userData.tick(0.001, performance.now(), camera.position); warm.parts.push(fx);
+  for (const o of scene.children.filter((c) => !had.has(c) && c.isObject3D && !warm.parts.includes(c))) o.traverse((q) => { q.frustumCulled = false; }); // (these play once and go back to their pools by themselves)
+  for (const p of warm.parts) { p.traverse((q) => { q.visible = true; q.frustumCulled = false; }); hold.add(p); }
+  warm.done = (async () => { await wait(); hold.visible = true; warmGun(); try { await build(scene, camera); } catch { /* then they are built when they are first drawn */ } await warmDraw(); })();
+  return warm.done;
+}
+/** Draw the pieces once, one a frame, so their pictures are on the graphics card too. Again after the graphics setting changes. */
+async function warmDraw() {
+  if (!warm) return; const { hold, parts } = warm; for (const p of parts) p.visible = false; hold.visible = true;
+  scene.add(hold);
+  for (const p of parts) { if (playing && phase === 'live') break; p.visible = true; await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); p.visible = false; }
+  hold.removeFromParent(); // out of the scene, or its bones would be worked out in every picture; still held here, so the programs stay
 }
 /** The colour of the power that is ready on your weapon, or null: armed and waiting for your shot, riding on your next shots, or just used. */
 function readyTint(now) {
@@ -1010,8 +1034,7 @@ function setViewGun(look) {
   const color = shotColor(look), key = `${color}|${look.model}|${assetVer}|${side}`;
   if (key === gunKey) return;
   gunKey = key;
-  if (gunRifle) gun.remove(gunRifle);
-  if (vmHands) gun.remove(vmHands);
+  { const old = [gunRifle, vmHands].filter(Boolean); for (const o of old) gun.remove(o); if (old.length) setTimeout(() => { for (const o of old) try { disposeTree(o); } catch { /* ignore */ } }, 1500); } // a little later: the new one may use the same programs
   const rifle = customGun(true) || buildArm(look.model, color, { view: true });
   rifle.scale.setScalar(GUN_SCALE);
   gun.add(rifle);
@@ -1023,7 +1046,7 @@ function setViewGun(look) {
   vmHands.scale.setScalar(GUN_SCALE);
   const H = makeHands(look, sleeve, colorOf((() => { try { return myTeam; } catch { return 0; } })())); // the real arms of the body you play as; the procedural ones until its model has loaded
   vmMats = H.mats; vmRig = H.rig; vmRight = H.right; vmLeft = H.left;
-  vmHands.add(vmRight, vmLeft);
+  vmHands.add(vmRight); if (gunRifle.userData.string || !vmRig) vmHands.add(vmLeft); // only a bow takes two hands
   gun.add(vmHands);
   vmHudKey = ''; // the editor's colours and visibility go onto the new hands
 }
@@ -1038,10 +1061,20 @@ function lightGun() {
   _gq.copy(camera.quaternion).invert(); _ge.setFromQuaternion(_gq); gunScene.environmentRotation.copy(_ge); // the gun scene turns with the camera, so its sky turns the other way
   gunLight.color.copy(world.sun.color); gunLight.position.copy(world.sun.position).normalize().multiplyScalar(3).applyQuaternion(_gq);
 }
+/** Make every program `sc` needs without holding up the page; done when the graphics card has them (three.js's own compileAsync gives up without a word when a material goes away meanwhile). */
+async function build(sc, cam) { renderer.compile(sc, cam); for (let i = 0; i < 500 && renderer.info.programs.some((p) => !p.isReady()); i++) await new Promise((ok) => setTimeout(ok, 12)); }
+/** In the menu: build the hands and weapon you will see in the match, in the background, and draw them once under the menu's picture (drawFrame). */
+let gunWarm = false; const shadeList = [];
+function warmGun() { if (playing || !gunCam) return; setViewGun(effLook()); lightGun(); build(gunScene, gunCam).then(() => { gunWarm = !playing; }, () => {}); }
 function drawFrame(showGun) {
+  if (gunWarm) { gunWarm = false; const v = gun.visible; gun.visible = true; if (vmLeft) vmLeft.visible = true; lightGun(); renderer.render(gunScene, gunCam); gun.visible = v; }
   if (showGun) lightGun();
   renderer.clear();
-  renderer.render(scene, camera);
+  if (world.shadows) { // the players' shadows go into the arena's before the picture is drawn; everything's place is worked out once for both
+    scene.updateMatrixWorld(); shadeList.length = 0;
+    for (const e of preview && !playing ? [preview] : ents.values()) if (e.group.visible && e.model.visible) { const s = e.shade ||= { group: e.group, x: 0, y: 0, z: 0, size: 1 }, p = e.group.position; s.x = p.x; s.y = p.y; s.z = p.z; s.size = e.group.scale.x; shadeList.push(s); }
+    world.shadows(renderer, shadeList); scene.matrixWorldAutoUpdate = false; renderer.render(scene, camera); scene.matrixWorldAutoUpdate = true;
+  } else { renderer.shadowMap.autoUpdate = true; renderer.render(scene, camera); }
   if (showGun) {
     renderer.clearDepth();
     renderer.render(gunScene, gunCam);
@@ -1098,6 +1131,7 @@ function makeEntity(pd) {
   disc.rotation.x = -Math.PI / 2;
   disc.position.y = 0.035;
   group.add(disc);
+  if (world.shadows) throwsShadow(group);
   scene.add(group);
   const mk = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyeTexture(), depthTest: false, depthWrite: false, transparent: true }));
   mk.scale.set(0.6, 0.6, 1); mk.position.y = 3.0; mk.renderOrder = 999; mk.visible = false;
@@ -1828,7 +1862,7 @@ function onSnapshot(d) {
     const extra = d.dc.map((x) => (d.byId[x.id] = { ...x, a: 1, hp: 100, mh: 100, sf: 0, sh: 0, n: '', k: 0, d: 0, b: 1, dcy: 1 }));
     d.pl = d.p.concat(extra);
   }
-  snaps.push({ t: now, d });
+  snaps.push({ t: arrival(d.n, now, snaps.length ? snaps[snaps.length - 1].t : 0), d });
   if (snaps.length > 110) snaps.shift(); // ~3.5 s of history for the kill-cam
   latest = d; snapAt = now;
   gateSnap = d.gt === undefined ? -1 : d.gt; gateSnapAt = now;
@@ -2391,6 +2425,12 @@ function localSkillShot(id, aim, eye) {
   SFX.whoosh(900, 0.06); beep(180, 0.1, 'sine', 0.08, -60);
 }
 
+/** When a snapshot counts as having arrived: by the server's own steps, not by the moment the message got through. Messages come unevenly; timed by them, everybody would speed up and slow down as they run. */
+let clk = null;
+function arrival(n, now, before) {
+  const at = now - n * DT * 1000; if (clk === null || Math.abs(at - clk) > 120 || !before) clk = at; else clk += (at - clk) * (at < clk ? 0.12 : 0.02); // early ones are nearer the truth than late ones
+  return Math.max(before, Math.min(now, clk + n * DT * 1000));
+}
 /** Fractional server tick that other players are currently drawn at (same logic as sampleRemote). */
 function viewTick(now) {
   if (!snaps.length) return 0;
@@ -2473,6 +2513,7 @@ function trackPerformance(rawMs) {
   winFrames++; winMs += rawMs;
   if (winMs < 2500) return;
   const avg = winMs / winFrames;
+  if (playing && phase === 'live' && avg > 1000 / 80 && resScale > 0.56) { if (++resSlow >= 2) { resSlow = 0; resScale = Math.max(0.55, resScale - 0.15); resize(); return; } } else resSlow = 0; // too few pictures a second: first draw them a little less sharp
   winFrames = 0; winMs = 0;
   // Slow machine on High graphics: switch to Fast by itself after two slow windows in a row.
   if (playing && cfg.quality === 'high' && avg > 30) {
@@ -2502,6 +2543,13 @@ function disposeTree(obj) {
     for (const m of mats) { for (const k in m) { const v = m[k]; if (v && v.isTexture && !v.userData.shared) v.dispose(); } m.dispose(); }
   });
 }
+// Bodies that left the match for a moment (a decoy above all) are kept aside: building one takes long enough to see.
+const spare = [];
+function toSpare(e) { e.group.visible = false; scene.remove(e.group); spare.push(e); if (spare.length > 4) disposeEntity(spare.shift()); }
+function fromSpare(pd, lkKey) {
+  const i = spare.findIndex((e) => e.lkKey === lkKey && e.tm === pd.tm); if (i < 0) return null; const e = spare.splice(i, 1)[0];
+  Object.assign(e, { key: '', born: 0, shOn: 0, sheepWas: undefined, spd: 0, hit: undefined, x: pd.x, y: pd.y, z: pd.z, yaw: pd.yaw, pit: pd.pit }); e.group.position.set(pd.x, pd.y, pd.z); scene.add(e.group); return e;
+}
 function disposeEntity(e) {
   scene.remove(e.group);
   try { disposeTree(e.group); if (e.tex) e.tex.dispose(); } catch { /* ignore */ }
@@ -2515,7 +2563,7 @@ function exitToMenu() {
   castQ = castE = castR = false; sbHeld = false; pickOpen = false; lastSentPick = ''; ratingMsg = ''; myRating = null; ranked = false;
   gateSnap = -1; gateSnapAt = 0;
   for (const k of Object.keys(keys)) keys[k] = false;
-  for (const e of ents.values()) disposeEntity(e);
+  for (const e of [...ents.values(), ...spare]) disposeEntity(e); spare.length = 0; clk = null;
   ents.clear(); shotAt.clear(); castAt.clear(); hurtAt.clear();
   syncZones([]);
   tickEffects(Infinity); clearParticles(); clearShots();
@@ -2620,12 +2668,13 @@ function render(dt, now) {
     const pLook = decodeLook(pd.md, pd.lk);
     const lkKey = `${lookKey(pLook)}|${pLook.gun}|${assetVer}`;
     if (ent && ent.lkKey !== lkKey) { disposeEntity(ent); ents.delete(pd.id); ent = null; }
-    if (!ent) { ent = makeEntity(pd); ent.lkKey = lkKey; ents.set(pd.id, ent); }
+    if (!ent) { ent = fromSpare(pd, lkKey) || makeEntity(pd); ent.lkKey = lkKey; ent.tm = pd.tm; ents.set(pd.id, ent); }
     if (pd.id === myId && !kc) { ent.group.visible = false; continue; }
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     { const cast = castAt.get(pd.id), id = pd.ak || ((pd.bf & 4) ? 'overcharge' : (pd.bf & 8) ? 'bind' : (pd.bf & 2) ? 'barbed' : cast && now / 1000 - cast.t < 0.55 ? cast.s : ''); // the power they have ready colours their weapon, so you can see it coming
-      setPower(ent.gun, pd.am === 0 ? -1 : readyAt(now / 1000 - (shotAt.get(pd.id) ?? -99)), id ? skillCss(id) : null, now); }
+      setPower(ent.gun, pd.am === 0 ? -1 : readyAt(now / 1000 - (shotAt.get(pd.id) ?? -99)), id ? skillCss(id) : null, now);
+      const pw = ent.gun.userData.power, far = pw && Math.hypot(camera.position.x - s.x, camera.position.z - s.z) > 13; if (pw && far !== ent.thin) { ent.thin = far; pw.children.forEach((r, i) => { r.visible = !far || i % 3 === 0; }); } } // from across the arena a few of the many sparks are enough
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
     { const h = ent.hit ||= {}; h.model = pd.md; h.x = s.x; h.y = s.y; h.z = s.z; h.yaw = s.yaw; h.pitch = s.pit; h.vx = s.vx || 0; h.vz = s.vz || 0; h.ck = s.ck || 0; } // what a shot can hit is this, on the server as here
     if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ck: s.ck || 0, floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id), hurtAt: hurtAt.has(pd.id) ? hurtAt.get(pd.id).t : undefined, hurtFrom: hurtAt.has(pd.id) ? hurtAt.get(pd.id).from : 1, hurtSide: hurtAt.has(pd.id) ? hurtAt.get(pd.id).side : 0 });
@@ -2669,7 +2718,7 @@ function render(dt, now) {
     if (pd.a && ally && !spectateTarget) spectateTarget = ent;
   }
   for (const [id, ent] of ents) {
-    if (!seen.has(id)) { disposeEntity(ent); ents.delete(id); }
+    if (!seen.has(id)) { toSpare(ent); ents.delete(id); }
   }
   updateHitVolumes();
   if (kc) {
@@ -2877,7 +2926,7 @@ window.__aim = {
   forceKillCam(id) { startKillCam(id); },
   forceFire(v) { locked = v; shootBuf = v ? 0.14 : 0; },
   playFx(id) { previewSkill(id, camera); },
-  fx: fxState, camera,
+  fx: fxState, camera, renderer, scene, gunScene, gunCam,
 };
 
 // Discord status in the Windows app (only inside it: the launcher adds ?exe=1): menu, queue, match or watching
@@ -2924,7 +2973,7 @@ loadTuning(SPELLS, MAPS, ICON).then((j) => {
   try { if (j && j.nums) applyNums(j.nums); me.speed = (MODELS[meModel] || MODELS[DEFAULT_MODEL]).speed; } catch { /* base numbers */ }
   try { renderMenu(); } catch { /* menu not ready */ }
 });
-loadAssets(); loadKnight(godOf(effLook().model)).then(() => { for (const id of RIGGED_LOOKS) loadKnight(id); loadPowerProps(); }); /* your own god first, the others behind it */ autoWindows();
+loadAssets(); loadKnight(godOf(effLook().model)).then(() => Promise.all([...RIGGED_LOOKS.map((id) => loadKnight(id)), loadPowerProps(), loadGun()])).then(warmUp, () => {}); /* your own god first, the others behind it */ autoWindows();
 /** The HUD editor's 'Edit in model editor': opens the dev panel on Models with the First person view and the pistol picked (staff only). */
 function openModelEditorFirstPerson(item = 'pistol') {
   if (!account || !(account.owner || account.dev)) { return false; }

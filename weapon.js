@@ -47,7 +47,7 @@ export function loadGun() {
 /** Build a god's weapon. opts.view: held in front of your own eyes; opts.shadow: it casts shadows. userData.flash is the point the shot leaves from. */
 export function buildArm(god, color = '#9fdcff', opts = {}) {
   god = godOf(god); const H = HOLD[god], root = new THREE.Group(), inner = new THREE.Group(), part = arms && arms[god]; root.add(inner);
-  if (part) { const me = new THREE.Mesh(part.geo, part.mat); me.rotation.y = (H.turn || 0) * RAD; me.castShadow = !!opts.shadow; inner.add(me); if (H.pull) { me.material = bendy(part.mat); root.userData.limbs = me.material.userData.bend; } }
+  if (part) { const base = opts.view ? part.view ||= part.mat.clone() : part.mat, me = new THREE.Mesh(part.geo, base); /* your own view has other lights: with one material for both, three.js would work out its program again twice in every picture */ me.rotation.y = (H.turn || 0) * RAD; me.castShadow = !!opts.shadow; inner.add(me); if (H.pull) { me.material = bendy(base); root.userData.limbs = me.material.userData.bend; } }
   else if (god === 'zeus') loadGun();
   else { const me = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x3a2f28, roughness: 0.6 })); inner.add(me); loadGun(); }
   const power = weaponPower(god, color, H.from, H.tip[1]); inner.add(power);
