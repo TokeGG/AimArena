@@ -15,7 +15,7 @@ export let G = null;
 
 const sigOf = (m) => {
   let s = m.walls.length;
-  for (const w of m.walls) s += w.minX * 3 + w.maxX * 5 + w.minZ * 7 + w.maxZ * 11 + w.h * 13 + (w.y0 || 0) * 17 + (w.ramp ? w.ramp.charCodeAt(0) + w.ramp.charCodeAt(1) : 0);
+  for (const w of m.walls) s += w.minX * 3 + w.maxX * 5 + w.minZ * 7 + w.maxZ * 11 + w.h * 13 + (w.y0 || 0) * 17 + (w.ramp ? w.ramp.charCodeAt(0) + w.ramp.charCodeAt(1) : 0) + (w.disc ? 29 : 0);
   return s.toFixed(3);
 };
 
@@ -33,7 +33,7 @@ function build(id, m, open) {
   };
   for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
     const cx = -half + ix + 0.5, cz = -half + iz + 0.5;
-    if (Math.abs(cx) > half - NAV_CLEAR || Math.abs(cz) > half - NAV_CLEAR) blocked[iz * N + ix] = 1;
+    if (Math.abs(cx) > half - NAV_CLEAR || Math.abs(cz) > half - NAV_CLEAR || (m.round && Math.hypot(cx, cz) > m.round - NAV_CLEAR)) blocked[iz * N + ix] = 1;
   }
   const upper = []; // ramps and walkways: the surfaces a player can walk on above the ground
   for (const w of m.walls) {
@@ -42,7 +42,7 @@ function build(id, m, open) {
     // a ramp is open at its low end (that is where the climb starts) and a wall on its other sides
     const lo = w.ramp ? 0 : NAV_CLEAR;
     const eMinX = w.ramp === 'px' ? lo : NAV_CLEAR, eMaxX = w.ramp === 'nx' ? lo : NAV_CLEAR, eMinZ = w.ramp === 'pz' ? lo : NAV_CLEAR, eMaxZ = w.ramp === 'nz' ? lo : NAV_CLEAR;
-    cellsIn(w.minX - eMinX, w.maxX + eMaxX, w.minZ - eMinZ, w.maxZ + eMaxZ, (c) => { blocked[c] = 1; if (!w.ramp && w.h > tall[c]) tall[c] = w.h; });
+    cellsIn(w.minX - eMinX, w.maxX + eMaxX, w.minZ - eMinZ, w.maxZ + eMaxZ, (c, cx, cz) => { if (w.disc && Math.hypot(cx - (w.minX + w.maxX) / 2, cz - (w.minZ + w.maxZ) / 2) > (w.maxX - w.minX) / 2 + NAV_CLEAR) return; blocked[c] = 1; if (!w.ramp && w.h > tall[c]) tall[c] = w.h; });
     if (w.ramp) upper.push(w);
   }
   for (const h of hazards) cellsIn(h.x - h.r - NAV_CLEAR, h.x + h.r + NAV_CLEAR, h.z - h.r - NAV_CLEAR, h.z + h.r + NAV_CLEAR, (c, cx, cz) => { if (Math.hypot(cx - h.x, cz - h.z) < h.r + NAV_CLEAR) blocked[c] = 1; });

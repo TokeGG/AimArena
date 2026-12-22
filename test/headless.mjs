@@ -11,7 +11,7 @@ import { stepPlayer, DT, ARENA, WALLS, useMap, wallTop, PLAYER_H, STEP_UP, STEP_
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // ------------------------------------------------------------ 1. bot-only matches
-for (const [mode, mapId] of [[2, 'hubplaza'], [3, 'hubplaza'], [2, 'cellblock'], [3, 'cellblock'], [3, 'highline'], [2, 'highline']]) {
+for (const [mode, mapId] of [[2, 'colosseum'], [3, 'colosseum'], [2, 'hubplaza'], [3, 'hubplaza'], [2, 'cellblock'], [3, 'cellblock'], [3, 'highline'], [2, 'highline']]) {
   const room = new Room(mode, mapId);
   assert.equal(room.players.length, mode * 2);
   let matchEnds = 0, rounds = 0, shots = 0, hits = 0, kills = 0, timeouts = 0;
@@ -39,7 +39,8 @@ for (const [mode, mapId] of [[2, 'hubplaza'], [3, 'hubplaza'], [2, 'cellblock'],
         // ramps are solid below their slope, walkways only between their underside and top
         const top = w.ramp ? wallTop(w, p.x, p.z) - (STEP_UP - 0.05) : w.y0 ? w.h - (STEP_DECK - 0.05) : w.h; // a ramp can be stepped onto from STEP_UP below
         if (p.y < top - 0.05 && !(w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05)) {
-          const inside = p.x > w.minX + 0.05 && p.x < w.maxX - 0.05 && p.z > w.minZ + 0.05 && p.z < w.maxZ - 0.05;
+          const inside = w.disc ? Math.hypot(p.x - (w.minX + w.maxX) / 2, p.z - (w.minZ + w.maxZ) / 2) < (w.maxX - w.minX) / 2 - 0.05 // a round pillar
+            : p.x > w.minX + 0.05 && p.x < w.maxX - 0.05 && p.z > w.minZ + 0.05 && p.z < w.maxZ - 0.05;
           assert.ok(!inside, `player inside a wall ${JSON.stringify([p.x, p.y, p.z, w])}`);
         }
       }
@@ -73,7 +74,7 @@ await new Promise((res, rej) => {
 
 try {
   const html = await (await fetch(`http://localhost:${port}/`)).text();
-  assert.ok(html.includes('Aim Arena'), 'index.html not served');
+  assert.ok(html.includes('<title>Theomachy'), 'index.html not served');
   const js = await fetch(`http://localhost:${port}/sim.js`);
   assert.equal(js.status, 200);
   assert.equal((await fetch(`http://localhost:${port}/../server.js`)).status === 200 && false, false);
@@ -82,13 +83,13 @@ try {
   const msgs = [];
   ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  ws.send(JSON.stringify({ t: 'join', name: 'Tester', mode: 3, loadout: ['bind', 'firepool', 'barbed'], look: { model: 'urban', helm: 1, shoulder: 0, back: 2, mat: 1, c1: '#ff0000', c2: '#00ff00', glow: '#0000ff' } }));
+  ws.send(JSON.stringify({ t: 'join', name: 'Tester', mode: 3, loadout: ['bind', 'firepool', 'barbed'], look: { model: 'zeus', helm: 1, shoulder: 0, back: 2, mat: 1, c1: '#ff0000', c2: '#00ff00', glow: '#0000ff' } }));
   ws.send(JSON.stringify({ t: 'ping', ts: 42 }));
   await new Promise((r) => setTimeout(r, 300));
   const welcome = msgs.find((m) => m.t === 'welcome');
   assert.ok(welcome, 'no welcome');
   assert.deepEqual(welcome.loadout, ['bind', 'firepool', 'barbed']);
-  assert.equal(welcome.model, 'urban');
+  assert.equal(welcome.model, 'zeus');
   assert.ok(msgs.find((m) => m.t === 'pong' && m.ts === 42), 'no pong');
 
   // wait for the countdown to finish, then send movement inputs
@@ -113,7 +114,7 @@ try {
   assert.ok(moved > 2, `player barely moved (${moved.toFixed(2)}m)`);
   assert.equal(end.p.length, 6, 'expected 3v3 = 6 players');
   const meP = end.p.find((p) => !p.b);
-  assert.equal(meP.md, 'urban');
+  assert.equal(meP.md, 'zeus');
   assert.equal(meP.mh, 150, 'every character has the same health');
   assert.equal(meP.lk, '1,0,0,1,ff0000,00ff00,0000ff,0,0', 'look not carried to the snapshot (back 2 needs level 3 so guests get the default: 0)');
   assert.ok(end.p.filter((p) => p.b).every((p) => typeof p.lk === 'string' && p.lk.split(',').length === 9), 'bots need looks too');
@@ -131,11 +132,11 @@ try {
     const got = [];
     w2.onmessage = (e) => got.push(JSON.parse(e.data));
     await new Promise((r, j) => { w2.onopen = r; w2.onerror = j; });
-    w2.send(JSON.stringify({ t: 'join', name: 'MapTester', mode: 2, map: 'cellblock', team: 1, queue: 'quick', loadout: ['shockwave', 'bind', 'dash'], model: 'warden' }));
+    w2.send(JSON.stringify({ t: 'join', name: 'MapTester', mode: 2, map: 'colosseum', team: 1, queue: 'quick', loadout: ['shockwave', 'bind', 'dash'], model: 'warden' }));
     await new Promise((r) => setTimeout(r, 300));
     const w = got.find((m) => m.t === 'welcome');
-    assert.ok(w, 'no welcome for cellblock');
-    assert.equal(w.map, 'cellblock');
+    assert.ok(w, 'no welcome for colosseum');
+    assert.equal(w.map, 'colosseum');
     assert.equal(w.team, 1, 'team choice ignored');
     assert.equal(w.ranked, false);
     w2.close();
@@ -147,12 +148,12 @@ try {
     const got = [];
     w3.onmessage = (e) => got.push(JSON.parse(e.data));
     await new Promise((r, j) => { w3.onopen = r; w3.onerror = j; });
-    w3.send(JSON.stringify({ t: 'join', name: 'FfaTester', mode: 'ffa', map: 'hubplaza', queue: 'ranked', team: 1, loadout: ['pushback', 'bind', 'dash'], model: 'urban' }));
+    w3.send(JSON.stringify({ t: 'join', name: 'FfaTester', mode: 'ffa', map: 'hubplaza', queue: 'ranked', team: 1, loadout: ['pushback', 'bind', 'dash'], model: 'zeus' }));
     await new Promise((r) => setTimeout(r, 500));
     const w = got.find((m) => m.t === 'welcome');
     assert.ok(w, 'no welcome for ffa');
     assert.equal(w.mode, 'ffa');
-    assert.equal(w.map, 'dust2', 'ffa must use an ffa map');
+    assert.equal(w.map, 'colosseumffa', 'ffa must use an ffa map');
     assert.equal(w.ranked, false, 'ffa must not be ranked');
     const snap = got.filter((m) => m.t === 's').pop();
     assert.equal(snap.p.length, 8);
@@ -194,7 +195,7 @@ try {
     const rm = [];
     rw.onmessage = (e) => rm.push(JSON.parse(e.data));
     await new Promise((r, j) => { rw.onopen = r; rw.onerror = j; });
-    rw.send(JSON.stringify({ t: 'join', name: 'ignored', mode: 2, map: 'highline', queue: 'ranked', token: li.token, loadout: ['dash', 'heal', 'shield'], model: 'vanguard' }));
+    rw.send(JSON.stringify({ t: 'join', name: 'ignored', mode: 2, map: 'colosseum', queue: 'ranked', token: li.token, loadout: ['dash', 'heal', 'shield'], model: 'vanguard' }));
     await new Promise((r) => setTimeout(r, 1200));
     assert.ok(rm.find((m) => m.t === 'queue'), 'no queue message');
     assert.ok(!rm.find((m) => m.t === 'welcome'), 'placed too early');
@@ -202,14 +203,14 @@ try {
     const rwl = rm.find((m) => m.t === 'welcome');
     assert.ok(rwl, 'ranked search never produced a match');
     assert.equal(rwl.ranked, true);
-    assert.equal(rwl.map, 'highline');
+    assert.equal(rwl.map, 'colosseum');
     assert.equal(rwl.name, 'RankTest');
     assert.equal(rwl.rating, 1000);
     // cancel path: leave before being placed
     rw.close();
     const cw = new WebSocket(`ws://localhost:${port}`);
     await new Promise((r, j) => { cw.onopen = r; cw.onerror = j; });
-    cw.send(JSON.stringify({ t: 'join', mode: 3, map: 'highline', queue: 'ranked', token: li.token }));
+    cw.send(JSON.stringify({ t: 'join', mode: 3, map: 'colosseum', queue: 'ranked', token: li.token }));
     await new Promise((r) => setTimeout(r, 400));
     cw.send(JSON.stringify({ t: 'cancel' }));
     await new Promise((r) => setTimeout(r, 300));

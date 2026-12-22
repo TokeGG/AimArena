@@ -1,16 +1,15 @@
-// Team 0 plays the Enforcers, team 1 the Attackers (same slot on the other side); free-for-all keeps the pick.
-import { MODELS, SIDES, modelForTeam } from '../sim.js';
+// Five gods, any god on either team: the team shows in the colours, not in who you are.
+import { MODELS, SIDES, DEFAULT_MODEL, modelForTeam } from '../sim.js';
 import assert from 'node:assert/strict';
 const keys = Object.keys(MODELS);
-assert.equal(keys.length, 4);
+assert.deepEqual(keys, ['zeus', 'poseidon', 'athena', 'hades', 'artemis']);
 for (const k of keys) {
-  for (const t of [0, 1]) {
-    const w = modelForTeam(k, t);
-    assert.equal(MODELS[w].side, t === 0 ? 'enforcer' : 'attacker');
-    assert.equal(MODELS[w].slot, MODELS[k].slot);
-    assert.equal(modelForTeam(w, t), w);
-  }
-  assert.equal(modelForTeam(k, -1), k);
+  for (const t of [-1, 0, 1]) assert.equal(modelForTeam(k, t), k);
+  const m = MODELS[k];
+  assert.ok(m.greek && m.of && m.shot && m.blurb && /^#[0-9a-f]{6}$/.test(m.glow), `${k} is fully described`);
+  assert.deepEqual([m.hp, m.speed, m.healMult], [150, 7, 1], 'every god plays the same');
 }
-assert.deepEqual(Object.keys(SIDES), ['enforcer', 'attacker']);
+assert.equal(modelForTeam('nobody', 0), DEFAULT_MODEL);
+assert.equal(modelForTeam('constructor', 0), DEFAULT_MODEL);
+assert.deepEqual(Object.keys(SIDES), ['blue', 'red']);
 console.log('sides: ok');

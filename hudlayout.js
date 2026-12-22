@@ -19,9 +19,9 @@ const DEF_CACHE = 'aimarena.hudDefault';
  *  vm = the 3D gun and hands; virt = only has options (no place of its own). */
 export const HUD_ITEMS = [
   ['topbar', 'Score and timer', { box: 1 }], ['roster', 'Players', { box: 1 }], ['killfeed', 'Kill feed', { box: 1 }], ['status', 'Status effects', { box: 1 }],
-  ['bl', 'Health', { box: 1 }], ['ammo', 'Ammo', { box: 1 }], ['spells', 'Skill bar', { box: 1 }], ['ping', 'Ping and fps', { box: 1 }], ['rangestats', 'Practice stats', { box: 1 }],
+  ['bl', 'Health', { box: 1 }], ['ammo', 'Shots left (only with a shot limit)', { box: 1 }], ['spells', 'Skill bar', { box: 1 }], ['ping', 'Ping and fps', { box: 1 }], ['rangestats', 'Practice stats', { box: 1 }],
   ['banner', 'Round banner', { box: 1 }], ['sb', 'Scoreboard', { box: 1 }], ['toast', 'Messages', { box: 1 }], ['crosshair', 'Crosshair', { fixed: 1, size: 1 }],
-  ['dmgnums', 'Damage numbers', { virt: 1 }], ['viewmodel', 'Gun and hands (your screen)', { vm: 1, size: 1 }],
+  ['dmgnums', 'Damage numbers', { virt: 1 }], ['viewmodel', 'Weapon and hand (your screen)', { vm: 1, size: 1 }],
 ];
 const LAYOUT_IDS = HUD_ITEMS.filter(([, , f]) => !(f && f.virt)).map(([id]) => id);
 const FLAGS = Object.fromEntries(HUD_ITEMS.map(([id, , f]) => [id, f || {}]));
@@ -40,7 +40,7 @@ const OPTIONS = {
   killfeed: [['lines', 'Look', [['', 'Default'], ['compact', 'Compact'], ['spaced', 'Spaced out'], ['bare', 'Text only']]]],
   roster: [['bars', 'Health bars', [['', 'Shown'], ['hide', 'Hidden']]], ['lines', 'Look', [['', 'Default'], ['compact', 'Compact'], ['spaced', 'Spaced out']]]],
   topbar: [['round', 'Round label', [['', 'Shown'], ['hide', 'Hidden']]], ['scores', 'Score boxes', [['', 'Default'], ['bare', 'No background']]]],
-  ammo: [['label', 'AMMO label', [['', 'Shown'], ['hide', 'Hidden']]]],
+  ammo: [['label', 'Label', [['', 'Shown'], ['hide', 'Hidden']]]],
   bl: [['bar', 'Health bar', [['', 'Shown'], ['hide', 'Hidden']]]],
 };
 const OPT_VALUES = {};
@@ -77,7 +77,6 @@ function norm(o, W = innerWidth || 1280, H = innerHeight || 720) {
   const nv = (k, lo, hi, d, dp) => { const n = num(o[k], lo, hi, d); if (n !== d) r[k] = Math.round(n * 10 ** dp) / 10 ** dp; };
   nv('vz', -40, 40, 0, 1); nv('vyaw', -90, 90, 0, 1); nv('vpitch', -90, 90, 0, 1); nv('vroll', -180, 180, 0, 1);
   nv('vfov', 40, 110, 70, 0); nv('vsway', 0, 3, 1, 2); nv('vrec', 0, 3, 1, 2);
-  if (o.vleft === 'off' || o.vleft === 'always') r.vleft = o.vleft;
   if (o.vnh) r.vnh = true;
   if (HEX.test(o.vhand || '')) r.vhand = o.vhand.toLowerCase();
   if (HEX.test(o.vsleeve || '')) r.vsleeve = o.vsleeve.toLowerCase();
@@ -89,7 +88,7 @@ const cleanMap = (m) => { const out = {}; if (m && typeof m === 'object') for (c
 export const PLATE_KINDS = ['me', 'ally', 'enemy'];
 const KIND_LABEL = { me: 'You', ally: 'Allies', enemy: 'Enemies' };
 export const PLATE_PARTS = ['icon', 'name', 'title', 'bar', 'res', 'cast'];
-const PART_LABEL = { icon: 'Icon', name: 'Name', title: 'Title', bar: 'Health bar', res: 'Ammo bar', cast: 'Cast bar' };
+const PART_LABEL = { icon: 'Icon', name: 'Name', title: 'Title', bar: 'Health bar', res: 'Shots bar', cast: 'Cast bar' };
 /** The plate is drawn on a CW x CH canvas; its anchor (the bottom middle of the stack) sits at (AX, AY). One canvas pixel is PX metres at scale 1. */
 export const PLATE_CW = 512, PLATE_CH = 192, PLATE_AX = 256, PLATE_AY = 168, PLATE_PX = 2.6 / 384;
 const fld = (path, label, group, kind, extra = {}) => ({ path, label, group, kind, ...extra });
@@ -127,9 +126,9 @@ export const PLATE_FIELDS = [
   fld('bar.bg', 'Dark back', 'Health bar', 'num', { min: 0, max: 1, step: 0.05 }),
   fld('bar.text', 'Text', 'Health bar', 'choice', { choices: [['none', 'Hidden'], ['percent', 'Percent'], ['value', 'Value'], ['both', 'Value and percent']] }),
   fld('bar.textSize', 'Text size', 'Health bar', 'num', { min: 8, max: 30, step: 1, unit: 'px' }),
-  fld('res.show', 'Show the ammo bar', 'Ammo bar', 'bool'),
-  fld('res.h', 'Height', 'Ammo bar', 'num', { min: 2, max: 8, step: 1, unit: 'px' }),
-  fld('res.color', 'Colour', 'Ammo bar', 'color'),
+  fld('res.show', 'Show the shots bar (only with a shot limit)', 'Shots bar', 'bool'),
+  fld('res.h', 'Height', 'Shots bar', 'num', { min: 2, max: 8, step: 1, unit: 'px' }),
+  fld('res.color', 'Colour', 'Shots bar', 'color'),
   fld('cast.show', 'Show the cast bar', 'Cast bar', 'bool'),
   fld('cast.h', 'Height', 'Cast bar', 'num', { min: 4, max: 12, step: 1, unit: 'px' }),
   fld('cast.text', 'Skill name on the bar', 'Cast bar', 'bool'),
@@ -140,10 +139,10 @@ const PART_RE = /^parts\.(icon|name|title|bar|res|cast)\.(dx|dy)$/;
 export const defaultProfile = () => ({
   show: true, scaleW: 1, scaleH: 1, opacity: 1, anchor: 'head', offsetY: 0, wall: 'auto',
   fade: { on: false, near: 25, far: 70 }, distScale: false,
-  name: { show: true, size: 28, weight: 'bold', color: 'team', custom: '#ffffff', outline: 'soft' },
+  name: { show: true, size: 30, weight: 'bold', color: 'team', custom: '#ffffff', outline: 'soft' },
   icon: { show: true, size: 28 }, title: { show: true, size: 16 },
-  bar: { show: true, w: 220, h: 12, color: 'team', custom: '#3fbf5f', allyCol: '#4ade80', enemyCol: '#ff5436', border: 'thin', text: 'none', textSize: 12, bg: 0.75 },
-  res: { show: true, h: 5, color: '#e2b84a' }, cast: { show: true, h: 9, text: true },
+  bar: { show: true, w: 190, h: 11, color: 'team', custom: '#d4652f', allyCol: '#5b97ff', enemyCol: '#ff3b2e', border: 'thin', text: 'none', textSize: 12, bg: 0.75 },
+  res: { show: true, h: 5, color: '#ebdcc0' }, cast: { show: true, h: 9, text: true },
   parts: { icon: { dx: 0, dy: 0 }, name: { dx: 0, dy: 0 }, title: { dx: 0, dy: 0 }, bar: { dx: 0, dy: 0 }, res: { dx: 0, dy: 0 }, cast: { dx: 0, dy: 0 } },
 });
 const cloneProfile = (p) => JSON.parse(JSON.stringify(p));
@@ -259,7 +258,7 @@ export function plateLayout(p, ctx) {
 }
 /** Which parts move with a part when it is dragged (they hang from it). */
 const DESCENDANTS = { bar: ['title', 'name', 'icon', 'res', 'cast'], title: ['name', 'icon'], name: ['icon'], icon: [], res: ['cast'], cast: [] };
-const fontOf = (px, weight) => `${weight === 'normal' ? '600' : weight === 'heavy' ? '900' : '700'} ${px}px system-ui, "Segoe UI Emoji", sans-serif`;
+const fontOf = (px, weight) => `${weight === 'normal' ? '600' : weight === 'heavy' ? '900' : '700'} ${px}px Neohellenic, "Gill Sans", "Trebuchet MS", system-ui, "Segoe UI Emoji", sans-serif`;
 function nameFill(g, text, cx, color, ns, x0) {
   const st = bound.profStyles ? bound.profStyles().find((x) => x.id === ns) : null;
   if (!st || !st.stops) return color;
@@ -276,7 +275,7 @@ export function drawPlate(cv, d) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
   g.setTransform(k, 0, 0, k, PLATE_AX * k, PLATE_AY * k);
   g.globalAlpha = p.opacity; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  const hasIcon = !!o.i, title = o.t ? String(o.t).toUpperCase() : '';
+  const hasIcon = !!o.i, title = o.t ? String(o.t) : '';
   g.font = fontOf(p.name.size, p.name.weight);
   const nameText = String(d.name || '');
   const nameW = g.measureText(nameText).width + 2;
@@ -284,7 +283,7 @@ export function drawPlate(cv, d) {
   const titleW = title ? g.measureText(title).width + 2 : 0;
   const L = plateLayout(p, { nameW, hasIcon, hasTitle: !!title, titleW });
   const frac = clamp((d.hp || 0) / (d.mh || 100), 0, 1);
-  const teamCol = kind === 'enemy' ? '#ff7a62' : kind === 'me' ? '#6fa3ff' : '#4ade80';
+  const teamCol = kind === 'enemy' ? '#ffb3a4' : '#cfe0ff';
   // the bar
   const B = L.parts.bar;
   if (B.vis) {
@@ -591,7 +590,7 @@ function ensureDmg() {
 /** The gun and hands as main.js needs them: the screen offset (px), scale, hiding and every 3D setting. */
 export function hudViewmodel() {
   const o = get('viewmodel');
-  return { dx: o.fx * innerWidth, dy: o.fy * innerHeight, s: o.s, hide: !!o.hide, z: (o.vz || 0) / 100, yaw: ((o.vyaw || 0) * Math.PI) / 180, pitch: ((o.vpitch || 0) * Math.PI) / 180, roll: ((o.vroll || 0) * Math.PI) / 180, fov: o.vfov || 70, sway: o.vsway === undefined ? 1 : o.vsway, rec: o.vrec === undefined ? 1 : o.vrec, left: o.vleft || 'auto', hands: !o.vnh, hand: o.vhand || '', sleeve: o.vsleeve || '' };
+  return { dx: o.fx * innerWidth, dy: o.fy * innerHeight, s: o.s, hide: !!o.hide, z: (o.vz || 0) / 100, yaw: ((o.vyaw || 0) * Math.PI) / 180, pitch: ((o.vpitch || 0) * Math.PI) / 180, roll: ((o.vroll || 0) * Math.PI) / 180, fov: o.vfov || 70, sway: o.vsway === undefined ? 1 : o.vsway, rec: o.vrec === undefined ? 1 : o.vrec,  hands: !o.vnh, hand: o.vhand || '', sleeve: o.vsleeve || '' };
 }
 export const hudEditing = () => editing;
 const itemEl = (id) => (id === 'viewmodel' ? ensureVm() : id === 'dmgnums' ? ensureDmg() : document.getElementById(id));
@@ -651,10 +650,10 @@ addEventListener('resize', () => { if (!editing) { applyHudLayout(); } });
 const SAMPLE = {
   roster: `<div class="r"><span class="nm" style="color:#6fa3ff">You (you)</span><span class="bar"><i style="width:100%;background:#4ade80"></i></span></div><div class="r"><span class="nm" style="color:#6fa3ff">Teammate</span><span class="bar"><i style="width:60%;background:#4ade80"></i></span></div><hr><div class="r"><span class="nm" style="color:#ff7a62">Rival One</span><span class="bar"><i style="width:80%;background:#ff5436"></i></span></div><div class="r dead"><span class="nm" style="color:#ff7a62">Rival Two</span><span class="bar"><i style="width:0%;background:#ff5436"></i></span></div>`,
   killfeed: `<div><span style="color:#6fa3ff">You</span> &#127919; <span style="color:#ff7a62">Rival One</span></div><div><span style="color:#ff7a62">Rival Two</span> &#10140; <span style="color:#6fa3ff">Teammate</span></div>`,
-  status: `<span style="color:#ffd24a">SHIELDED</span><span style="color:#6fc3ff">SLOWED</span>`,
-  rangestats: `<b>PRACTICE RANGE</b><span>Shots 42</span><span>Hits 31</span><span>Accuracy 74%</span><span>Headshots 9</span><span>Kills 5</span>`,
-  banner: `ROUND WON<small>NEXT ROUND SOON</small>`,
-  sb: `<div style="color:#e9dcc0;font:14px system-ui">SCOREBOARD<br>You &middot; 12 kills &middot; 3 deaths<br>Teammate &middot; 8 kills &middot; 5 deaths<br>Rival One &middot; 7 kills &middot; 9 deaths</div>`,
+  status: `<span style="color:#ffd24a">Shielded</span><span style="color:#6fc3ff">Slowed</span>`,
+  rangestats: `<b>Practice</b><span>Shots 42</span><span>Hits 31</span><span>Accuracy 74%</span><span>Headshots 9</span><span>Kills 5</span>`,
+  banner: `Round won<small>Next round soon</small>`,
+  sb: `<div style="color:#e9dcc0;font:14px system-ui">Scoreboard<br>You &middot; 12 kills &middot; 3 deaths<br>Teammate &middot; 8 kills &middot; 5 deaths<br>Rival One &middot; 7 kills &middot; 9 deaths</div>`,
   ping: '60 fps · 24 ms',
 };
 function demoOn() {
@@ -665,7 +664,7 @@ function demoOn() {
   if (tz) { const t = tz.textContent, was = tz.classList.contains('hidden'); tz.textContent = 'Sample message: a toast or a chat line'; tz.classList.remove('hidden'); undo.push(() => { tz.textContent = t; tz.classList.toggle('hidden', was); }); }
   const sp = document.getElementById('spells');
   if (sp && !sp.children.length) {
-    sp.innerHTML = ['Q', 'E', 'F', 'C'].map((k, i) => `<div class="spell${i === 0 ? ' ready' : ''}"><div class="rdy">READY</div><div class="key">${k}</div><div class="ic">${['⚡', '\u{1F6E1}', '\u{1F300}', '\u{1F4A5}'][i]}</div><div class="nm">Skill ${i + 1}</div><div class="cdo"${i ? ' style="height:50%"' : ''}></div><div class="cdt">${i ? i + 2 : ''}</div></div>`).join('');
+    sp.innerHTML = ['Q', 'E', 'F', 'C'].map((k, i) => `<div class="spell${i === 0 ? ' ready' : ''}"><div class="rdy">Ready</div><div class="key">${k}</div><div class="ic">${['⚡', '\u{1F6E1}', '\u{1F300}', '\u{1F4A5}'][i]}</div><div class="nm">Skill ${i + 1}</div><div class="cdo"${i ? ' style="height:50%"' : ''}></div><div class="cdt">${i ? i + 2 : ''}</div></div>`).join('');
     undo.push(() => { sp.innerHTML = ''; });
   }
   const dn = document.getElementById('dmgnums');
@@ -819,7 +818,7 @@ export function editHudLayout(done) {
   function exportText() { return JSON.stringify({ aimHud: 2, layout, plates: ownPlates, skin: lsGet(SKIN_KEY) || '', look: jget('aimarena.hudstyle', {}) }); }
   function importText(t) {
     let j; try { j = JSON.parse(t); } catch { return 'That is not a layout'; }
-    if (!j || typeof j !== 'object' || !j.aimHud) return 'That is not an Aim Arena HUD layout';
+    if (!j || typeof j !== 'object' || !j.aimHud) return 'That is not a screen layout from this game';
     const L = cleanMap(j.layout || {}); const P = cleanPlateMap(j.plates || {});
     if (mode === 'all') { draft = L; draftPlates = P; if (SKINS.some((x) => x.id === j.skin)) draftSkin = j.skin; }
     else { layout = L; ownPlates = P; hudSyncPlates(); if (SKINS.some((x) => x.id === j.skin)) lsSet(SKIN_KEY, j.skin); if (j.look && typeof j.look === 'object') { lsSet('aimarena.hudstyle', JSON.stringify(j.look)); bound.onStyle(j.look); } }
@@ -961,14 +960,13 @@ export function editHudLayout(done) {
     const m = mk('div', box, '', 'he-opts'); mk('h5', m, 'Motion');
     slider(m, 'Idle sway', 0, 3, 0.05, o.vsway === undefined ? 1 : o.vsway, (v) => v.toFixed(2) + 'x', (v) => set('viewmodel', { vsway: v }));
     slider(m, 'Recoil strength', 0, 3, 0.05, o.vrec === undefined ? 1 : o.vrec, (v) => v.toFixed(2) + 'x', (v) => set('viewmodel', { vrec: v }));
-    btn(m, 'Test shot', () => { if (bound.vmShot) bound.vmShot(); }, '', 'Fire the gun here to see the recoil and the muzzle flash (Space)');
+    btn(m, 'Test shot', () => { if (bound.vmShot) bound.vmShot(); }, '', 'Shoot once to see the recoil and the flash (Space)');
     const h = mk('div', box, '', 'he-opts'); mk('h5', h, 'Hands');
-    selectBox(h, 'Support (left) hand', [['auto', 'Only while using a skill'], ['always', 'Always two hands'], ['off', 'Never']], o.vleft || 'auto', (v) => set('viewmodel', { vleft: v === 'auto' ? '' : v }));
     const l = mk('label', h, 'Show hands and sleeves'); const c = mk('input', l); c.type = 'checkbox'; c.checked = !o.vnh; c.onchange = () => { set('viewmodel', { vnh: !c.checked }); commit(); paintPop(); };
     colour(h, 'Glove colour', e.vhand, '#17181a', (v) => set('viewmodel', { vhand: v }), () => set('viewmodel', { vhand: '' }), 'Default');
     colour(h, 'Sleeve colour', e.vsleeve, '#4d4b3f', (v) => set('viewmodel', { vsleeve: v }), () => set('viewmodel', { vsleeve: '' }), 'Default');
-    if (bound.editViewmodel) { const hint = mk('div', box, 'The pistol and each hand can be moved, turned and curled on their own in the model editor: pick the pistol or a hand there and use the arrows or drag.', 'he-hint'); hint.style.cssText = 'color:#cdbf9a;font-size:12px;margin:8px 0'; btn(box, '✎ Edit in model editor', () => bound.editViewmodel(), '', 'Opens the model editor on the First person view (the gun and both hands as you see them)'); }
-    btn(box, 'Reset the gun look', () => { const keep = { fx: e.fx, fy: e.fy, s: e.s, hide: e.hide }; layer().viewmodel = norm(keep); applyOne('viewmodel'); commit(); paintPop(); }, '', 'Rotation, depth, field of view, sway, recoil and hands back to normal; keeps the place and size');
+    if (bound.editViewmodel) { const hint = mk('div', box, 'The weapon and each hand can be moved, turned and curled on their own in the model editor: pick the weapon or a hand there and use the arrows or drag.', 'he-hint'); hint.style.cssText = 'color:#cdbf9a;font-size:12px;margin:8px 0'; btn(box, '✎ Edit in model editor', () => bound.editViewmodel(), '', 'Opens the model editor on the First person view (the gun and both hands as you see them)'); }
+    btn(box, 'Reset the weapon view', () => { const keep = { fx: e.fx, fy: e.fy, s: e.s, hide: e.hide }; layer().viewmodel = norm(keep); applyOne('viewmodel'); commit(); paintPop(); }, '', 'Rotation, depth, field of view, sway, recoil and hands back to normal; keeps the place and size');
   }
 
   // ---- presets: a look for the whole HUD and a place for each part
@@ -1237,7 +1235,7 @@ export function editHudLayout(done) {
   const TOUR = [
     ['Move anything', 'Drag any part of the HUD to move it. It snaps to the grid, to other parts and to the screen edges (hold Alt to move freely). Arrow keys nudge it.'],
     ['Resize', 'Drag an edge or a corner to change its width and height. Shift on a corner scales the whole part; the mouse wheel scales too, double-click puts it back.'],
-    ['Pick for more', 'Pick a part in the list for its options: colours, border, text size, layer, align. Shift+click picks several to align them. Gun and hands is the 3D pistol: move, turn, resize and change its hands live.'],
+    ['Pick for more', 'Pick a part in the list for its options: colours, border, text size, layer, align. Shift+click picks several to align them. Weapon and hand is what you hold in 3D: move, turn and resize it live.'],
     ['Nameplates and presets', 'Edit nameplates… opens the plate editor with a profile for you, allies and enemies. Everything is saved as you go; Esc leaves the editor.'],
   ];
   function startTour(force) {

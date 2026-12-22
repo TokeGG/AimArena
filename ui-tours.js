@@ -6,12 +6,12 @@ const on = (id, ev, fn) => { const e = $(id); if (e) e.addEventListener(ev, fn);
 // ---- guided tours (MMO's tour.ts, smaller): spotlight + card, Next/Back/Skip, remembered per tour
 const hdrBtn = (i) => `.hdr-btn[data-icon="${i}"]`;
 const TOURS = [
-  { id: 'menu', needs: 'menu', name: 'Main menu', blurb: 'Skills, character, modes, header icons.', steps: [
-    { t: 'Welcome to AIM ARENA', x: 'A fast first-person aim duel in your browser: 2v2, 3v3 or free-for-all, against bots or other players. This quick tour shows the menu.' },
-    { t: 'Skills', x: 'Pick the skills for your bar. Each costs points from a fixed budget.', s: '#skillbtn' },
-    { t: 'Character', x: 'Your look: model, colours and gear. Looks never change how you fight, and more unlock as you level up.', s: '#customizebtn' },
-    { t: 'Options', x: 'Graphics, sound mixer, sensitivity, keybinds, crosshair, HUD layout and accessibility.', s: '#optbtn' },
-    { t: 'Match', x: 'Choose a mode, an arena and the bot skill. Free-for-all is every player for themselves.', s: '.modes' },
+  { id: 'menu', needs: 'menu', name: 'Main menu', blurb: 'Gods, powers, modes and the icons at the top.', steps: [
+    { t: 'Welcome to Theomachy', x: 'The battle of the gods: a fast first-person aim duel in your browser. Two against two, three against three or everyone for themselves, against bots or other players. This quick tour shows the menu.' },
+    { t: 'Gods', x: 'Choose the god you play, the colour of your shots and the effect everyone sees when you take someone down. They all fight exactly the same.', s: '#customizebtn' },
+    { t: 'Powers', x: 'Pick the powers you carry. Each costs points from a fixed number.', s: '#skillbtn' },
+    { t: 'Options', x: 'Graphics, sound mixer, sensitivity, keybinds, crosshair, screen layout and accessibility.', s: '#optbtn' },
+    { t: 'Match', x: 'Choose a mode, an arena and how good the bots are. Free-for-all is every player for themselves.', s: '.modes' },
     { t: 'Ways to play', x: 'Quick play jumps straight in. Ranked queues you against other players and changes your rating once you sign in.', s: '#foot' },
     { t: 'Profile', x: 'Sign in or register to keep your rating, level and settings on any device.', s: hdrBtn('profile') },
     { t: 'Watch live', x: 'Spectate any match in progress.', s: hdrBtn('watch') },
@@ -19,26 +19,25 @@ const TOURS = [
     { t: 'Need this again?', x: 'Help & tours replays this and the other tours any time.', s: '#helplink' },
   ] },
   { id: 'options', needs: 'menu', name: 'Options and accessibility', blurb: 'Where sound, controls and accessibility live.', steps: [
-    { t: 'Options', x: 'Open Options from the character panel.', s: '#optbtn' },
+    { t: 'Options', x: 'Options opens from the menu.', s: '#optbtn' },
     { t: 'Sound mixer', x: 'Master volume and a separate slider for interface clicks.', s: '#optbtn', open: 'optview' },
     { t: 'Accessibility', x: 'A bigger UI, colour-blind modes, reduced motion and the tips line can be changed here.', s: '#uiscale', open: 'optview' },
     { t: 'Controls', x: 'Keybinds warns you when a key is already used and swaps the two actions.', s: '#controlsbtn', open: 'optview' },
   ] },
-  { id: 'hud', needs: 'match', name: 'Your first match', blurb: 'Score, roster, health, ammo, skills and how to aim.', steps: [
-    { t: 'Your first match', x: 'This tour points at the screen while you play. Enter goes on, Esc skips it; every other key still plays.' },
+  { id: 'hud', needs: 'match', name: 'Your first match', blurb: 'Score, players, health, powers and how to aim.', steps: [
+    { t: 'Your first match', x: 'This tour points at the parts of the screen. It closes when you go back to playing.' },
     { t: 'Score and timer', x: 'Team scores, the round timer and the round number.', s: '#topbar' },
     { t: 'Roster', x: 'Everyone in the match with their health. Fallen players are struck through.', s: '#roster' },
     { t: 'Health', x: 'Your health.', s: '#bl' },
-    { t: 'Ammo', x: 'Shots left. Kills give some back, so stay in the fight.', s: '#ammo' },
-    { t: 'Skills', x: 'Your skills with their keys and cooldowns. Press the key, then shoot.', s: '#spells' },
+    { t: 'Powers', x: 'Your powers with their keys and how long until each is ready again. Press the key, then shoot.', s: '#spells' },
     { t: 'Kill feed', x: 'Who just fell.', s: '#killfeed' },
-    { t: 'Make it yours', x: 'Esc opens the pause menu: change keybinds, the crosshair, damage numbers and the HUD layout.' },
+    { t: 'Make it yours', x: 'Esc opens the pause menu: change keybinds, the crosshair, damage numbers and the screen layout.' },
   ] },
-  { id: 'watch', needs: 'match', name: 'Watching a match', blurb: 'The spectate bar: follow players, free camera, HUD, recording.', steps: [
+  { id: 'watch', needs: 'match', name: 'Watching a match', blurb: 'The spectate bar: follow players, free camera, clean picture, recording.', steps: [
     { t: 'You are watching', x: 'Spectating runs a moment behind, so it cannot help the players.', s: '#specbar' },
     { t: 'Follow a player', x: 'The arrows switch whose view you follow. Clicking does the same.', s: '#specprev' },
     { t: 'Cameras', x: 'Free cam flies anywhere; 3rd person orbits the player you follow.', s: '#specfree' },
-    { t: 'Clean footage', x: 'Hide the HUD, or record a clip.', s: '#spechud' },
+    { t: 'Clean footage', x: 'Hide everything drawn over the picture, or record a clip.', s: '#spechud' },
     { t: 'Leave', x: 'Leave goes back to the menu.', s: '#specleave' },
   ] },
 ];
@@ -97,7 +96,7 @@ function openHelp() {
   const card = document.createElement('div'); card.className = 'tour-help-card';
   const seen = seenT();
   const staff = !!($('devbtn') && !$('devbtn').classList.contains('hidden')) || !!($('adminbtn') && !$('adminbtn').classList.contains('hidden'));
-  card.innerHTML = `<h2>Help &amp; tours</h2><div class="hint">Short guided walkthroughs. The main menu tour starts by itself the first time you visit.</div><div class="tour-list">${TOURS.map((d) => `<div class="tour-row"><div class="tour-info"><b>${esc(d.name)}</b><small class="${seen[d.id] ? 'tour-seen' : 'tour-new'}">${seen[d.id] ? 'seen' : 'new'}</small><div class="tour-blurb">${esc(d.blurb)}</div></div><button type="button" data-tour="${d.id}">Replay</button></div>`).join('')}${staff ? '<div class="tour-row"><div class="tour-info"><b>Dev tools and admin panel</b><div class="tour-blurb">Staff only. Opens the panel; its own "? Tours" menu replays each tour.</div></div><button type="button" id="tourdev">Open</button></div>' : ''}</div><div class="row"><button type="button" id="tourreset">Reset all tours</button><button type="button" id="helpclose">Close</button></div>`;
+  card.innerHTML = `<h2>Help &amp; tours</h2><div class="hint">Short guided walkthroughs. They only run when you start one here.</div><div class="tour-list">${TOURS.map((d) => `<div class="tour-row"><div class="tour-info"><b>${esc(d.name)}</b><small class="${seen[d.id] ? 'tour-seen' : 'tour-new'}">${seen[d.id] ? 'seen' : 'new'}</small><div class="tour-blurb">${esc(d.blurb)}</div></div><button type="button" data-tour="${d.id}">Replay</button></div>`).join('')}${staff ? '<div class="tour-row"><div class="tour-info"><b>Dev tools and admin panel</b><div class="tour-blurb">Staff only. Opens the panel; its own "? Tours" menu replays each tour.</div></div><button type="button" id="tourdev">Open</button></div>' : ''}</div><div class="row"><button type="button" id="tourreset">Reset all tours</button><button type="button" id="helpclose">Close</button></div>`;
   root.append(card); document.body.append(root); helpEl = root;
   card.querySelectorAll('[data-tour]').forEach((b) => { b.onclick = () => startTour(b.dataset.tour); });
   if ($('tourdev')) $('tourdev').onclick = () => { closeHelp(); ($('devbtn') && !$('devbtn').classList.contains('hidden') ? $('devbtn') : $('adminbtn')).click(); };
@@ -106,13 +105,10 @@ function openHelp() {
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && helpEl && !tourEl) { closeHelp(); e.stopPropagation(); } }, true);
 on('helplink', 'click', openHelp);
-// the main-menu tour starts by itself once, a moment after the menu is up (not for returning players with a saved name, not while a modal is open)
-setTimeout(() => { if (!U.isPlaying() && !seenT().menu && !document.querySelector('.modal:not(.hidden)') && !store.get('tourAuto0', false)) { store.set('tourAuto0', true); startTour('menu'); } }, 2500);
-
-
-// the first-match tour starts by itself once; the pause menu and the Help window can replay it
+// No tour ever starts by itself: a card over a running match cannot be clicked while the mouse is locked. They run from the Help window only.
 on('helplink2', 'click', openHelp);
-setInterval(() => { if (U.isPlaying() && !tourEl && $('pause') && $('pause').classList.contains('hidden') && !seenT().hud && !store.get('tourAutoHud', false) && $('hud') && !$('hud').classList.contains('hidden')) { store.set('tourAutoHud', true); setTimeout(() => { if (U.isPlaying()) startTour(document.body.classList.contains('spec') ? 'watch' : 'hud'); }, 1500); } }, 2000);
+// a tour that is open when the mouse gets locked (a match starts, or play goes on after the pause menu) closes by itself
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) { endTour(); closeHelp(); } });
 
 // ---- tooltips: hovering anything with a title (or a skill card) shows MMO's gold-framed tooltip instead of the browser's plain one
 {

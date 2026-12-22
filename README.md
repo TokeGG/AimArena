@@ -1,14 +1,18 @@
-# Aim Arena
+# Theomachy
 
+Greek gods fight each other in a Roman colosseum at night. A fast arena shooter that runs in your browser: 2v2, 3v3 or free-for-all, five gods who all play the same, three powers of your choice, bots to fill empty slots, ranked matches and a leaderboard. Nothing to download or install. Until version 0.29.20 this game was called Aim Arena; the repository, the address and some of the tools still carry that name.
+
+How it looks and how the models are made: [docs/look.md](docs/look.md). Sources and licences: [CREDITS.md](CREDITS.md).
 
 **[Wiki: every skill, map and unlock](WIKI.md)**, generated from the game data by `node scripts/gen-wiki.mjs` (run it after changing skills, maps, looks or levels; `npm test` fails while it is stale).
-A fast arena shooter that runs in your browser. 2v2, 3v3 or free-for-all, three skills of your choice, bots to fill empty slots, ranked matches and a leaderboard. Nothing to download or install.
+
+On your own computer: `node scripts/dev.mjs`, then http://localhost:3200. There you are always signed in as the owner; a hosted server never does that (`test/localowner.mjs`).
 
 ## Play now
 
 **https://aim-arena-production.up.railway.app**
 
-Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pick a mode, a map, your look and three skills, then press **QUICK PLAY** (or **RANKED** once you have an account).
+Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pick a mode, your god and three powers, then press **Quick play** (or **Ranked** once you have an account).
 
 - The first visit after a quiet spell can take up to a minute while the server wakes up. If the page is slow, wait and reload.
 - It needs a normal internet connection. A wired or good wifi connection gives the fairest hits.
@@ -20,8 +24,8 @@ Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pic
 
 - **Quick play**: drops you straight into the fullest open room with the same mode, map and a free slot on your team (or makes one). Bots fill empty slots.
 - **Ranked** (needs an account): searches for another player near your rating (band starts at 250 and widens 60 per second). After 8 seconds without a match, bots fill in. Elo K=32. Leaving a ranked match early counts as a loss.
-- **Free-for-all**: 8 players on one of six big maps (Dust2, Frozen Lake, Overgrown Ruins, Bazaar Square, Cobble Row, Harbor Yard), everyone for themselves. Respawn after 3 seconds with 1.5 seconds of spawn protection; a respawn takes the free spot (nobody within 10 m, not just used by someone else) that is farthest from living players and out of their sight. First to 20 kills, or the best score after 5 minutes.
-- **Maps** (each has its own size, look and idea; the team maps come in several sizes):
+- **Free-for-all**: 8 players in the Colosseum, everyone for themselves. Respawn after 3 seconds with 1.5 seconds of spawn protection; a respawn takes the free spot (nobody within 10 m, not just used by someone else) that is farthest from living players and out of their sight. First to 20 kills, or the best score after 5 minutes.
+- **Arena**: every match is played in the Colosseum (`maps-fleche.js`). The arenas of Aim Arena are still in the files, for the map editor and for later; `offered()` in `maps.js` decides which ones players can pick:
 
 | Map | Size | Teams | Feel |
 |---|---|---|---|
@@ -43,9 +47,9 @@ Open the link in Chrome, Edge or Firefox on a computer (mouse and keyboard), pic
 ## Hit feedback
 
 Damage numbers float off enemies you hit (gold and bigger for headshots, with a two-tone ding), a red arc shows the direction you were hit from, and the kill feed is top right. After you die to a player, a 3 second kill-cam replays the last moments from the killer's eyes.
-## Ammo and fire rate
+## Shots
 
-One shot every half second. You start every round (and every respawn in free-for-all) with 15 rounds. A kill gives +5, up to 30. There is no reload: at 0 you can't shoot, only use skills, until you get a kill (or the next round). The ammo count is bottom right, with a bar showing the shot cooldown. Tune AMMO_START, AMMO_KILL, AMMO_MAX and FIRE_INTERVAL at the top of `sim.js`.
+One shot every half second, as many as you like. A limit can be set in the dev panel (Game options, Shots per round, with Shots per kill and Most shots).
 ## Spectating
 
 Menu > Watch live games lists every game with at least one real player (map, mode, score, who is playing, how many are watching). Click WATCH to follow a player in first person. Click, the arrow keys or A/D switch players, right click goes back, LEAVE returns to the menu. Spectators can't affect the game, and up to 20 can watch one room.
@@ -70,7 +74,7 @@ The main menu is one compact screen: name, mode and team, then four tiles (Map, 
 
 **Bots** (next to Team): Easy, Normal, Hard or Insane. It sets how well the bots in your match aim and how fast they react. Players who pick different levels are put in different rooms. Ranked always uses Normal.
 
-Menu > Character (Customize) changes how you look: body style (Striker, Vanguard, Phantom, Warden), helmet (8), shoulders (6), back piece (7), material (8), kill effect (8), plus primary, secondary and glow colours (presets or any colour). Randomize and Reset are there too. Your look is saved in your browser and everyone in the match sees it. Team colour still shows on a glowing band so you can tell sides apart. Fast graphics lowers character detail.
+Menu > Gods: pick your god, the colour of your shots and the effect everyone sees when you take someone down. Shot colours and effects unlock by level. Your choice is saved in your browser and everyone in the match sees it.
 
 Maps are dressed with the Dust2 textures (`models/arenas/dust.pak`, made by `scripts/dust2-pack.mjs`) in three mixes (brick, crates and sand; steel and rust; plaster and cobbles), plain or tinted per map; the older marble, forge, ice and crypt styles stay available in the map editor. Enemy name plates show only while that enemy is visible; allies always show.
 
@@ -81,7 +85,7 @@ Free-for-all Dust 2 draws the real Dust2 model, de_dust2 by vrchris (<https://sk
 
 Each skill costs 1 or 2 points. The default set (Dash, Heal, Shield) uses all 5.
 
-**How skills fire.** Most skills are shot-based. Instant: Dash, Shield, Heal, Pushback, Frost Nova, Blink. Buff your next shot: Bind, Barbed Rounds, Overcharge. **Aimed** (marked "Press, then shoot" in the picker): Shockwave, Fire Pool, Grapple, Smoke, Decoy, Slow Trap, Mark, Gravity Well, Polymorph. Press the key (the card glows gold, crosshair turns gold, "ARMED: SHOOT TO CAST" shows), then click: that shot carries the skill, uses no ammo, does no rifle damage, and starts the cooldown. Press the key again to put it away, or press another aimed skill's key to swap. Decoy and Slow Trap land where the shot lands. The cooldown only starts when the shot fires. Dying, a new round or Polymorph clears the armed skill. In `sim.js` a skill is aimed when its entry has `aim: true`.
+**How skills fire.** Most skills are shot-based. Instant: Dash, Shield, Heal, Pushback, Frost Nova, Blink. Buff your next shot: Bind, Barbed Shots, Overcharge. **Aimed** (marked "Press, then shoot" in the picker): Shockwave, Fire Pool, Grapple, Smoke, Decoy, Slow Trap, Mark, Gravity Well, Polymorph. Press the key (the card glows gold, crosshair turns gold, "ARMED: SHOOT TO CAST" shows), then click: that shot carries the skill, uses no ammo, does no rifle damage, and starts the cooldown. Press the key again to put it away, or press another aimed skill's key to swap. Decoy and Slow Trap land where the shot lands. The cooldown only starts when the shot fires. Dying, a new round or Polymorph clears the armed skill. In `sim.js` a skill is aimed when its entry has `aim: true`.
 
 | Spell | Cooldown | Effect |
 |---|---|---|
@@ -97,20 +101,20 @@ Each skill costs 1 or 2 points. The default set (Dash, Heal, Shield) uses all 5.
 | Bind | 11s | Your next shot (6s to use it) roots the enemy it hits for 1.8s |
 | Fire Pool | 14s | Ignite the ground where you aim (3m wide, 5s): burns enemies standing in it |
 | Frost Nova | 12s | 12 damage and 3s slow to enemies within 5m |
-| Barbed Rounds | 14s | 6s: pistol hits cause bleed (worse while the target moves) |
+| Barbed Shots | 14s | 6s: your hits cause bleed (worse while the target moves) |
 | Slow Trap | 12s | Drop a mine where you stand (max 2, lasts 45s). First enemy to step on it is slowed 3s |
 | Mark | 14s | Tag the enemy you aim at: your team sees them through walls for 5s. No cooldown on a miss |
 | Gravity Well | 16s | Where you aim: pulls everything within 4.5m toward the centre for 2.5s, slowing enemies |
-| Polymorph | 18s | Aimed shot: turns the enemy into a sheep for 2s. They can move but cannot shoot or cast |
+| Polymorph | 18s | Aimed shot: turns the enemy into a ram for 2s. They can move but cannot shoot or cast |
 | Overcharge | 14s | Your next shot (6s to use it) does double damage |
 
-Pistol: 22 body / 45 headshot damage, 150 HP, 0.5s between shots. Sounds are soft synthesized tones with a Volume slider under Options. Lava on Foundry burns anyone touching the floor in it.
+Every god: 22 body / 45 headshot damage, 150 HP, 0.5s between shots. Sounds are soft synthesized tones with a Volume slider under Options. Lava on Foundry burns anyone touching the floor in it.
 ## Scoreboard, recap, HUD style and practice (v0.9)
 
 - **Scoreboard:** hold **Tab** during a match to see both teams (or everyone in free-for-all) with kills, deaths and K/D, bots marked BOT.
 - **Match recap:** the page between matches (where you pick skills again) now starts with your kills/deaths, accuracy, headshot %, damage, best streak and skills used, plus a table for every player with an MVP tag.
 - **Damage numbers and health bars:** Menu > Options > Numbers & bars, or the same button in the pause menu. You can change damage number size, colours, outline, motion (rise / pop / still) and how long they last; the bars above players (size, thickness, opacity, names, health number, team / by-health / custom colours); and your own health bar (size, number, colour). Saved in your browser.
-- **Practice** (menu tile): *Aim range* is the old target range. *Custom match* is a private match against bots with your own rules: mode and map, bot level, rounds to win and round length (or kills to win and match length in free-for-all), skills on/off, headshots only, infinite ammo. Nothing counts toward stats, rank or challenges, and it is never listed under Watch live.
+- **Practice** (menu tile): *Aim range* is the old target range. *Custom match* is a private match against bots with your own rules: mode and map, bot level, rounds to win and round length (or kills to win and match length in free-for-all), skills on/off, headshots only. Nothing counts toward stats, rank or challenges, and it is never listed under Watch live.
 - **Quick Play** fills a room that already has players (taking over a bot slot) before it makes a new room. The bot level of a room is set by whoever created it.
 
 ## Titles, icons and name colours (v0.9.1)
@@ -126,18 +130,17 @@ The game owner can also wear any custom title, icon and colour, and can award sp
 ## Match end, kill effects, daily challenges
 
 - After every match: PLAY AGAIN (everyone pressing it starts the next match in 2s; otherwise the normal 15s timer runs) and LEAVE.
-- Kill effects: what everybody sees where YOU score a kill. Muzzle burst (free), Sparks Lv3, Glass shatter Lv6, Flashbang pop Lv9, Confetti Lv12, Ghost rise Lv16, Gold coins Lv20, Smoke implosion Lv25. Clicking one in the customizer previews it.
-- Gear unlocks: Gas mask Lv12, Ballistic faceguard Lv15, Cap + shades Lv18, Beret Lv22, Tac light Lv15, Flag + patch rig Lv24, Medic bag Lv16, Rifle case Lv27, Gold trim Lv20, Digital camo Lv26 (the rest unlock earlier, see the customizer).
+- Kill effects: what everybody sees where YOU score a kill, unlocked by level (the names and levels are in the [wiki](WIKI.md)). Clicking one under Gods previews it.
 - Daily challenges (menu button): 3 per day (easy / medium / hard) paying 40 / 70 / 110 XP. Same for everyone, reset at midnight US Central. Kills and damage on bots do not count, and matches only count with 2+ real players. Needs a signed-in account.
-## Pistol and finishes
+## Weapons
 
-Everyone carries a Glock 17 (a 3D model from models/glock.pak). The **Pistol finish** row in the customizer picks a paint job; other players see it on your gun too, and the menu podium previews it. Unlock levels: Classic AK (free), Redline Lv2, Jungle Camo Lv4, Wasteland Lv6, Frostbite Lv8, Neon Grid Lv11, Inferno Lv14, Toxic Lv17, Gilded Lv20, Void Prism Lv24. Neon Grid uses your glow colour; the small strip on top of the rifle always uses it. Skins are cosmetic only. To tune where the rifle sits on screen, edit `GUN_X`, `GUN_Y`, `GUN_Z`, `GUN_SCALE` near the top of the viewmodel block in `main.js`.
+Zeus fights with bare hands, Poseidon with a trident, Athena with a spear, Hades with a bident and Artemis with a bow (`weapon.js`, `art/god_arms.py`). They look different and play the same.
 ## Levels, unlocks, leaderboard, practice range
 
 - XP: +5 per enemy kill, +40 per finished match, +60 for a win. Level = 1 + floor(sqrt(XP / 60)), max 30.
 - Customizer parts unlock by level (locked ones show a lock and the level needed). Guests are level 1 and earn nothing.
 - Leaderboard (menu button): Wins, Kills, Rating tabs, top 25. Wins = match wins in any mode. Profile shows level, XP, kills, deaths, K/D, wins.
-- Practice range: private room with 5 moving target dummies, infinite ammo, no timer. Panel shows shots, hits, accuracy, headshots. Backspace resets. Nothing counts toward stats.
+- Practice range: private room with 5 moving targets, no timer. Panel shows shots, hits, accuracy, headshots. Backspace resets. Nothing counts toward stats.
 ## Accounts
 
 Sign up in the menu (name + password, 6-72 characters). Passwords are never stored, only a salted scrypt hash. Rank tiers: Bronze, Silver (1000), Gold (1200), Platinum (1400), Diamond (1600), Olympian (1800).

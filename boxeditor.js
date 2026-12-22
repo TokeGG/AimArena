@@ -47,7 +47,7 @@ function measure(key) {
 }
 
 const GUN_ITEMS = { pistol: 'Pistol in the hand', grip: 'Grip (this body)', flash: 'Muzzle flash point' };
-export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'urban', ready = () => false, state = () => 'rest' }) {
+export function makeBoxEditor({ stage, anim, root = anim, onEdit, el, key = 'zeus', ready = () => false, state = () => 'rest' }) {
   const raycaster = new THREE.Raycaster();
   const st = { on: true, ik: true, axes: 'screen', speed: 1, sel: null, mode: 'turn', limits: true, kn: null, holders: [], objs: [], gizmo: null, gpick: [], gkey: '', active: null };
   const panel = el('div', 'bxpanel'); const arrows = el('div', 'bxarrows'); const bar = el('div', 'dmapbar');

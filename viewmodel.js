@@ -3,14 +3,13 @@
 // thing (makeFpScene) so what is edited is what is played.
 import * as THREE from 'three';
 import { handNum, fpArmIk } from './rigfx.js';
-import { buildRifle, updateViewGun } from './weapon.js';
+import { buildArm, updateViewGun } from './weapon.js';
 import { buildFpArms } from './fphands.js';
 import { rigKeyFor } from './knight.js';
 
 /** Where the gun group sits in front of the camera and how it is turned (main.js keeps the live copy, the HUD editor moves it on top of these). */
-export const VM = { X0: 0.15, Y0: -0.23, Z0: -0.52, RX0: 0.05, RY0: 0.16, RZ0: -0.04, FOV: 70 };
+export const VM = { X0: 0.21, Y0: -0.14, Z0: -0.4, RX0: 0.05, RY0: 0.16, RZ0: -0.04, FOV: 70 };
 /** The support hand's offset when it is not on the grip (it slides in from there). */
-export const LEFT_AWAY = [-0.2, -0.5, 0.12];
 
 /**
  * A hand with its forearm. side 1 = right (the shooting hand: grips from behind), -1 = left (cups the grip from below and the left). `mats` collects the glove and sleeve materials
@@ -85,9 +84,6 @@ export function applyViewHand(hand, k = 0, base = [0, 0, 0]) {
   if (u.thumb) u.thumb.rotation.y = -th * 0.9 * (u.side > 0 ? 1 : -1);
 }
 
-/** The support (left) hand shows only once the grip amount `k` is up (a skill is armed or being used); at 0 the pistol is held one-handed with the right hand alone. */
-export const supportVisible = (k) => k > 0.02;
-
 /** The whole viewmodel for the model editor's First person view: a camera at the player's eye, the pistol and both hands exactly as main.js places them. `k` (grip amount) is set with setReady(). */
 export function makeFpScene(canvas, getLook = null) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -95,7 +91,7 @@ export function makeFpScene(canvas, getLook = null) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(VM.FOV, 1, 0.02, 10);
   scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x4a4050, 1.6)); const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 2, 2); scene.add(sun);
   const gun = new THREE.Group(); gun.position.set(VM.X0, VM.Y0, VM.Z0); gun.rotation.set(VM.RX0, VM.RY0, VM.RZ0); scene.add(gun);
-  const mats = [], rifle = buildRifle(0, '#35e0ff', { flash: true, view: true }); gun.add(rifle);
+  const mats = [], rifle = buildArm((getLook && getLook()?.model) || 'zeus', '#9fdcff', { view: true }); gun.add(rifle);
   const hands = new THREE.Group(); gun.add(hands);
   const vm = { renderer, scene, camera, gun, rifle, right: null, left: null, hands, k: 0, flash: true, dead: false, rig: null, handKey: '' };
   // the hands follow the body being edited: the real arms once its file has loaded, the procedural ones until then
@@ -109,9 +105,9 @@ export function makeFpScene(canvas, getLook = null) {
   vm.syncHands();
   vm.setReady = (k) => { vm.k = k; };
   vm.update = () => {
-    vm.syncHands(); const right = vm.right, left = vm.left; if (vm.rig) vm.rig.update(vm.k, performance.now() / 1000);
-    updateViewGun(rifle, vm.k); if (rifle.userData.flash) rifle.userData.flash.visible = vm.flash;
-    applyViewHand(right, vm.k); const away = 1 - vm.k; applyViewHand(left, vm.k, LEFT_AWAY.map((v) => v * away)); left.visible = supportVisible(vm.k);
+    vm.syncHands(); const right = vm.right, left = vm.left; if (vm.rig) vm.rig.update(vm.k, performance.now() / 1000, rifle.userData.string ? rifle.userData : null);
+    updateViewGun(rifle, vm.k);
+    applyViewHand(right, vm.k); applyViewHand(left, vm.k); left.visible = !!rifle.userData.string;
   };
   /** 'game' = the camera at the player's eye as in a match, 'close' = a camera right up to the gun and hands (to see how the fingers sit). */
   vm.setCloseUp = (on) => { vm.close = !!on; camera.fov = on ? 38 : VM.FOV; camera.position.set(on ? 0.13 : 0, on ? -0.1 : 0, on ? -0.14 : 0); camera.lookAt(on ? 0.09 : 0, on ? -0.2 : 0, -0.5); camera.updateProjectionMatrix(); };

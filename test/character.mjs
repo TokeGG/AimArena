@@ -44,6 +44,6 @@ for (const combo of sample) {
   disposeCharacter(g);
 }
 assert.ok(keys.size > 1, 'lookKey should vary');
-assert.equal(lookKey(sanitizeLook({ model: 'raider' })), lookKey(sanitizeLook({ model: 'raider' })));
-assert.notEqual(lookKey(sanitizeLook({ model: 'raider' })), lookKey(sanitizeLook({ model: 'urban' })));
+assert.equal(lookKey(sanitizeLook({ model: 'athena' })), lookKey(sanitizeLook({ model: 'athena' })));
+assert.notEqual(lookKey(sanitizeLook({ model: 'athena' })), lookKey(sanitizeLook({ model: 'zeus' })));
 console.log(`character ok (${sample.length} looks)`);

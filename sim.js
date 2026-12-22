@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.29.20'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.30.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -41,7 +41,7 @@ export let BOT_NEAR = 7;          // bots back off when closer than this (m)
 export let BOT_FAR = 13;          // and walk closer when farther than this (m)
 
 export let FIRE_INTERVAL = 0.5; // one shot every half second
-export let AMMO_START = 15;     // rounds at the start of every round / life
+export let SHOT_LIMIT = 0;      // shots at the start of every round / life; 0: no limit (called AMMO_START when every match had one: limits saved under that name do not count any more)
 export let AMMO_KILL = 5;       // bonus rounds for a kill
 export let AMMO_MAX = 30;       // cap
 export let BODY_DMG = 22;
@@ -57,7 +57,7 @@ export const SPELLS = {
   bind: { name: 'Bind', cd: 11, cost: 2, buff: true, desc: 'Press, then shoot: the shot roots the enemy it hits for {time}s ({window}s to use it).' },
   firepool: { name: 'Fire Pool', cd: 14, cost: 2, aim: true, desc: 'Press, then shoot: ignites the ground where it lands (up to {range}m), {radius}m wide, burns enemies for {time}s ({dps} damage per second).' },
   nova: { name: 'Frost Nova', cd: 12, cost: 2, desc: 'Blast within {radius}m: {damage} damage and {slow}s slow on enemies.' },
-  barbed: { name: 'Barbed Rounds', cd: 14, cost: 1, buff: true, desc: 'Press, then shoot: for {window}s your pistol hits make the target bleed for {time}s, {dps} damage per second (x{moving} when moving).' },
+  barbed: { name: 'Barbed Shots', cd: 14, cost: 1, buff: true, desc: 'Press, then shoot: for {window}s your hits make the target bleed for {time}s, {dps} damage per second (x{moving} when moving).' },
   blink: { name: 'Blink', cd: 9, cost: 2, desc: 'Teleport {dist}m forward where you look (stops at walls).' },
   grapple: { name: 'Grapple', cd: 8, cost: 2, aim: true, desc: 'Press, then shoot a wall: hooks it and pulls you there (up to {range}m), at {speed}m/s.' },
   smoke: { name: 'Smoke', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: a smoke cloud where it lands. {radius}m wide. Blocks sight for {time}s.' },
@@ -65,7 +65,7 @@ export const SPELLS = {
   slowtrap: { name: 'Slow Trap', cd: 12, cost: 1, aim: true, desc: 'Press, then shoot: plants a mine where it lands (max {max}). The first enemy to step on it is slowed for {slow}s.' },
   mark: { name: 'Mark', cd: 14, cost: 1, aim: true, desc: 'Press, then shoot: the enemy you hit is seen by your team through walls for {time}s.' },
   gravity: { name: 'Gravity Well', cd: 16, cost: 2, aim: true, desc: 'Press, then shoot: a field where it lands pulls everything within {radius}m to its centre for {time}s and slows enemies.' },
-  polymorph: { name: 'Polymorph', cd: 18, cost: 2, aim: true, desc: 'Press, then shoot: turns the enemy you hit into a sheep for {time}s. They can move but cannot shoot or use skills.' },
+  polymorph: { name: 'Polymorph', cd: 18, cost: 2, aim: true, desc: 'Press, then shoot: turns the enemy you hit into a ram for {time}s. They can move but cannot shoot or use skills.' },
   overcharge: { name: 'Overcharge', cd: 14, cost: 2, buff: true, desc: 'Press, then shoot: that shot deals {mult}x damage ({window}s to use it).' },
 };
 // `buff: true` skills (Bind / Barbed / Overcharge) are armed the same way, but the shot is a normal pistol shot (uses ammo) that carries the buff; the cooldown starts when it is fired.
@@ -79,24 +79,21 @@ export const SLOT_KEYS = ['Q', 'E', 'R'];
 export const SLOT_COUNT = 3;
 export const DEFAULT_LOADOUT = ['dash', 'heal', 'shield'];
 
-// Every character plays exactly the same (100 HP, same speed). The "model" is only the body style you wear;
-// the rest of your look (helmet, shoulders, back piece, material, colours) lives in `look` below.
+// Five gods, all of them fighters from afar. They play exactly the same (same health, same speed, shots land the instant you fire); each only looks different and shoots something
+// different. Ares, who fights with a blade, rests:
+// his body and his fire are still in the files (art/gods, knight.js, godshots.js); he would need his line here, a sound in soundcat.js and his place in modeledit.js and pack-fleche.mjs.
+// greek: the name as a vase painter wrote it. shot: what the god shoots (godshots.js draws it by the god's key). glow: the colour of the god's power.
 export const MODELS = {
-  urban: { name: 'Urban Enforcer', side: 'enforcer', slot: 0, hp: 150, speed: 7, healMult: 1, blurb: 'Dark urban-assault kit, helmet and visor' },
-  tactical: { name: 'Tactical Enforcer', side: 'enforcer', slot: 1, hp: 150, speed: 7, healMult: 1, blurb: 'Light-green SWAT kit with a vest and radio' },
-  raider: { name: 'Raider', side: 'attacker', slot: 0, hp: 150, speed: 7, healMult: 1, blurb: 'Masked attacker in a sweater and tactical belt' },
-  shadow: { name: 'Shadow Attacker', side: 'attacker', slot: 1, hp: 150, speed: 7, healMult: 1, blurb: 'Balaclava, plain top and heavy boots' },
+  zeus: { name: 'Zeus', greek: '\u0396\u0395\u03a5\u03a3', of: 'Sky and storm', shot: 'Lightning', glow: '#9fdcff', hp: 150, speed: 7, healMult: 1, blurb: 'Lightning from his bare hands' },
+  poseidon: { name: 'Poseidon', greek: '\u03a0\u039f\u03a3\u0395\u0399\u0394\u03a9\u039d', of: 'Sea and earthquake', shot: 'Sea lance', glow: '#3fe0c8', hp: 150, speed: 7, healMult: 1, blurb: 'A lance of seawater from his trident' },
+  athena: { name: 'Athena', greek: '\u0391\u0398\u0397\u039d\u0391', of: 'Wisdom and war', shot: 'Lance of light', glow: '#ffd777', hp: 150, speed: 7, healMult: 1, blurb: 'Golden light from the tip of her spear' },
+  hades: { name: 'Hades', greek: '\u0391\u0399\u0394\u0397\u03a3', of: 'The underworld', shot: 'Soul fire', glow: '#b48cff', hp: 150, speed: 7, healMult: 1, blurb: 'The cold fire of the dead from his bident' },
+  artemis: { name: 'Artemis', greek: '\u0391\u03a1\u03a4\u0395\u039c\u0399\u03a3', of: 'Moon and hunt', shot: 'Silver arrow', glow: '#e4ecff', hp: 150, speed: 7, healMult: 1, blurb: 'Shoots arrows of moonlight' },
 };
-export const DEFAULT_MODEL = 'urban';
-export const SIDES = { enforcer: { name: 'Enforcers', short: 'CT', team: 0 }, attacker: { name: 'Attackers', short: 'T', team: 1 } };
-/** The model a player wears: in team matches team 0 plays the Enforcers and team 1 the Attackers (same slot on the other side), in free-for-all anyone wears what they picked. */
-export function modelForTeam(key, team) {
-  const m = MODELS[key] || MODELS[DEFAULT_MODEL];
-  if (team !== 0 && team !== 1) return Object.hasOwn(MODELS, key) ? key : DEFAULT_MODEL;
-  const want = team === 0 ? 'enforcer' : 'attacker';
-  if (m.side === want) return Object.keys(MODELS).find((k) => MODELS[k] === m);
-  return Object.keys(MODELS).find((k) => MODELS[k].side === want && MODELS[k].slot === m.slot) || DEFAULT_MODEL;
-}
+export const DEFAULT_MODEL = 'zeus';
+export const SIDES = { blue: { name: 'Blue', short: 'Blue', team: 0 }, red: { name: 'Red', short: 'Red', team: 1 } };
+/** The god a player is: whoever they picked, on either team (the team shows in the colour of their light and name). */
+export function modelForTeam(key) { return Object.hasOwn(MODELS, key) ? key : DEFAULT_MODEL; }
 
 // Status tuning (shared so the client HUD and server agree)
 export let SLOW_FACTOR = 0.55;
@@ -112,6 +109,7 @@ export const SHIELD_WALL_H = 3.5;
 export let WALLS = MAPS[DEFAULT_MAP].walls;
 export let HAZARDS = MAPS[DEFAULT_MAP].hazards;
 export let ARENA = MAPS[DEFAULT_MAP].size; // half-extent of the current map's square arena (metres)
+let RIM = MAPS[DEFAULT_MAP].round || 0, RIM_H = MAPS[DEFAULT_MAP].rimH || 0; // a round arena: its radius (0 = the square edge) and the height of the wall around it
 let curMap = DEFAULT_MAP;
 let curDef = MAPS[DEFAULT_MAP];
 export function useMap(id) {
@@ -121,6 +119,7 @@ export function useMap(id) {
     WALLS = m.walls;
     HAZARDS = m.hazards;
     ARENA = m.size;
+    RIM = m.round || 0; RIM_H = m.rimH || 0;
     curDef = m;
   }
   syncGrid(); // an edited map (same id, new pieces) gets a fresh index
@@ -137,7 +136,7 @@ const DERIVED = new WeakMap(); // the map's piece list -> { sig, walls, gates }
 let GRID = null;
 let GATES = []; // the live gate boxes of the current map: { ...piece, _b: the map's own piece }
 let GATE_T = -1;
-const wallSig = (W) => { let s = W.length; for (const w of W) s += w.minX * 3 + w.maxX * 5 + w.minZ * 7 + w.maxZ * 11 + w.h * 13 + (w.y0 || 0) * 17 + (w.ramp ? 19 : 0) + (w.gate ? 23 + w.gate.open + w.gate.dur * 3 : 0); return s; };
+const wallSig = (W) => { let s = W.length; for (const w of W) s += w.minX * 3 + w.maxX * 5 + w.minZ * 7 + w.maxZ * 11 + w.h * 13 + (w.y0 || 0) * 17 + (w.ramp ? 19 : 0) + (w.disc ? 29 : 0) + (w.gate ? 23 + w.gate.open + w.gate.dur * 3 : 0); return s; };
 function syncGrid() {
   const base = curDef.walls;
   const bsig = wallSig(base) + ARENA * 1000;
@@ -231,6 +230,17 @@ export function wallTop(w, x, z) {
   }
   return lo + (w.h - lo) * u;
 }
+/** Is the point over a piece's footprint? Pieces marked `disc` are round pillars: a circle inside their square. */
+const over = (w, x, z) => (w.disc ? Math.hypot(x - (w.minX + w.maxX) / 2, z - (w.minZ + w.maxZ) / 2) <= (w.maxX - w.minX) / 2 : x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ);
+/** The spot of a piece's footprint nearest to (x, z), into _c. */
+const _c = { x: 0, z: 0 };
+function nearest(w, x, z) {
+  if (w.disc) {
+    const mx = (w.minX + w.maxX) / 2, mz = (w.minZ + w.maxZ) / 2, d = Math.hypot(x - mx, z - mz), k = d > 1e-9 ? Math.min(1, (w.maxX - w.minX) / 2 / d) : 0;
+    _c.x = mx + (x - mx) * k; _c.z = mz + (z - mz) * k;
+  } else { _c.x = Math.min(Math.max(x, w.minX), w.maxX); _c.z = Math.min(Math.max(z, w.minZ), w.maxZ); }
+  return _c;
+}
 /** Height of a wall's underside (0 for anything that reaches the ground, ramps included). */
 const wallBottom = (w) => (w.ramp ? 0 : w.y0 || 0);
 
@@ -238,7 +248,7 @@ const wallBottom = (w) => (w.ramp ? 0 : w.y0 || 0);
 export function floorAt(x, z, y) {
   let f = 0;
   for (const w of wallsNear(x, z)) {
-    if (x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
+    if (!over(w, x, z)) continue;
     const top = wallTop(w, x, z);
     if (top > f && y >= top - (w.ramp ? STEP_UP : w.y0 ? STEP_DECK : 0.02)) f = top;
   }
@@ -256,11 +266,18 @@ export function spawnHeight(x, z) {
   return f;
 }
 
+/** Keep a body (or a spot, with `r` metres to spare) inside the arena's edge: the square, and the circle when the arena is round. Changes and returns `p`. */
+export function keepInArena(p, r = PLAYER_R) {
+  const lim = ARENA - r;
+  p.x = Math.min(Math.max(p.x, -lim), lim); p.z = Math.min(Math.max(p.z, -lim), lim);
+  if (RIM) { const d = Math.hypot(p.x, p.z), R = RIM - r; if (d > R) { p.x *= R / d; p.z *= R / d; } }
+  return p;
+}
+
 export function resolveWalls(p) {
   for (let iter = 0; iter < 2; iter++) {
     for (const w of wallsNear(p.x, p.z)) {
-      const cx = Math.min(Math.max(p.x, w.minX), w.maxX);
-      const cz = Math.min(Math.max(p.z, w.minZ), w.maxZ);
+      const { x: cx, z: cz } = nearest(w, p.x, p.z);
       const top = w.ramp ? wallTop(w, cx, cz) : w.h;
       if (p.y >= top - stepOf(w)) continue; // feet above the top (or able to step onto it): no horizontal collision
       if (w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05) continue; // walking under a walkway
@@ -272,6 +289,9 @@ export function resolveWalls(p) {
         const push = (PLAYER_R - d) / d;
         p.x += dx * push;
         p.z += dz * push;
+      } else if (w.disc) { // centre inside a round pillar: straight out
+        const mx = (w.minX + w.maxX) / 2, mz = (w.minZ + w.maxZ) / 2, d = Math.hypot(p.x - mx, p.z - mz), R = (w.maxX - w.minX) / 2 + PLAYER_R;
+        p.x = mx + (d > 1e-6 ? (p.x - mx) / d : 1) * R; p.z = mz + (d > 1e-6 ? (p.z - mz) / d : 0) * R;
       } else {
         // centre inside the box: push out along the shallowest axis
         const l = p.x - w.minX, r = w.maxX - p.x, t = p.z - w.minZ, b = w.maxZ - p.z;
@@ -284,8 +304,7 @@ export function resolveWalls(p) {
     }
   }
   const lim = ARENA - PLAYER_R;
-  p.x = Math.min(Math.max(p.x, -lim), lim);
-  p.z = Math.min(Math.max(p.z, -lim), lim);
+  keepInArena(p);
   // The arena clamp can shove a player back into a wall that sits less than a body width from the boundary
   // (the wall pushes them out through the edge, the clamp pulls them back in): leave through the nearest free side instead.
   for (let iter = 0; iter < 4; iter++) {
@@ -293,7 +312,7 @@ export function resolveWalls(p) {
     if (!w) break;
     let best = null, bd = Infinity;
     for (const [nx, nz] of [[w.minX - PLAYER_R, p.z], [w.maxX + PLAYER_R, p.z], [p.x, w.minZ - PLAYER_R], [p.x, w.maxZ + PLAYER_R]]) {
-      if (Math.abs(nx) > lim + 1e-6 || Math.abs(nz) > lim + 1e-6) continue;
+      if (Math.abs(nx) > lim + 1e-6 || Math.abs(nz) > lim + 1e-6 || (RIM && Math.hypot(nx, nz) > RIM - PLAYER_R + 1e-6)) continue;
       const d = Math.abs(nx - p.x) + Math.abs(nz - p.z);
       if (d >= bd) continue;
       const ox = p.x, oz = p.z;
@@ -315,7 +334,6 @@ export function resolveWalls(p) {
  */
 export function unstick(p) {
   if (!wallOverlap(p)) return false;
-  const lim = ARENA - PLAYER_R;
   for (let iter = 0; iter < 3; iter++) {
     const w = wallOverlap(p);
     if (!w) return true;
@@ -329,8 +347,7 @@ export function unstick(p) {
         const n = Math.max(8, Math.ceil(r * 12));
         for (let k = 0; k < n && !found; k++) {
           const a = (k / n) * Math.PI * 2;
-          p.x = Math.min(Math.max(ox + Math.cos(a) * r, -lim), lim);
-          p.z = Math.min(Math.max(oz + Math.sin(a) * r, -lim), lim);
+          p.x = ox + Math.cos(a) * r; p.z = oz + Math.sin(a) * r; keepInArena(p);
           if (!wallOverlap(p)) found = true;
         }
       }
@@ -339,8 +356,7 @@ export function unstick(p) {
         const n = Math.ceil(r * 8);
         for (let k = 0; k < n && !found; k++) {
           const a = (k / n) * Math.PI * 2;
-          p.x = Math.min(Math.max(ox + Math.cos(a) * r, -lim), lim);
-          p.z = Math.min(Math.max(oz + Math.sin(a) * r, -lim), lim);
+          p.x = ox + Math.cos(a) * r; p.z = oz + Math.sin(a) * r; keepInArena(p);
           if (!wallOverlap(p)) found = true;
         }
       }
@@ -349,8 +365,7 @@ export function unstick(p) {
         const n = Math.ceil(r * 8);
         for (let k = 0; k < n && !found; k++) {
           const a = (k / n) * Math.PI * 2;
-          p.x = Math.min(Math.max(ox + Math.cos(a) * r, -lim), lim);
-          p.z = Math.min(Math.max(oz + Math.sin(a) * r, -lim), lim);
+          p.x = ox + Math.cos(a) * r; p.z = oz + Math.sin(a) * r; keepInArena(p);
           if (!wallOverlap(p)) found = true;
         }
       }
@@ -375,8 +390,7 @@ function toNearestSpawn(p, x, z) {
 /** The first wall the player's body (circle of PLAYER_R) overlaps at its current height, or null. */
 function wallOverlap(p) {
   for (const w of wallsNear(p.x, p.z)) {
-    const cx = Math.min(Math.max(p.x, w.minX), w.maxX);
-    const cz = Math.min(Math.max(p.z, w.minZ), w.maxZ);
+    const { x: cx, z: cz } = nearest(w, p.x, p.z);
     const top = w.ramp ? wallTop(w, cx, cz) : w.h;
     if (p.y >= top - stepOf(w)) continue;
     if (w.y0 && !w.ramp && p.y + PLAYER_H <= w.y0 + 0.05) continue;
@@ -465,6 +479,13 @@ function hitWall(w, ox, oy, oz, dx, dy, dz, maxT) {
   if (!slab(ox, dx, w.minX, w.maxX)) return Infinity;
   if (!slab(oy, dy, w.ramp ? 0 : w.y0 || 0, w.h)) return Infinity;
   if (!slab(oz, dz, w.minZ, w.maxZ)) return Infinity;
+  if (w.disc) { // a round pillar: the part of the ray that is inside the upright cylinder as well
+    const mx = ox - (w.minX + w.maxX) / 2, mz = oz - (w.minZ + w.maxZ) / 2, r = (w.maxX - w.minX) / 2, a = dx * dx + dz * dz, b = mx * dx + mz * dz, c = mx * mx + mz * mz - r * r;
+    if (a < 1e-12) { if (c > 0) return Infinity; } else {
+      const q = b * b - a * c; if (q < 0) return Infinity;
+      const e = Math.sqrt(q); _t.min = Math.max(_t.min, (-b - e) / a); _t.max = Math.min(_t.max, (-b + e) / a); if (_t.min > _t.max) return Infinity;
+    }
+  }
   let t = _t.min;
   if (w.ramp) { // inside the box, but only solid below the slope: find where the ray goes under it
     const f = (tt) => oy + dy * tt - wallTop(w, ox + dx * tt, oz + dz * tt);
@@ -514,6 +535,10 @@ export function rayWorld(ox, oy, oz, dx, dy, dz, maxT) {
     const tf = -oy / dy;
     if (tf > 0 && tf < best && tf <= maxT) best = tf;
   }
+  if (RIM) { // the wall around a round arena
+    const a = dx * dx + dz * dz, b = ox * dx + oz * dz, c = ox * ox + oz * oz - RIM * RIM;
+    if (a > 1e-9 && c < 0) { const t = (-b + Math.sqrt(b * b - a * c)) / a; if (t < best && t <= maxT && oy + dy * t < RIM_H) best = t; }
+  }
   return best;
 }
 
@@ -561,16 +586,20 @@ export const LOOK_PARTS = {
   shoulder: ['None', 'Armour plates', 'Radio + mic', 'Rank tabs', 'Tac light', 'Flag + patch rig'],
   back: ['None', 'Assault pack', 'Sling bag', 'Radio pack', 'Bedroll + canteen', 'Medic bag', 'Rifle case'],
   mat: ['Standard', 'Woodland camo', 'Desert camo', 'Urban grey', 'Night black', 'Arctic white', 'Gold trim', 'Digital camo'], // uniform finish
-  gun: ['Factory Issue', 'Dune Camo', 'Candy Apple', 'Aqua Spirit', 'Ember Burner', 'Sunset Fade', 'Neon Noir', 'Gamma Burst', 'Night Galaxy', 'Dragon Ink'], // pistol finish, seen by everyone
-  fx: ['Muzzle burst', 'Sparks', 'Glass shatter', 'Flashbang pop', 'Confetti', 'Ghost rise', 'Gold coins', 'Smoke implosion'], // what everyone sees when YOU get a kill
+  gun: ['The god\u2019s own', 'Sun gold', 'Blood red', 'Sea blue', 'Ember', 'Rose dawn', 'Violet', 'Venom', 'Starlight', 'Night fire'], // the colour of your shots, seen by everyone
+  fx: ['Thunderclap', 'Sparks', 'Shattered marble', 'Blinding light', 'Laurel leaves', 'Rising shade', 'Gold coins', 'Smoke'], // what everyone sees when YOU get a kill
 };
+/** The colours behind LOOK_PARTS.gun; null = the god's own (MODELS[god].glow). */
+export const SHOT_COLORS = [null, '#ffcf4a', '#ff3040', '#3f9dff', '#ff8424', '#ff7fae', '#a66bff', '#86ff4a', '#eef4ff', '#5b43ff'];
+/** The colour of this player's shots. */
+export const shotColor = (look) => SHOT_COLORS[look.gun] || (MODELS[look.model] || MODELS[DEFAULT_MODEL]).glow;
 export const LOOK_PALETTES = {
   c1: ['#2b2f3a', '#8c939f', '#e8e6df', '#4b5a35', '#7a6a48', '#3d4e63', '#8a2b2b', '#b3782d', '#556b2f', '#1b1b1f', '#55616b', '#d6b24a'],
   c2: ['#14161c', '#3a3f4a', '#6b4a2a', '#7a1f24', '#1f3a5a', '#2a4a35', '#3a3326', '#b8bcc4', '#4b5a35', '#8c4a2a', '#222a2a', '#5a5f6b'],
   glow: ['#35e0ff', '#7dff6a', '#ff8a1f', '#ff3b5c', '#c27bff', '#ffe14a', '#ffffff', '#4a8bff'],
 };
 const HEX = /^#[0-9a-f]{6}$/i;
-export const DEFAULT_LOOK = { model: 'urban', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
+export const DEFAULT_LOOK = { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
 const intIn = (v, n, d) => (Number.isInteger(v) && v >= 0 && v < n ? v : d);
 /** Any input -> a complete, valid look. */
 export function sanitizeLook(raw) {
@@ -787,9 +816,9 @@ export const RULES_INFO = [
   { key: 'HEAD_R', label: 'Head radius', group: 'Weapon', min: 0.1, max: 0.4, step: 0.01, hint: 'Size of the head for headshots, in metres.' },
   { key: 'HEAD_Y', label: 'Headshot height', group: 'Weapon', min: 1.0, max: 1.75, step: 0.05, hint: 'Hits above this height (standing) count as headshots.' },
   { key: 'CROUCH_HEAD_Y', label: 'Headshot height (crouched)', group: 'Weapon', min: 0.6, max: 1.35, step: 0.05, hint: 'The same while crouched.' },
-  { key: 'AMMO_START', label: 'Starting ammo', group: 'Ammo', min: 1, max: 60, step: 1, hint: 'Rounds at the start of every round or life.' },
-  { key: 'AMMO_KILL', label: 'Ammo per kill', group: 'Ammo', min: 0, max: 30, step: 1, hint: 'Bonus rounds for a kill.' },
-  { key: 'AMMO_MAX', label: 'Ammo cap', group: 'Ammo', min: 1, max: 99, step: 1, hint: 'Most rounds you can hold.' },
+  { key: 'SHOT_LIMIT', label: 'Shots per round', group: 'Shots', min: 0, max: 60, step: 1, hint: 'Shots at the start of every round or life. 0: no limit.' },
+  { key: 'AMMO_KILL', label: 'Shots per kill', group: 'Shots', min: 0, max: 30, step: 1, hint: 'Extra shots for a kill (only with a limit).' },
+  { key: 'AMMO_MAX', label: 'Most shots', group: 'Shots', min: 1, max: 99, step: 1, hint: 'Most shots you can hold (only with a limit).' },
   { key: 'MAX_HP', label: 'Max health', group: 'Body', min: 20, max: 500, step: 5, hint: 'Health of every character (applies from the next round or life).' },
   { key: 'PLAYER_R', label: 'Body radius', group: 'Body', min: 0.3, max: 0.7, step: 0.05, hint: 'How wide a player is for walls and gaps, in metres.' },
   { key: 'CROUCH_H', label: 'Crouched height', group: 'Body', min: 0.8, max: 1.7, step: 0.05, hint: 'How tall the hit box is while crouched, in metres.' },
@@ -813,7 +842,7 @@ export const RULES_INFO = [
   { key: 'BOT_FAR', label: 'Bot approach distance', group: 'Bots', min: 4, max: 40, step: 0.5, hint: 'Bots walk closer when farther than this many metres.' },
 ];
 export const BASE_RULES = {
-  MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, HIT_R, HEAD_R, HEAD_Y, CROUCH_HEAD_Y, AMMO_START, AMMO_KILL, AMMO_MAX,
+  MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, HIT_R, HEAD_R, HEAD_Y, CROUCH_HEAD_Y, SHOT_LIMIT, AMMO_KILL, AMMO_MAX,
   MAX_HP, PLAYER_R, CROUCH_H, CROUCH_EYE, HAZARD_DPS, LOADOUT_BUDGET, WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
 };
@@ -821,7 +850,7 @@ const RULE_SET = {
   MOVE_SPEED: (v) => { MOVE_SPEED = v; for (const m of Object.values(MODELS)) m.speed = v; }, CROUCH_SPEED: (v) => (CROUCH_SPEED = v), JUMP_V: (v) => (JUMP_V = v), GRAVITY: (v) => (GRAVITY = v), SLOW_FACTOR: (v) => (SLOW_FACTOR = v),
   FIRE_INTERVAL: (v) => (FIRE_INTERVAL = v), BODY_DMG: (v) => (BODY_DMG = v), HEAD_DMG: (v) => (HEAD_DMG = v), RANGE: (v) => (RANGE = v),
   HIT_R: (v) => (HIT_R = v), HEAD_R: (v) => (HEAD_R = v), HEAD_Y: (v) => (HEAD_Y = v), CROUCH_HEAD_Y: (v) => (CROUCH_HEAD_Y = v),
-  AMMO_START: (v) => (AMMO_START = v), AMMO_KILL: (v) => (AMMO_KILL = v), AMMO_MAX: (v) => (AMMO_MAX = v),
+  SHOT_LIMIT: (v) => (SHOT_LIMIT = v), AMMO_KILL: (v) => (AMMO_KILL = v), AMMO_MAX: (v) => (AMMO_MAX = v),
   MAX_HP: (v) => { MAX_HP = v; for (const m of Object.values(MODELS)) m.hp = v; }, PLAYER_R: (v) => (PLAYER_R = v), CROUCH_H: (v) => (CROUCH_H = v), CROUCH_EYE: (v) => (CROUCH_EYE = v), HAZARD_DPS: (v) => (HAZARD_DPS = v),
   LOADOUT_BUDGET: (v) => (LOADOUT_BUDGET = v), WIN_ROUNDS: (v) => (WIN_ROUNDS = v), ROUND_TIME: (v) => (ROUND_TIME = v), ROUND_START_FREEZE: (v) => (ROUND_START_FREEZE = v), ROUND_END_TIME: (v) => (ROUND_END_TIME = v),
   FFA_KILLS: (v) => (FFA_KILLS = v), FFA_TIME: (v) => (FFA_TIME = v), RESPAWN_TIME: (v) => (RESPAWN_TIME = v), SPAWN_PROTECT: (v) => (SPAWN_PROTECT = v),
@@ -871,7 +900,7 @@ export const SPELL_FIELDS = [
   F('nova', 'radius', 'Nova radius', 'Area', 'm', 5, 1, 20, 0.5, 'Enemies inside this distance are hit.'),
   F('nova', 'damage', 'Nova damage', 'Damage', 'hp', 12, 0, 150, 1, 'Instant damage to each enemy.'),
   F('nova', 'slow', 'Nova slow time', 'Effects', 's', 3, 0.5, 12, 0.5, 'How long enemies are slowed.'),
-  F('barbed', 'window', 'Buff duration', 'Timing', 's', 6, 1, 30, 0.5, 'How long your pistol hits cause bleeding.'),
+  F('barbed', 'window', 'Buff duration', 'Timing', 's', 6, 1, 30, 0.5, 'How long your hits cause bleeding.'),
   F('barbed', 'time', 'Bleed duration', 'Timing', 's', 4, 0.5, 15, 0.5, 'How long a hit target bleeds.'),
   F('barbed', 'dps', 'Bleed damage per second', 'Damage', 'hp', 6, 0, 60, 1, 'Damage per second while bleeding (standing still).'),
   F('barbed', 'moving', 'Bleed while moving', 'Damage', 'x', 1.8, 1, 5, 0.1, 'Bleed damage multiplier when the target is moving.'),
@@ -939,5 +968,5 @@ export const describeRaw = (id) => (SPELLS[id] ? SPELLS[id].desc : '');
 export function skillNumbers(id) {
   const sp = SPELLS[id]; if (!sp) return '';
   const r = NUMS[id] && NUMS[id].range;
-  return `Cooldown ${fmtNum(sp.cd)}s · Cost ${sp.cost} pt${sp.cost > 1 ? 's' : ''}${typeof r === 'number' ? ` · Range ${fmtNum(r)}m` : ''}`;
+  return `Ready again after ${fmtNum(sp.cd)}s${typeof r === 'number' ? `, reaches ${fmtNum(r)}m` : ''}`;
 }

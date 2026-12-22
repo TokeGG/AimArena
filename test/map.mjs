@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { WALLS, ARENA, EYE_H, rayWalls, spawnPoint } from '../sim.js';
 import { navField, navReachable } from '../game.js';
+import { MAPS, DEFAULT_MAP } from '../maps.js';
 
 for (const n of [2, 3]) {
   for (let i = 0; i < n; i++) {
@@ -40,6 +41,7 @@ let reachable = 0, openCells = 0;
 const N = ARENA * 2;
 for (let iz = 1; iz < N - 1; iz++) for (let ix = 1; ix < N - 1; ix++) {
   const cx = -ARENA + ix + 0.5, cz = -ARENA + iz + 0.5;
+  if (MAPS[DEFAULT_MAP].round && Math.hypot(cx, cz) > MAPS[DEFAULT_MAP].round - 0.6) continue; // outside a round arena
   const blocked = WALLS.some((w) => cx > w.minX - 0.6 && cx < w.maxX + 0.6 && cz > w.minZ - 0.6 && cz < w.maxZ + 0.6);
   if (blocked) continue;
   openCells++;

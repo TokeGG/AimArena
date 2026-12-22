@@ -121,7 +121,7 @@ export function runTour(id, h = {}, root = document.getElementById('devp')) {
 export const TOUR_CSS = `#devp .dtourveil{position:absolute;inset:0;z-index:50;background:rgba(5,3,10,.55)}
 #devp .dtourring{position:fixed;z-index:51;border:2px solid #ffd24a;border-radius:8px;box-shadow:0 0 0 9999px rgba(5,3,10,.55);pointer-events:none}
 #devp .dtourveil{background:none}
-#devp .dtourcard{position:fixed;z-index:52;width:min(340px,calc(100vw - 16px));background:#1b1628;border:1px solid #6b5aa0;border-radius:10px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.6);color:#eee}
+#devp .dtourcard{position:fixed;z-index:52;width:min(340px,calc(100vw - 16px));background:#221813;border:1px solid #a86f52;border-radius:10px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.6);color:#eee}
 #devp .dtourstep{font-size:11px;opacity:.6;margin-bottom:2px}#devp .dtourtitle{display:block;font-size:15px;color:#ffd24a;margin-bottom:6px}
 #devp .dtourtext{font-size:13px;line-height:1.45}#devp .dtourbar{display:flex;gap:8px;margin-top:10px;align-items:center}
 #devp .dtours{margin-right:6px}`;

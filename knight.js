@@ -8,7 +8,7 @@ import { fetchModel } from './modelpack.js';
 import { RigAnimator } from './rigpose.js';
 import { phaseRate } from './rigloco.js';
 import { setFx, setBodyNumbers, clearBodyNumbers, fxNum, cleanRig, migrateAnim, HOLD_FIELDS, GUN_FIELDS, GRIP_FIELDS, KIN_FIELDS, fingerNums, FINGER_BIAS } from './rigfx.js';
-import { Kinetic, fkWrist, fkElbow, poleFromElbow, findFingers, poseFingers, defaultPole, matFrom, eulerDegToQ } from './rigkin.js';
+import { Kinetic, fkWrist, fkElbow, poleFromElbow, findFingers, poseFingers, hookFingers, hookPoint, defaultPole, matFrom, eulerDegToQ } from './rigkin.js';
 import { bumpAssetVer, state as assetState } from './assets.js';
 import { dressRigged } from './rigdress.js';
 import { parseGlb, decode } from './kit.js';
@@ -24,21 +24,24 @@ export const PISTOL_REST = { r: { x: -1.45, z: 0.5, e: -0.15 }, walk: 0.3, grace
 export const KNIGHT_HEIGHT = 1.85; // Aim's hitbox is 1.8 high
 
 /** Bump when the .pak files change (the soldiers got finger bones in revision 2): the address changes, so a browser holding the old files fetches the new ones. */
-const MODEL_REV = 2;
+const MODEL_REV = 11;
 const assets = {}, failedKeys = {}, loadings = {};
 /** The rigged player models (MMO's files): key → file and how that body moves (MMO's own tuning for each). The other looks keep the procedural body. */
 const ASSASSIN_STYLE = { bounce: 1.1, sway: 1.25, lean: 1.5, crouch: 0.16, arms: 0.7, guard: 0.3, landing: 1.1, tuck: 1.3, cast: 'conceal', strike: 'stab' };
 const SENTINEL_STYLE = { bounce: 0.45, sway: 1.3, lean: 0.5, arms: 0.55, float: 1, landing: 0.7, tuck: 0.65, cast: 'raise', strike: 'smite' };
 const BODIES = {
-  urban: { file: 'ct-urban' },
-  tactical: { file: 'ct-tactical' },
-  raider: { file: 't-raider', gripFit: { pz: 0.05, py: -0.01 } }, // its glove is modelled as a closed fist, so the pistol sits a little further into it
-  shadow: { file: 't-shadow' },
+  // The gods (art/god_body.py, art/god_rig.py, scripts/rig-god.mjs). Each has its own proportions on the shared set of bones, and its own clothes: the old hats and
+  // shoulder pieces are not hung on them, and the side they are on shows as a rim of light (teamRim).
+  zeus: { file: 'god-zeus', own: true },
+  poseidon: { file: 'god-poseidon', own: true },
+  athena: { file: 'god-athena', own: true },
+  hades: { file: 'god-hades', own: true },
+  artemis: { file: 'god-artemis', own: true },
 };
 /** The look ids that have a rigged body. */
 export const RIGGED_LOOKS = Object.keys(BODIES);
-export const knightReady = (key = 'urban') => !!assets[key];
-export const knightFailed = (key = 'urban') => !!failedKeys[key];
+export const knightReady = (key = 'zeus') => !!assets[key];
+export const knightFailed = (key = 'zeus') => !!failedKeys[key];
 /** The rigged body that stands for this look right now (the owner's rigged upload, else the look's own soldier once its file has loaded), or null while it loads / when the look has none. */
 export function rigKeyFor(look) {
   const a = assetState.active.body;
@@ -47,10 +50,20 @@ export function rigKeyFor(look) {
   return BODIES[m] && assets[m] ? m : null;
 }
 
+/** Every copy of a loaded model draws from the same geometry and textures: mark them, so that freeing one player (main.js disposeTree) leaves them for the others. */
+export function markShared(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.userData.shared = true;
+    for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) for (const k in m) if (m[k] && m[k].isTexture) m[k].userData.shared = true;
+  });
+}
+
 /** Fetch and parse the model once; bumps the asset version so characters and the showroom rebuild with it. */
-export function loadKnight(key = 'urban') {
+export function loadKnight(key = 'zeus') {
   if (!BODIES[key]) return Promise.resolve(false);
   if (assets[key] || failedKeys[key]) return Promise.resolve(!!assets[key]);
+  const twin = Object.keys(BODIES).find((k) => BODIES[k].file === BODIES[key].file);
+  if (twin !== key && !loadings[key]) loadings[key] = loadKnight(twin).then((ok) => { if (ok) { assets[key] = assets[twin]; bumpAssetVer(); } else failedKeys[key] = true; return ok; }); // same file: load it once
   if (!loadings[key]) {
     loadings[key] = fetchModel(`/models/${BODIES[key].file}.glb?v=${MODEL_REV}`)
       .then(async (buf) => {
@@ -86,8 +99,9 @@ export function loadKnight(key = 'urban') {
         gltf.scene.traverse((o) => {
           if (!o.isSkinnedMesh) return;
           o.frustumCulled = false; o.castShadow = true;
-          for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = THREE.DoubleSide;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = BODIES[key]?.own ? THREE.FrontSide : THREE.DoubleSide;
         });
+        markShared(gltf.scene);
         assets[key] = { scene: gltf.scene, meta };
         bumpAssetVer();
         return true;
@@ -114,7 +128,7 @@ export async function loadCustomRig(id) {
       if (!skinned || ['hips', 'spine', 'chest', 'neck', 'head', 'hand_r', 'hand_l', 'foot_r', 'foot_l'].some((n) => !names.has(n))) throw new Error('not rigged');
       gltf.scene.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(gltf.scene);
-      gltf.scene.traverse((o) => { if (!o.isSkinnedMesh) return; o.frustumCulled = false; o.castShadow = true; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = THREE.DoubleSide; });
+      gltf.scene.traverse((o) => { if (!o.isSkinnedMesh) return; o.frustumCulled = false; o.castShadow = true; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.side = BODIES[key]?.own ? THREE.FrontSide : THREE.DoubleSide; });
       assets[key] = { scene: gltf.scene, meta: { height: Math.max(0.5, box.max.y - box.min.y) } };
       return true;
     } catch { failedKeys[key] = true; return false; }
@@ -139,11 +153,11 @@ export function applyKnightAnim(anim) {
   setClipSlots(anim && anim.clips); // animation clips a dev uploaded, an optional override per state (clipplay.js)
   knightCfgs = { urban: cleanRig(anim) };
   for (const [id, c] of Object.entries((anim && anim.looks) || {})) knightCfgs[id] = cleanRig(c);
-  clearBodyNumbers(); for (const id of ['urban', 'tactical', 'raider', 'shadow']) setBodyNumbers(id, knightCfgs[id] || {}); // each soldier has its own pistol, hand and flash numbers
+  clearBodyNumbers(); for (const id of ['zeus', 'poseidon', 'athena', 'hades', 'artemis']) setBodyNumbers(id, knightCfgs[id] || {}); // each soldier has its own pistol, hand and flash numbers
 }
 const RAD = Math.PI / 180;
 /** The animator's options and per-bone adjustments from a body-parts config (degrees in, radians out). */
-export function rigOptions(cfg = {}, key = 'urban') {
+export function rigOptions(cfg = {}, key = 'zeus') {
   const pose = { ...(BODIES[key]?.pose || KNIGHT_POSE) }; const radian = ['armRest', 'elbow', 'armIn', 'legIn'];
   for (const [k, v] of Object.entries(cfg.pose || {})) pose[k] = radian.includes(k) ? v * RAD : v;
   pose.style = { ...(pose.style || KNIGHT_STYLE), ...(cfg.style || {}) };
@@ -151,9 +165,40 @@ export function rigOptions(cfg = {}, key = 'urban') {
   return { pose, adjust: conv(cfg.bones), adjustReady: conv(cfg.ready && cfg.ready.bones) };
 }
 
+/** Light in the side's colour along the outline of a god, so friend and enemy read at a glance whatever they wear: a thin edge up close, broad and bright across the arena, where a dark god would be lost in the torchlight. `userData.rim` turns it up or down. */
+function teamRim(mat, tint) {
+  const rim = { value: new THREE.Color(tint) }, amt = { value: tint ? 1 : 0 }; mat.userData = { ...mat.userData, rim: amt };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRim = rim; sh.uniforms.uRimAmt = amt;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uRim; uniform float uRimAmt;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float rf = 1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))); totalEmissiveRadiance += uRim * uRimAmt * mix(smoothstep(0.62, 0.97, rf) * 0.30 + 0.004, smoothstep(0.34, 0.86, rf) * 1.15 + 0.05, smoothstep(3.5, 13.0, length(vViewPosition))); }');
+  };
+  mat.customProgramCacheKey = () => 'team-rim';
+}
+
+/** Turn the outline light of a built god up or down (0 in your own view and in the menu, where nobody has to be told apart). */
+export function setRim(model, v) { model.traverse((o) => { if (o.isMesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.userData.rim) m.userData.rim.value = v; }); }
+
+/** How the gods carry themselves until a dev changes the numbers: a staff (trident, spear, bident) stands upright beside the body in a closed fist, Zeus holds an open hand up towards
+ *  the target, Artemis holds her bow out at arm's length. Hand targets are metres from the shoulder in the chest's frame: x to the left, y up, z forward. */
+const OPEN = { i: 0.05, m: 0.12, r: 0.2, p: 0.25, t: 0, o: -0.1, s: 0.45 }, EASY = { i: 0.3, m: 0.36, r: 0.42, p: 0.46, t: 0.2, o: 0.1, s: 0.05 };
+const CLAW = { i: 0.22, m: 0.3, r: 0.36, p: 0.42, t: 0.1, o: -0.1, s: 0.55 };
+const AT_SIDE = { x: -0.13, y: -0.28, z: 0.31, rx: -84, ry: 0, rz: -4, ex: -0.3, ey: -0.5, ez: -0.2 }, PALM = { x: -0.1, y: -0.02, z: 0.4, rx: -142, ry: 72, rz: 0, ex: -0.34, ey: -0.42, ez: 0 };
+const STAFF = { ik: { r: AT_SIDE }, fingers: { l: EASY }, ready: { ik: { r: AT_SIDE }, fingers: { l: EASY } } }; // the right hand's fingers come with the model: closed on its own weapon (art/god_hands.py)
+const HANDS = { ik: { r: PALM }, fingers: { r: CLAW, l: EASY }, ready: { ik: { r: PALM }, fingers: { r: CLAW, l: EASY } } }; // Zeus holds nothing: the lightning comes out of his hand
+const NOCK = { x: 0, y: 0, z: 0, rx: -90, ry: 0, rz: -180, ex: 0.6, ey: -0.12, ez: -0.2 }; // the drawing hand in the bow's own frame: how it is turned; where it goes follows from the string (applyKinetic)
+const BOW = { x: 0.08, y: 0.04, z: 0.46, rx: -90, ry: 0, rz: 0, ex: -0.4, ey: -0.3, ez: 0 };
+const ARCHER = { ik: { r: BOW }, fingers: { l: EASY }, ready: { ik: { r: BOW, l: NOCK }, fingers: { l: EASY } } };
+const carry = (key, cfg) => {
+  if (!BODIES[key]?.own) return cfg; const d = key === 'artemis' ? ARCHER : key === 'zeus' ? HANDS : STAFF, mix = (a, b) => ({ ...a, ...b, ik: { ...a.ik, ...b?.ik }, fingers: { ...a.fingers, ...b?.fingers } });
+  return { ...mix(d, cfg), ready: mix(d.ready, cfg.ready) };
+};
+
+/** What the weapon hand does the moment you attack (metres in the chest's frame, radians forward), before it eases back. */
+const CAST = { zeus: { x: 0.04, y: 0.08, z: 0.16, tilt: 0.12 }, artemis: { x: 0, y: 0, z: -0.03, tilt: -0.05 }, _: { x: 0.05, y: 0.2, z: 0.14, tilt: 1.05 } };
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
-export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
-  cfg = cfg || knightCfgs[key] || {};
+export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
+  cfg = carry(key, cfg || knightCfgs[key] || {});
   const asset = assets[key];
   if (!asset) return null;
   const src = cloneSkinned(asset.scene);
@@ -187,7 +232,7 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   const tint = new THREE.Color(teamColor);
   for (const m of meshes) {
     root.add(m);
-    const own = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => { const c = mat.clone(); c.color.lerp(tint, 0.18); return c; });
+    const own = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => { const c = mat.clone(); if (!BODIES[key]?.own) c.color.lerp(tint, 0.18); else teamRim(c, tint); return c; });
     m.material = Array.isArray(m.material) ? own : own[0];
   }
   const k = Math.min(1.2, Math.max(0.6, KNIGHT_HEIGHT / (asset.meta.height || 2.1)));
@@ -212,14 +257,16 @@ export function buildKnight(teamColor, cfg, key = 'urban', look = null) {
   anim.grip = 0; // the pistol starts in the one-handed hold; the other hand comes up when a skill is ready
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   const kin = buildKin(bones, cfg, key, hand, palm, anim.hold);
-  group.userData = { kin, bodyKey: key, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
-  if (look) dressRigged(group, look, teamColor, key);
+  // the model's own grip, measured on its hand: the turn of every finger bone when the right hand is closed round this god's weapon (a dev's finger numbers go before it)
+  if (asset.meta.grip && key !== 'zeus' && !cfg.fingers?.r && !cfg.ready?.fingers?.r) kin.closed = Object.entries(asset.meta.grip).map(([n, q]) => [bones[n + '_r'], new THREE.Quaternion(...q)]).filter(([b]) => b);
+  group.userData = { kin, bodyKey: key, cast: BODIES[key]?.own ? CAST[key] || CAST._ : null, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  if (look && !BODIES[key]?.own) dressRigged(group, look, teamColor, key);
   return group;
 }
 
 
 // ---- kinetic posing (rigkin.js): hand targets solved with IK, the back and shoulder helping, and the fingers
-const _gm = new THREE.Matrix4(), _gb = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)), _gt = new THREE.Matrix4().makeTranslation(0, -0.64, -0.07);
+const _bm = new THREE.Matrix4(), _gm = new THREE.Matrix4(), _gb = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)), _gt = new THREE.Matrix4().makeTranslation(0, -0.64, -0.07);
 const _kv = new THREE.Vector3(), _kv2 = new THREE.Vector3(), _kq = new THREE.Quaternion(), _kq2 = new THREE.Quaternion(), _ke = new THREE.Euler(), _gp = new THREE.Vector3(), _gs = new THREE.Vector3(), _go = new THREE.Vector3(1, 1, 1);
 /** What this body's saved numbers say about its arms and fingers: hand targets per state (from the IK numbers, or from the older hold numbers), the options and the finger bones. */
 function buildKin(bones, cfg, key, hand, palm, hold) {
@@ -229,7 +276,7 @@ function buildKin(bones, cfg, key, hand, palm, hold) {
   const hv = (k) => (cfg.hold && cfg.hold[k] !== undefined ? cfg.hold[k] : HOLD_FIELDS[k][4]);
   const mk = (side, arm, o, fk, M) => { // { rel, Q, pole, M? }
     const sp = { rel: new THREE.Vector3(), Q: new THREE.Quaternion(), pole: new THREE.Vector3(), M: null, lock: false };
-    if (o) { sp.rel.set(o.x, o.y, o.z); eulerDegToQ(o.rx || 0, o.ry || 0, o.rz || 0, sp.Q); if (o.ex !== undefined || o.ey !== undefined || o.ez !== undefined) sp.pole.set(o.ex || 0, o.ey || 0, o.ez || 0); else defaultPole(side, sp.pole); if (M && o.lk !== 0) { sp.lock = true; sp.M = matFrom(o); } }
+    if (o) { sp.rel.set(o.x, o.y, o.z); eulerDegToQ(o.rx || 0, o.ry || 0, o.rz || 0, sp.Q); if (o.ex !== undefined || o.ey !== undefined || o.ez !== undefined) sp.pole.set(o.ex || 0, o.ey || 0, o.ez || 0); else defaultPole(side, sp.pole); if (M && o.lk !== 0) { sp.lock = true; sp.M = matFrom(o); sp.o = o; } }
     else { fkWrist(arm, fk[0], fk[1], fk[2], sp.rel, sp.Q); fkElbow(arm, fk[0], fk[1], sp.pole); poleFromElbow(sp.pole, sp.rel, side, sp.pole); }
     return sp;
   };
@@ -244,30 +291,42 @@ function buildKin(bones, cfg, key, hand, palm, hold) {
   return { K, fin, specs, opt, rActive: !!(ikR || ikRr), lActive: !!(ikL || ikLr), fingers, foot, fn: { r: {}, l: {} }, lastK: -1, tmp: { r: { T: new THREE.Vector3(), Q: new THREE.Quaternion(), pole: new THREE.Vector3() }, l: { T: new THREE.Vector3(), Q: new THREE.Quaternion(), pole: new THREE.Vector3(), M: null } }, fkq: [0, 1, 2, 3].map(() => new THREE.Quaternion()) };
 }
 const lerpN = (a, b, k) => a + (b - a) * k;
+/** The drawing hand's place in the bow's frame when it is `pull` metres back: turned so the string runs through the crooks of its three fingers, and moved so it lies in them. */
+export const NOCK_AT = new THREE.Vector3(0, 0.045, 0.123), HAND_UP = new THREE.Vector3(0, 1, 0);
+function onString(kn, M, pull) {
+  if (!kn.hook) { kn.hook = { at: new THREE.Vector3(), q: new THREE.Quaternion() }; const up = new THREE.Vector3(); hookPoint(kn.fin.l, kn.hook.at, up); M.decompose(_gp, _kq, _gs); kn.hook.q.setFromUnitVectors(up.applyQuaternion(_kq), HAND_UP).multiply(_kq); }
+  _gp.copy(kn.hook.at).applyQuaternion(kn.hook.q).negate().add(NOCK_AT); _gp.z += pull; return _bm.compose(_gp, kn.hook.q, _go);
+}
 /** Run after the animator and the aim tilt: place the arms by their hand targets, then pose the fingers. */
 function applyKinetic(u) {
   const kn = u.kin, g = Math.round(Math.max(0, Math.min(1, u.anim.grip || 0)) * 200) / 200;
   if (kn.K.ok && (kn.rActive || kn.lActive)) {
     const { K, specs, opt, tmp } = kn, a = u.anim, kick = a.rc > 0.001 ? a.rc * fxNum('shoot', 'kick') * (1 - 0.35 * a.crK * fxNum('shoot', 'steady')) : 0;
     const sp = { r: null, l: null, lockLeft: false };
-    const pick = (side, arm, h) => {
-      const t = tmp[h], A = _kv.copy(arm.sh.position).add(arm.ua.position), r0 = specs.rest[h], r1 = specs.ready[h], k = h === 'r' ? g : g;
+    const pick = (side, arm, h, k = g) => {
+      const t = tmp[h], A = _kv.copy(arm.sh.position).add(arm.ua.position), r0 = specs.rest[h], r1 = specs.ready[h];
       t.T.copy(r0.rel).lerp(r1.rel, k); t.Q.copy(r0.Q).slerp(r1.Q, k); t.pole.copy(r0.pole).lerp(r1.pole, k);
-      if (h === 'r' && kick) { _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), -0.32 * kick); t.T.applyQuaternion(_kq2); t.Q.premultiply(_kq2); }
+      if (h === 'r' && u.cast) { const q = a.rc > 0.001 ? Math.sin(Math.min(1, a.rc) * Math.PI * 0.5) : 0, m = u.cast; t.T.x += m.x * q; t.T.y += m.y * q; t.T.z += m.z * q; _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), m.tilt * q); t.Q.premultiply(_kq2); } // the cast: the staff dips its point at the target, or the hand pushes out
+      else if (h === 'r' && kick) { _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), -0.32 * kick); t.T.applyQuaternion(_kq2); t.Q.premultiply(_kq2); }
       t.T.add(A); t.pole.add(A); return t;
     };
     if (kn.rActive) sp.r = pick(-1, K.r, 'r');
-    const wl = kn.lActive ? g : 0;
-    if (wl > 0.001) { sp.l = pick(1, K.l, 'l'); const rd = specs.ready.l; if (rd.lock) { sp.lockLeft = true; sp.l.M = rd.M; } }
+    const pull = u.bow?.userData.pull, wl = pull !== undefined ? 1 : kn.lActive ? g : 0; // an archer's other hand is always on the string
+    if (wl > 0.001) { sp.l = pick(1, K.l, 'l', pull !== undefined ? 1 : g); const rd = specs.ready.l; if (rd.lock) { sp.lockLeft = true; sp.l.M = rd.M; if (pull !== undefined) sp.l.M = onString(kn, rd.M, pull); } }
     if (wl > 0.001 && wl < 0.999) for (let i = 0; i < 4; i++) kn.fkq[i].copy([K.l.sh, K.l.ua, K.l.fa, K.l.ha][i].quaternion);
     K.frame(sp, opt);
+    if (pull !== undefined && kn.hook) for (let i = 0; i < 3; i++) { // the wrist may not turn all the way: lay the string in the fingers from how the hand really ended up
+      K.wm.decompose(_gp, _kq, _gs); _kq2.copy(_kq).invert().multiply(K.l.wq); _gp.copy(kn.hook.at).applyQuaternion(_kq2).negate().add(NOCK_AT); _gp.z += pull; K.l.solve(_gp.applyMatrix4(K.wm), _kq.copy(K.l.wq), _kv2.copy(K.pl), opt);
+    }
     if (wl > 0.001 && wl < 0.999) { const L = [K.l.sh, K.l.ua, K.l.fa, K.l.ha]; for (let i = 0; i < 4; i++) L[i].quaternion.copy(kn.fkq[i]).slerp(L[i].quaternion, wl); }
   }
   if (kn.fin) {
     if (kn.lastK !== g) {
       kn.lastK = g; const f = kn.fingers;
       for (const h of ['r', 'l']) { const n = kn.fn[h]; for (const key of Object.keys(f.rest[h])) n[key] = lerpN(f.rest[h][key], f.ready[h][key], g); poseFingers(kn.fin[h], h === 'l' ? 1 : -1, n, f.bias); }
+      if (kn.closed) for (const [b, q] of kn.closed) b.quaternion.copy(q);
     }
+    if (u.bow) hookFingers(kn.fin.l, 1, u.bow.userData.hook); // they open and close with every arrow
   }
 }
 /** The foot offsets for the animator (left, right: metres), blended by how far the second hand is on the grip. */
@@ -310,7 +369,7 @@ export function poseKnight(model, time, o = {}) {
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   applyState(u, u.anim.grip || 0);
   if (u.kin && u.kin.foot) footOffsets(u, u.anim.footOff);
-  u.anim.gripForce = o.grip !== undefined ? o.grip : o.ready ? 1 : 0; // a skill is ready: the other hand comes up on the pistol (o.grip: an exact amount, for the first-person arms that blend with the viewmodel)
+  u.anim.gripForce = u.cast ? 0 : o.grip !== undefined ? o.grip : o.ready ? 1 : 0; // a god never brings the other hand up: a ready power shows in the colour of the weapon (weapon.js setPower). Bodies a dev uploads still take their weapon in both hands
   const hurt = o.hurtAt !== undefined && o.hurtAt > -1e8 && time >= o.hurtAt ? time - o.hurtAt : -1; // seconds since the last hit on this body
   const recoil = o.recoilAt !== undefined && o.recoilAt > -1e8 ? Math.exp(-Math.max(0, time - o.recoilAt) * 14 * fxNum('shoot', 'settle')) * (time >= o.recoilAt ? 1 : 0) : 0; // 1 at the shot, then settles
   // the slope under the feet (rise over run along the way you go): only on the ground, only while moving; the editor can set one with o.slope

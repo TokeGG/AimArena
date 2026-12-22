@@ -97,8 +97,8 @@ for (const [label, f, re] of [['bone name', (c) => { c.bones['<script>'] = c.bon
 { const r = mut((c) => { c.name = '<b onclick=x>Evil</b>'; c.extra = 'x'; }); assert.ok(!r.error); assert.ok(!/[<>=]/.test(r.clip.name) && !('extra' in r.clip), 'unknown keys and markup are dropped'); }
 assert.equal(validateClip(null).error, 'That is not a clip.');
 // slot settings stay in bounds and only name real slots and clips
-{ const c = cleanClipSlots({ idle: { id: 'c0123456789', blend: 99, speed: 0, mask: 'bad', mirror: true, bodies: ['urban', 'x'] }, nope: { id: 'c0123456789' }, run: { id: '../x' }, walk: { id: 'cabcdefabcd' } }, new Set(['c0123456789']));
-  assert.deepEqual(c, { idle: { id: 'c0123456789', blend: 1.5, speed: 0.25, mirror: true, bodies: ['urban'] } }); }
+{ const c = cleanClipSlots({ idle: { id: 'c0123456789', blend: 99, speed: 0, mask: 'bad', mirror: true, bodies: ['zeus', 'x'] }, nope: { id: 'c0123456789' }, run: { id: '../x' }, walk: { id: 'cabcdefabcd' } }, new Set(['c0123456789']));
+  assert.deepEqual(c, { idle: { id: 'c0123456789', blend: 1.5, speed: 0.25, mirror: true, bodies: ['zeus'] } }); }
 
 // 3. which slot a state calls for
 const W = (o) => slotWish({ vf: 0, vs: 0, spd: 0, air: 0, ...o });
@@ -111,7 +111,7 @@ for (const s of SLOTS) assert.ok(s.label && s.group && ['loop', 'once', 'over'].
 // 4. the animator plays a clip; an empty slot falls back to the procedural motion
 setFx({});
 const runBody = (setup, frames = 30, st = {}) => {
-  const T = target(); const a = T.a; const L = new ClipLayer(a, 'urban', 1);
+  const T = target(); const a = T.a; const L = new ClipLayer(a, 'zeus', 1);
   const base = { phase: 0, move: 0, casting: false, time: 0, dt: 1 / 60, vf: 0, vs: 0, swing: -1, hand: 0, air: 0, dead: false, recoil: 0 };
   for (let k = 0; k < frames; k++) { const p = { ...base, time: k / 60 }; a.update(p); if (setup) { L.update({ vf: 0, vs: 0, spd: 0, air: 0, ...st }, 1 / 60); L.apply(); } }
   return { T, a, L, q: (n) => T.bones[n].quaternion.clone() };
@@ -131,16 +131,16 @@ assert.equal(runBody(true, 20, { spd: 7, vf: 7 }).L.shown, '', 'an empty slot (r
 // masks: legs only leaves the arms procedural
 setClipSlots({ idle: { id: 'c1111111111', mask: 'lower' } });
 { const x = runBody(true, 40); assert.ok(x.q('upperarm_l').angleTo(plain.q('upperarm_l')) < 0.35, 'arms keep the procedural pose under a legs-only mask (up to the settling of the extra frames)'); }
-setClipSlots({ idle: { id: 'c1111111111', bodies: ['raider'] } }); assert.equal(runBody(true, 20).L.shown, '', 'a slot for another body is skipped');
+setClipSlots({ idle: { id: 'c1111111111', bodies: ['athena'] } }); assert.equal(runBody(true, 20).L.shown, '', 'a slot for another body is skipped');
 // weight and blend: half weight sits between; a new slot fades in over the blend time
 setClipSlots({ idle: { id: 'c1111111111', weight: 0.5 }, walk: { id: 'c2222222222', blend: 0.5 } });
-{ const x = runBody(true, 31, {}); assert.ok(x.L.tracks[0].w >= 0.99); const T = target(), L = new ClipLayer(T.a, 'urban', 1);
+{ const x = runBody(true, 31, {}); assert.ok(x.L.tracks[0].w >= 0.99); const T = target(), L = new ClipLayer(T.a, 'zeus', 1);
   for (let k = 0; k < 10; k++) { T.a.update({ phase: 0, move: 0, casting: false, time: k / 60, dt: 1 / 60, vf: 0, vs: 0, swing: -1, hand: 0, air: 0, dead: false, recoil: 0 }); L.update({ vf: 0, vs: 0, spd: 0, air: 0 }, 1 / 60); }
   for (let k = 0; k < 6; k++) L.update({ vf: 3, vs: 0, spd: 3, air: 0 }, 1 / 60);
   assert.equal(L.shown, 'walk'); const nw = L.tracks[L.tracks.length - 1].w; assert.ok(nw > 0.1 && nw < 0.9, 'fading in: ' + nw); assert.ok(L.tracks.length === 2, 'the old slot is still fading out'); for (let k = 0; k < 60; k++) L.update({ vf: 3, vs: 0, spd: 3, air: 0 }, 1 / 60); assert.equal(L.tracks.length, 1); }
 // hits lay over the locomotion for their length only
 setClipSlots({ hit_front: { id: 'c1111111111' } });
-{ const T = target(), L = new ClipLayer(T.a, 'urban', 1); L.update({ vf: 0, vs: 0, spd: 0, air: 0, hurtAge: 0.1, hurtFrom: 1 }, 1 / 60); assert.ok(L.over && L.over.w > 0.5); L.update({ vf: 0, vs: 0, spd: 0, air: 0, hurtAge: 5, hurtFrom: 1 }, 1 / 60); assert.equal(L.over, null); }
+{ const T = target(), L = new ClipLayer(T.a, 'zeus', 1); L.update({ vf: 0, vs: 0, spd: 0, air: 0, hurtAge: 0.1, hurtFrom: 1 }, 1 / 60); assert.ok(L.over && L.over.w > 0.5); L.update({ vf: 0, vs: 0, spd: 0, air: 0, hurtAge: 5, hurtFrom: 1 }, 1 / 60); assert.equal(L.over, null); }
 setClipSlots({}); forgetClips();
 assert.ok(DEV_POWERS.some((p) => p.id === 'clips' && p.on), 'a clips power, on by default, with a deny toggle');
 assert.equal(pathKind('data/clips/c0123456789.json'), 'clip'); assert.equal(pathKind('data/clips/../x.json'), ''); assert.equal(pathKind('data/clips/evil.js'), ''); assert.equal(pathKind('data/live/clips.json'), 'json');

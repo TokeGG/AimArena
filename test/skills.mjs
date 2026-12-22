@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { Room } from '../game.js';
 import { MAPS } from '../maps.js';
-import { LOOK_PARTS, levelFor, xpForLevel, clampLook, unlocksAt, LOOK_UNLOCK, DEFAULT_LOOK, loadoutCost, LOADOUT_BUDGET, SPELLS, fillDesc, describeRaw, skillNumbers, applySpellFields, stepPlayer, DT, EYE_H, MODELS, sanitizeLook, randomLook, encodeLook, decodeLook } from '../sim.js';
+import { applyRules, LOOK_PARTS, levelFor, xpForLevel, clampLook, unlocksAt, LOOK_UNLOCK, DEFAULT_LOOK, loadoutCost, LOADOUT_BUDGET, SPELLS, fillDesc, describeRaw, skillNumbers, applySpellFields, stepPlayer, DT, EYE_H, MODELS, sanitizeLook, randomLook, encodeLook, decodeLook } from '../sim.js';
 
-function setup(loadout, model = 'urban') {
-  const room = new Room(2);
+function setup(loadout, model = 'zeus') {
+  const room = new Room(2, 'hubplaza');
   const shooter = room.players.find((p) => p.team === 0);
   const enemy = room.players.find((p) => p.team === 1);
   const extra = room.players.find((p) => p.team === 1 && p !== enemy);
@@ -169,13 +169,13 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   for (const m of list) {
     assert.equal(m.hp, 150); assert.equal(m.speed, 7); assert.equal(m.healMult, 1);
   }
-  const room = new Room(2);
+  const room = new Room(2, 'hubplaza');
   const p = room.players[0];
   p.look = { ...p.look, model: 'vanguard' };
   assert.equal(p.maxHp, 150);
   // look sanitising: garbage in, valid look out
   const bad = sanitizeLook({ model: 'nope', helm: 99, shoulder: -1, back: 'x', mat: 1.5, c1: 'red', c2: '#GGGGGG', glow: '#ABCDEF' });
-  assert.deepEqual(bad, { model: 'urban', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
+  assert.deepEqual(bad, { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
   for (let i = 0; i < 200; i++) {
     const l = randomLook();
     assert.deepEqual(decodeLook(l.model, encodeLook(l)), l);
@@ -186,10 +186,10 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   assert.equal(clampLook({ gun: 9 }, 5).gun, 0, 'level 24 skin must be locked at level 5');
   assert.equal(clampLook({ gun: 9 }, 24).gun, 9);
   assert.equal(clampLook({ gun: 1 }, 1).gun, 0, 'guests only get the classic AK');
-  assert.equal(decodeLook('urban', '0,1,1,0,8c939f,3a3f4a,35e0ff,0').gun, 0, 'old 8-field looks still decode');
-  assert.equal(decodeLook('urban', '0,1,1,0,8c939f,3a3f4a,35e0ff,0,7').gun, 7);
+  assert.equal(decodeLook('zeus', '0,1,1,0,8c939f,3a3f4a,35e0ff,0').gun, 0, 'old 8-field looks still decode');
+  assert.equal(decodeLook('zeus', '0,1,1,0,8c939f,3a3f4a,35e0ff,0,7').gun, 7);
   assert.equal(sanitizeLook({ gun: 99 }).gun, 0);
-  assert.deepEqual(decodeLook('raider', 'garbage'), sanitizeLook({ model: 'raider' }));
+  assert.deepEqual(decodeLook('athena', 'garbage'), sanitizeLook({ model: 'athena' }));
 }
 
 // ---- Barbed Rounds: bleed, worse while moving
@@ -332,7 +332,14 @@ try {
 }
 } finally { MAPS.cellblock.hazards.length = 0; }
 
-// ---- Ammo: 15 rounds, one shot per second, kills refill +5 (cap 30), nothing fires when empty
+// ---- Shots: no limit as the game comes; with a limit set (dev panel) 15 a round, kills refill +5 (cap 30), nothing fires when empty
+{
+  const { room, shooter, enemy } = setup(['dash', 'heal', 'shield']);
+  for (let i = 0; i < 40; i++) { shooter.fireCd = 0; act(room, shooter, [enemy.x, 0.9, enemy.z], { shoot: true }); enemy.hp = enemy.maxHp; }
+  assert.equal(shooter.ms.shots, 40, 'forty shots in one round'); assert.equal(room.meFor(shooter).am, 99);
+}
+assert.deepEqual(applyRules({ AMMO_START: 25 }), {}, 'a limit saved under the old name does not come back');
+applyRules({ SHOT_LIMIT: 15 });
 {
   const { room, shooter, enemy } = setup(['dash', 'heal', 'shield']);
   assert.equal(shooter.ammo, 15, 'start ammo');
@@ -359,7 +366,7 @@ try {
   assert.equal(LOADOUT_BUDGET, 5);
   assert.equal(loadoutCost(['dash', 'heal', 'shield']), 5);
   assert.ok(loadoutCost(['heal', 'shield', 'bind']) > LOADOUT_BUDGET);
-  for (let i = 0; i < 40; i++) assert.ok(loadoutCost(new Room(2).players[0].loadout) <= LOADOUT_BUDGET, 'bot loadout over budget');
+  for (let i = 0; i < 40; i++) assert.ok(loadoutCost(new Room(2, 'hubplaza').players[0].loadout) <= LOADOUT_BUDGET, 'bot loadout over budget');
   for (const id of ['blink', 'grapple', 'smoke', 'decoy']) assert.ok(SPELLS[id] && SPELLS[id].cost >= 1, id);
 
   // Blink: 9m along the look direction in the open lane
@@ -537,14 +544,14 @@ try {
   assert.equal(levelFor(0), 1); assert.equal(levelFor(59), 1); assert.equal(levelFor(60), 2); assert.equal(levelFor(240), 3);
   assert.equal(levelFor(1e9), 30);
   for (let lv = 2; lv <= 30; lv++) assert.equal(levelFor(xpForLevel(lv)), lv);
-  const all = { model: 'raider', helm: 7, shoulder: 5, back: 6, mat: 7, fx: 7, gun: 9, c1: '#112233', c2: '#445566', glow: '#778899' };
+  const all = { model: 'athena', helm: 7, shoulder: 5, back: 6, mat: 7, fx: 7, gun: 9, c1: '#112233', c2: '#445566', glow: '#778899' };
   const l1 = clampLook(all, 1);
   assert.deepEqual([l1.helm, l1.shoulder, l1.back, l1.mat, l1.fx], [DEFAULT_LOOK.helm, DEFAULT_LOOK.shoulder, DEFAULT_LOOK.back, DEFAULT_LOOK.mat, DEFAULT_LOOK.fx]);
   assert.equal(clampLook(all, 24).fx, 0, 'Smoke implosion needs level 25');
   assert.equal(clampLook(all, 25).fx, 7);
-  assert.equal(decodeLook('urban', encodeLook(all)).fx, 7, 'fx survives the snapshot string');
-  assert.equal(decodeLook('urban', '0,1,1,0,111111,222222,333333').fx, 0, 'old 7-field strings still decode');
-  assert.equal(l1.model, 'raider'); assert.equal(l1.c1, '#112233');
+  assert.equal(decodeLook('zeus', encodeLook(all)).fx, 7, 'fx survives the snapshot string');
+  assert.equal(decodeLook('zeus', '0,1,1,0,111111,222222,333333').fx, 0, 'old 7-field strings still decode');
+  assert.equal(l1.model, 'athena'); assert.equal(l1.c1, '#112233');
   assert.deepEqual(clampLook(all, 30), all);
   assert.ok(unlocksAt(4).includes('Boonie hat'));
   for (const k of Object.keys(LOOK_UNLOCK)) assert.ok(LOOK_UNLOCK[k][DEFAULT_LOOK[k]] === 1, 'defaults must be free');
@@ -563,7 +570,7 @@ try {
   assert.equal(fillDesc('shield'), 'Custom 55% and {nope}.'); assert.equal(describeRaw('shield'), 'Custom {reduce}% and {nope}.');
   SPELLS.shield.desc = keep; applySpellFields({});
   assert.equal(fillDesc('shield'), 'Take 40% less damage for 2.5s.');
-  assert.match(skillNumbers('firepool'), /Cooldown 14s · Cost 2 pts · Range 30m/);
+  assert.match(skillNumbers('firepool'), /Ready again after 14s, reaches 30m/);
 }
 
 console.log('skills: ok');

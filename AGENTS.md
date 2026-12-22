@@ -1,4 +1,4 @@
-# Working on Aim Arena
+# Working on Theomachy (formerly Aim Arena)
 
 Instructions for every coding agent (Codex reads this file, Claude reads it through `CLAUDE.md`). `README.md` explains the game and what each file does.
 

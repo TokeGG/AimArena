@@ -114,11 +114,11 @@ export const FX_INFO = {
   } },
 };
 let values = {};
-const BODY_IDS = ['urban', 'tactical', 'raider', 'shadow'];
+const BODY_IDS = ['zeus', 'poseidon', 'athena', 'hades', 'artemis'];
 /** Each soldier keeps its own pistol, first-person hand and muzzle-flash numbers: { id: { gun, gunReady, handR, … } }. `activeBody` is the soldier whose numbers gunNum / handNum read (the one the local player
  *  plays as, or the one being edited). */
-let bodyData = {}, activeBody = 'urban';
-export const setActiveBody = (id) => { activeBody = BODY_IDS.includes(id) ? id : 'urban'; };
+let bodyData = {}, activeBody = 'zeus';
+export const setActiveBody = (id) => { activeBody = BODY_IDS.includes(id) ? id : 'zeus'; };
 export const getActiveBody = () => activeBody;
 /** Install one soldier's saved numbers (its cleaned store). */
 export function setBodyNumbers(id, cfg) { const s = (bodyData[id] ||= {}); s.gun = (cfg && cfg.gun) || {}; s.gunReady = (cfg && cfg.gunReady) || {}; s.hands = cfg || {}; }
@@ -286,7 +286,7 @@ export const FINGER_DEFAULT = {
   ready: { r: GRIP_PRESETS.pistol[1], l: GRIP_PRESETS.cup[1] },
 };
 /** How much more closed a body's own glove is at rest (the Raider's hands are modelled as fists): added to every curl so 'relaxed' still looks relaxed. */
-export const FINGER_BIAS = { raider: -0.55 };
+export const FINGER_BIAS = {};
 
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** The hand targets, foot targets, finger numbers and the kinetic options of one state, inside their bounds ({ ik, fingers, kin }). */

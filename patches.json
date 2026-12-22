@@ -1,5 +1,21 @@
 [
  {
+  "version": "0.30.0",
+  "date": "2026-12-22",
+  "at": "2026-12-22T22:02:46Z",
+  "title": "Theomachy: war of the gods",
+  "changes": [
+   "The game has a new name and a completely new look. You play as Zeus, Poseidon, Athena, Hades or Artemis in a colosseum at night. All five gods have the same health, speed and damage.",
+   "Every god attacks their own way: Zeus throws lightning from his bare hands, Poseidon, Athena and Hades cast from the tip of their staffs, and Artemis draws a bow and shoots arrows that stay stuck where they land.",
+   "Shots have no limit any more.",
+   "When a power is ready, your weapon glows in that power's own colour. You can see it on other players too, so watch their weapons.",
+   "Every power has new effects: vines grow round bound players, Frost Nova raises spikes of ice, Gravity Well is a whirlpool, the grapple is a bronze chain, and Polymorph turns you into a ram.",
+   "Smoke is real drifting smoke now. It also hides names, shots and flames behind it.",
+   "All menus and screens are new, and the tour no longer starts by itself when a match begins.",
+   "All matches are played in the new Colosseum. Your account, level and rating are unchanged."
+  ]
+ },
+ {
   "version": "0.29.20",
   "date": "2026-12-19",
   "at": "2026-12-19T20:35:36Z",

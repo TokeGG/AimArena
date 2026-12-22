@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  PLAYER_H, CROUCH_H, MOVE_SPEED, CROUCH_SPEED, JUMP_V, MAX_HP, FIRE_INTERVAL, AMMO_START, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE,
+  PLAYER_H, CROUCH_H, MOVE_SPEED, CROUCH_SPEED, JUMP_V, MAX_HP, FIRE_INTERVAL, SHOT_LIMIT, AMMO_KILL, AMMO_MAX, BODY_DMG, HEAD_DMG, RANGE,
   SPELLS, fillDesc, LOADOUT_BUDGET, SLOT_KEYS, DEFAULT_LOADOUT, SLOW_FACTOR, MAPS, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, LOOK_PARTS, LOOK_UNLOCK, MAX_LEVEL,
   XP_PER_KILL, XP_MATCH, XP_WIN, xpForLevel, unlocksAt, DAILY_POOL, DAILY_XP,
 } from '../sim.js';
@@ -26,14 +26,14 @@ export function wikiMarkdown() {
     '| Rule | Value |', '| --- | --- |',
     `| Health | ${MAX_HP} HP |`,
     `| Rifle | one shot every ${FIRE_INTERVAL}s, ${BODY_DMG} damage to the body, ${HEAD_DMG} to the head, reaches ${RANGE} m |`,
-    `| Ammo | ${AMMO_START} rounds at the start of every round or life, +${AMMO_KILL} per kill, at most ${AMMO_MAX} |`,
+    SHOT_LIMIT ? `| Shots | ${SHOT_LIMIT} at the start of every round or life, +${AMMO_KILL} per kill, at most ${AMMO_MAX} |` : '| Shots | no limit |',
     `| Movement | ${MOVE_SPEED} m/s, ${Math.round(MOVE_SPEED * CROUCH_SPEED * 10) / 10} m/s crouched, jump speed ${JUMP_V} |`,
     `| Size | ${PLAYER_H} m tall, ${CROUCH_H} m crouched |`,
     `| Slow | ${Math.round((1 - SLOW_FACTOR) * 100)}% slower while slowed |`,
     `| Skills | pick 3 for keys ${SLOT_KEYS.join(' / ')}; they share a budget of ${LOADOUT_BUDGET} skill points (default: ${DEFAULT_LOADOUT.map((i) => SPELLS[i].name).join(', ')}) |`,
     `| Free-for-all | ${FFA_PLAYERS} players (humans plus bots) |`, '');
 
-  p('## Skills', '', 'Skills marked **aimed** are armed with their key and then fired by your next shot (no ammo used). The others cast at once.', '',
+  p('## Skills', '', 'Skills marked **aimed** are armed with their key and then fired by your next shot. The others cast at once.', '',
     '| Skill | Points | Cooldown | Type | What it does |', '| --- | --- | --- | --- | --- |');
   for (const [id, s] of Object.entries(SPELLS)) p(`| [${s.name}](#${anchor(id)}) | ${s.cost} | ${s.cd}s | ${s.aim || s.buff ? 'aimed' : 'instant'} | ${cell(fillDesc(id))} |`);
   p('');

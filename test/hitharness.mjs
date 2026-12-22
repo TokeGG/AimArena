@@ -12,7 +12,7 @@ function rng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 166452
 /** One shot. `behind` = metres aimed behind the displayed target (0 = on it); `y` = aim height above the target's feet. Returns {hit, head}. */
 export function trial({ rtt = 100, jitter = 0, behind = 0, y = 1.0, speed = 7, dist = 10, seed = 1, crouch = false, vtMode = 'view' }) {
   const rnd = rng(seed);
-  const room = new Room(2);
+  const room = new Room(2, 'hubplaza');
   const shooter = room.players.find((p) => p.team === 0);
   const enemy = room.players.find((p) => p.team === 1);
   for (const p of room.players) { p.isBot = false; if (p !== shooter && p !== enemy) p.alive = false; }

@@ -238,4 +238,22 @@ export function poseFingers(fin, side, n, bias = 0) {
   }
 }
 
+/** The fingers of an archer's drawing hand: index, middle and ring hook the string at their last joints, the little finger is tucked in, the thumb folds into the palm. k: 1 hooked, 0 let go. */
+const HOOKED = { index: [0.42, 1.12, 0.78], middle: [0.36, 1.2, 0.82], ring: [0.46, 1.22, 0.84], pinky: [0.95, 1.3, 0.8] }, LET_GO = { index: [0.02, 0.24, 0.12], middle: [0.08, 0.3, 0.16], ring: [0.16, 0.38, 0.2], pinky: [0.3, 0.5, 0.26] };
+const THUMB_IN = [[-0.348, -0.208, 0.536], [0.522, -0.596, -0.427], [0.418, -0.477, -0.342]]; // folded into the palm under the first two fingers (left hand)
+export function hookFingers(fin, side, k) {
+  const sg = side > 0 ? -1 : 1;
+  for (const f in HOOKED) { const bs = fin[f]; if (bs) for (let j = 0; j < 3; j++) { _e.set(0, 0, sg * (LET_GO[f][j] + (HOOKED[f][j] - LET_GO[f][j]) * k), 'XYZ'); bs[j].quaternion.setFromEuler(_e); } }
+  const th = fin.thumb; if (th) for (let j = 0; j < 3; j++) { const [x, y, z] = THUMB_IN[j], q = 0.4 + 0.6 * k; _e.set(x * q, y * q, z * q, 'XYZ'); th[j].quaternion.setFromEuler(_e); }
+}
+/** Where a string lies in that hand, in the hand bone's space: the crook of the last joint, between the first and the second finger (the arrow goes there), and which way the string runs (up is towards the first finger). */
+export function hookPoint(fin, at, up) {
+  hookFingers(fin, 1, 1); const C = {}, m = new THREE.Matrix4(), l = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+  for (const f of ['index', 'middle', 'ring']) {
+    const p = []; m.identity(); for (const b of fin[f]) { m.multiply(l.compose(b.position, b.quaternion, one)); p.push(new THREE.Vector3().setFromMatrixPosition(m)); }
+    const tip = fin[f][2].position.clone().applyMatrix4(m), inner = p[1].clone().sub(p[2]).normalize().add(tip.sub(p[2]).normalize()).normalize(); C[f] = p[2].clone().addScaledVector(inner, 0.0105);
+  }
+  at.copy(C.index).add(C.middle).multiplyScalar(0.5); up.copy(C.index).sub(C.ring).normalize();
+}
+
 export { FINGER_FIELDS, GRIP_PRESETS, FINGER_DEFAULT, FINGER_BIAS } from './rigfx.js';

@@ -1,2 +1,10 @@
 node_modules
 .localdata
+# Blender scenes and raw bakes: big, kept on the artist's disk, not in the repo
+art/*.blend
+art/*.blend1
+art/*.npy
+# steps on the way to a .pak (scripts/pack-fleche.mjs makes those)
+models/*.glb
+art/*-raw.glb
+__pycache__
