@@ -215,8 +215,8 @@ console.log(`tunables: ${SPELL_FIELDS.length} skill fields change behaviour and 
   // hit radius and headshot height change what a shot hits
   const mk = () => { const { room, shooter, enemy } = setup(['dash', 'heal', 'shield']); enemy.x += 0.8; return { room, shooter, enemy }; };
   const shotHp = () => { const { room, shooter, enemy } = mk(); act(room, shooter, [enemy.x - 0.8, 1.2, enemy.z], { shoot: true }, false); return enemy.hp; };
-  const full = shotHp(); applyRules({ HIT_R: 1.0 }); const wide = shotHp(); reset();
-  assert.equal(full, 150); assert.ok(wide < 150, 'bigger hit radius hits a target that was missed');
+  const full = shotHp(); applyRules({ HIT_PAD: 0.6 }); const wide = shotHp(); reset();
+  assert.equal(full, 150); assert.ok(wide < 150, 'a thicker body is hit by a target that was missed');
   applyRules({ BODY_DMG: 100, HEAD_DMG: 100 });
   const { room: br, shooter: bs, enemy: be } = setup(['dash', 'heal', 'shield']);
   act(br, bs, [be.x, 1.2, be.z], { shoot: true }, false); assert.equal(be.hp, 50);

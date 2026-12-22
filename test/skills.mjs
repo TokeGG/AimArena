@@ -272,14 +272,14 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
 // ---- Crouch: smaller hitbox, lower head, half speed, no jumping
 {
   const { room, shooter, enemy } = setup(['dash', 'heal', 'shield']);
-  enemy.crouch = true;
+  enemy.crouch = true; enemy.ck = 1;
   const hit = () => room.events.some((e) => e.k === 'hit' && e.a === shooter.id && e.v === enemy.id);
   const shotAt = (h) => { room.events = []; shooter.fireCd = 0; act(room, shooter, [enemy.x, h, enemy.z], { shoot: true }); return hit(); };
-  assert.equal(shotAt(1.6), false, 'shot above a crouched head should miss');
+  assert.equal(shotAt(1.85), false, 'shot above a crouched head should miss');
   assert.equal(shotAt(0.5), true, 'body shot on crouched player should hit');
   room.events = []; shooter.fireCd = 0; enemy.hp = enemy.maxHp;
-  act(room, shooter, [enemy.x, 1.25, enemy.z], { shoot: true });
-  assert.ok(room.events.some((e) => e.k === 'hit' && e.head), 'crouched head height (>1.1m) should count as a headshot');
+  act(room, shooter, [enemy.x, 1.32, enemy.z], { shoot: true });
+  assert.ok(room.events.some((e) => e.k === 'hit' && e.head), 'crouched head height should count as a headshot');
   const standing = { x: -28, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dvx: 0, dvz: 0, dashT: 0, rootT: 0, slowT: 0, speed: 7 };
   const crouched = { ...standing };
   for (let i = 0; i < 90; i++) {

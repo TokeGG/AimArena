@@ -364,7 +364,7 @@ export function poseKnight(model, time, o = {}) {
   s.sp = spd;
   s.phase += phaseRate(spd, s.cr || 0) * dt; // the foot cycle runs exactly as fast as the body goes (one step per step length), so a planted foot does not slide
   // crouching: the knees bend and the body sinks (RigStyle.crouch is the standing-crouch bend in radians), eased in and out
-  s.cr = damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt);
+  s.cr = o.ck !== undefined ? o.ck : damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt); // in a match the server says how far down they are, so the drawn body and the one that is hit go down together
   u.anim.crK = s.cr;
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   applyState(u, u.anim.grip || 0);

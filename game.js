@@ -4,7 +4,7 @@ import {
   LOADOUT_BUDGET, loadoutCost, resolveWalls, unstick, PLAYER_R, num,
   WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT, HAZARD_DPS,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
-  HEAD_Y, CROUCH_HEAD_Y,
+  eyeAt, headOf,
   WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, keepInArena, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, spawnHeight, ffaSpawn, ffaSpawnCount,
   setGateTime, hasGates, gatesOpen, gatesOpenAt,
 } from './sim.js';
@@ -275,6 +275,7 @@ export class Room {
       yaw: n(m.yaw, -1e4, 1e4), pitch: n(m.pitch, -1.55, 1.55),
       jump: !!m.jump, crouch: !!m.crouch, shoot: !!m.shoot, q: !!m.q, e: !!m.e, r: !!m.r,
       vt: Number.isFinite(+m.vt) ? +m.vt : 0, // server tick the shooter was looking at
+      sf: m.sf === undefined ? 1 : n(m.sf, 0, 1), // how far the shooter's picture was between their last two steps
     });
     if (p.queue.length > 20) { p.queue.shift(); this.strike(p, 'flood', 10, 150, 600, 'sending inputs faster than real time'); }
   }
@@ -343,7 +344,7 @@ export class Room {
       p.respawnT = 0;
       p.x = sp.x; p.y = spawnHeight(sp.x, sp.z); p.z = sp.z;
       unstick(p); // a spawn point that a wider body (Body radius rule) or an edited map puts inside cover
-      p.vx = p.vy = p.vz = 0; p.crouch = false;
+      p.vx = p.vy = p.vz = 0; p.crouch = false; p.ck = 0; p.eye = null; p.eh = p.px = p.py = p.pz = undefined;
       p.dvx = p.dvz = 0; p.dashT = 0;
       p.yaw = sp.yaw; p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
       if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp; // live Max health rule
@@ -432,7 +433,7 @@ export class Room {
     const c = this.ffaPlace(p);
     p.x = c.x; p.y = spawnHeight(c.x, c.z); p.z = c.z;
     unstick(p);
-    p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false;
+    p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false; p.ck = 0; p.eye = null; p.eh = p.px = p.py = p.pz = undefined;
     p.yaw = Math.atan2(c.x, c.z); p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
     if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp;
     p.hp = p.maxHp; p.alive = true; p.fireCd = 0; p.ammo = SHOT_LIMIT;
@@ -564,7 +565,7 @@ export class Room {
 
     // Record positions so shots can be rewound to what the shooter saw.
     for (const p of this.players) {
-      p.hist.push({ n: this.tick, x: p.x, y: p.y, z: p.z, crouch: p.crouch ? 1 : 0 });
+      p.hist.push({ n: this.tick, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, vx: p.vx + (p.dashT > 0 ? p.dvx : 0), vz: p.vz + (p.dashT > 0 ? p.dvz : 0), ck: p.ck || 0 });
       if (p.hist.length > MAX_REWIND + 16) p.hist.shift();
     }
 
@@ -575,6 +576,7 @@ export class Room {
   applyInput(p, inp, dt) {
     p.lastInput = inp;
     if (!p.isBot) { p.dyawHist.push(Math.abs(angDiff(inp.yaw, p.yaw))); if (p.dyawHist.length > 4) p.dyawHist.shift(); }
+    p.eye = p.isBot ? null : eyeAt(p, inp.sf); // a shot leaves from where the picture was when they clicked, before this step moved them on
     stepPlayer(p, inp, dt);
     p.yaw = inp.yaw;
     p.pitch = inp.pitch;
@@ -612,7 +614,7 @@ export class Room {
     if (!SPELLS[p.loadout[slot]] || p.cd[slot] > 0) return;
     p.fireCd = FIRE_INTERVAL;
     const [dx, dy, dz] = lookDir(inp.yaw, inp.pitch);
-    const ox = p.x, oy = p.y + eyeH(p), oz = p.z;
+    const { x: ox, y: oy, z: oz } = p.eye || eyeAt(p);
     const tWall = Math.min(this.rayWallsAt(inp.vt, ox, oy, oz, dx, dy, dz, RANGE), RANGE);
     const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt);
     let t = best ? best.t : tWall;
@@ -624,7 +626,7 @@ export class Room {
   /** Where a shot from `p` lands on the ground/wall (pulled back a little so things placed there are not inside a wall). */
   landing(p, inp, range) {
     const [dx, dy, dz] = lookDir(inp.yaw, inp.pitch);
-    const ox = p.x, oy = p.y + eyeH(p), oz = p.z;
+    const { x: ox, y: oy, z: oz } = p.eye || eyeAt(p);
     let t = Math.min(rayWorld(ox, oy, oz, dx, dy, dz, range), range);
     if (!Number.isFinite(t)) t = range;
     const hl = Math.hypot(dx, dz) || 1;
@@ -741,7 +743,7 @@ export class Room {
     const over = p.overT > 0; // Overcharge: this shot deals double damage (used up even on a miss)
     p.overT = 0;
     const [dx, dy, dz] = lookDir(inp.yaw, inp.pitch);
-    const ox = p.x, oy = p.y + eyeH(p), oz = p.z;
+    const { x: ox, y: oy, z: oz } = p.eye || eyeAt(p);
     const tWall = Math.min(this.rayWallsAt(inp.vt, ox, oy, oz, dx, dy, dz, RANGE), RANGE);
     const best = this.firstEnemyHit(p, ox, oy, oz, dx, dy, dz, tWall, inp.vt);
     p.ms.shots++;
@@ -792,22 +794,12 @@ export class Room {
     if (p.bleedBuffT > 0) { v.bleedT = num('barbed', 'time'); v.bleedSrc = p; v.bleedDps = num('barbed', 'dps'); v.bleedMove = num('barbed', 'moving'); }
   }
 
-  /** Where player `o` was at (fractional) server tick `vt`; falls back to now when vt is missing. */
+  /** How player `o` stood at (fractional) server tick `vt`: place, turn, lean and crouch; as they are now when vt is missing. */
   rewound(o, vt) {
-    if (!(vt > 0)) return o;
-    const t = clamp(vt, this.tick - MAX_REWIND, this.tick);
-    const h = o.hist;
-    for (let i = h.length - 1; i >= 0; i--) {
-      if (h[i].n <= t) {
-        const a = h[i], b = h[i + 1];
-        if (b && b.n > a.n) {
-          const f = (t - a.n) / (b.n - a.n);
-          return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, crouch: a.crouch };
-        }
-        return a;
-      }
-    }
-    return h.length ? h[0] : o;
+    const h = o.hist, t = clamp(vt, this.tick - MAX_REWIND, this.tick); if (!(vt > 0) || !h.length) return o;
+    let i = h.length - 1; while (i > 0 && h[i].n > t) i--;
+    const a = h[i], b = h[i + 1] && Math.hypot(h[i + 1].x - h[i].x, h[i + 1].z - h[i].z) < 2.2 ? h[i + 1] : null /* blinked away in between */, f = b && b.n > a.n ? clamp((t - a.n) / (b.n - a.n), 0, 1) : 0, q = (k) => (b ? a[k] + (b[k] - a[k]) * f : a[k]);
+    return { model: o.model, x: q('x'), y: q('y'), z: q('z'), yaw: b ? a.yaw + angDiff(b.yaw, a.yaw) * f : a.yaw, pitch: q('pitch'), vx: q('vx'), vz: q('vz'), ck: q('ck') };
   }
 
   damage(victim, amount, attacker, head, tag) {
@@ -835,7 +827,7 @@ export class Room {
     p.ms.casts++;
     const ev = { k: 'spell', id: p.id, s: id, x: r2(p.x), y: r2(p.y), z: r2(p.z) };
     const [dx, dy, dz] = lookDir(inp.yaw, inp.pitch);
-    const ox = p.x, oy = p.y + eyeH(p), oz = p.z;
+    const { x: ox, y: oy, z: oz } = p.eye || eyeAt(p);
 
     switch (id) {
       case 'dash': {
@@ -942,7 +934,7 @@ export class Room {
       }
       case 'decoy': {
         const at = aimed ? this.landing(p, inp, num('decoy', 'range')) : p;
-        this.decoys.push({ id: nextDecoyId++, x: at.x, y: at.y, z: at.z, yaw: inp.yaw, pitch: 0, t: num('decoy', 'time'), team: p.team, model: p.model, look: p.look, crouch: false, hist: [] });
+        this.decoys.push({ id: nextDecoyId++, x: at.x, y: at.y, z: at.z, yaw: inp.yaw, pitch: 0, t: num('decoy', 'time'), team: p.team, model: p.model, look: p.look, crouch: false, ck: 0, vx: 0, vz: 0, hist: [] });
         ev.tx = r2(at.x); ev.tz = r2(at.z);
         break;
       }
@@ -1004,7 +996,7 @@ export class Room {
       p: this.players.map((p) => ({
         ...(p.pf ? { pf: p.pf } : {}), id: p.id, tm: p.team, n: p.name, b: p.isBot || p.tk ? 1 : 0, md: p.model, lk: encodeLook(p.look),
         x: r3(p.x), y: r3(p.y), z: r3(p.z), yaw: r3(p.yaw), pit: r3(p.pitch),
-        hp: Math.ceil(p.hp), mh: p.maxHp, a: p.alive ? 1 : 0, sh: p.shieldT > 0 ? 1 : 0,
+        ...(p.ck ? { ck: r2(p.ck) } : {}), hp: Math.ceil(p.hp), mh: p.maxHp, a: p.alive ? 1 : 0, sh: p.shieldT > 0 ? 1 : 0,
         sf: (p.rootT > 0 ? 1 : 0) | (p.slowT > 0 ? 2 : 0) | (p.burnT > 0 ? 4 : 0) | (p.bleedT > 0 ? 8 : 0) | (p.crouch ? 16 : 0) | (p.polyT > 0 ? 32 : 0) | (p.alive && p.cd.some((c) => c <= 0.05) ? 64 : 0), // 64: a skill is ready (the other hand comes up to hold the pistol)
         bf: (p.bleedBuffT > 0 ? 2 : 0) | (p.overT > 0 ? 4 : 0) | (p.bindBuffT > 0 ? 8 : 0),
         mk: p.markT > 0 ? p.markTeam + 2 : 0, // team that marked this player (+2 so 0 means unmarked)
@@ -1077,7 +1069,7 @@ export class Room {
       id: p.id, ack: p.lastSeq, ar: p.armed, rs: r2(p.alive ? 0 : Math.max(0, p.respawnT)), am: this.infAmmo ? 99 : p.ammo, cd: p.cd.map((v) => r2(v)), lo: p.loadout, md: p.model,
       st: {
         x: p.x, y: p.y, z: p.z, vx: p.vx, vy: p.vy, vz: p.vz, dvx: p.dvx, dvz: p.dvz, dashT: p.dashT,
-        rootT: p.rootT, slowT: p.slowT,
+        rootT: p.rootT, slowT: p.slowT, eh: p.eh, ck: p.ck,
       },
     };
   }
@@ -1132,7 +1124,7 @@ function botThink(room, p, dt) {
   // the view eases toward the aim point, so it trails a strafing target by (speed / turn rate); better aim leads by that much (shots hit the body, not a fat cylinder)
   const lead = skill * BOT_LEAD / Math.max(1, (BOT_TURN + skill * 8) * B.turnMul);
   const ddx = t.x - ex, ddy = t.y + (t.crouch ? 0.65 : 1.2) - ey, ddz = t.z - ez;
-  const aimDy = B.headAim > 0 ? ddy + B.headAim * ((t.crouch ? CROUCH_HEAD_Y : HEAD_Y) + 0.1 - (t.crouch ? 0.65 : 1.2)) : ddy; // 0 = chest, 1 = head
+  const aimDy = B.headAim > 0 ? ddy + B.headAim * (headOf(t)[1] - t.y - (t.crouch ? 0.65 : 1.2)) : ddy; // 0 = chest, 1 = head
   const d3 = Math.hypot(ddx, ddy, ddz);
   const visible = rayWalls(ex, ey, ez, ddx / d3, ddy / d3, ddz / d3, d3) >= d3 - 0.3;
   ai.seenT = visible ? ai.seenT + dt : 0;

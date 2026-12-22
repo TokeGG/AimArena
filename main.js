@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { AMMO_MAX,
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, SHOT_LIMIT, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
-  MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, SHOT_COLORS, shotColor, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, HIT_R, HEAD_R, HEAD_Y, CROUCH_HEAD_Y, PLAYER_H, CROUCH_H, spawnPoint,
+  eyeAt, headOf, HIT_PAD, HEAD_PAD, MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, SHOT_COLORS, shotColor, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, spawnPoint,
 } from '/sim.js';
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
 import { buildArm, updateViewGun, setPower, godOf, viewCast } from '/weapon.js';
@@ -1297,7 +1297,10 @@ let yaw = 0, pitch = 0;
 let seq = 0, pending = [];
 let shotCount = 0;
 let meAmmo = SHOT_LIMIT, ammoShown = -1, gainT = 0;
-let fireCd = 0, flashT = 0, shootBuf = 0, eyeCur = EYE_H;
+let fireCd = 0, flashT = 0, shootBuf = 0;
+/** What the last picture showed: how far between the last two steps it was drawn (0..1) and when. A shot is judged from there. */
+const shown = { f: 1, t: 0 };
+let aimAtClick = null; // where you were aiming when you clicked, for a shot that can go off at once
 let castQ = false, castE = false, castR = false;
 let vmCastUntil = 0, vmCastId = ''; // the weapon keeps the colour of a power you just used until this time (ms)
 let meArmed = -1, armHold = 0; // slot of the aimed skill waiting for your next shot (-1 = none); armHold = ignore the server's value for a moment after we change it
@@ -1309,7 +1312,7 @@ let snaps = [], latest = null, snapAt = 0;
 let phase = 'countdown', phaseT = 0;
 let pingMs = 0;
 
-const toState = (st) => ({ crouch: me.crouch,  x: st.x, y: st.y, z: st.z, vx: st.vx, vy: st.vy, vz: st.vz, dvx: st.dvx, dvz: st.dvz, dashT: st.dashT, rootT: st.rootT || 0, slowT: st.slowT || 0 });
+const toState = (st) => ({ crouch: me.crouch, eh: st.eh ?? me.eh, ck: st.ck ?? me.ck,  x: st.x, y: st.y, z: st.z, vx: st.vx, vy: st.vy, vz: st.vz, dvx: st.dvx, dvz: st.dvz, dashT: st.dashT, rootT: st.rootT || 0, slowT: st.slowT || 0 });
 
 function buildSpellHud() {
   const box = $('spells');
@@ -1998,7 +2001,7 @@ function pressCode(code) {
   if (isBind(code, 'skill1')) castQ = true;
   if (isBind(code, 'skill2')) castE = true;
   if (isBind(code, 'skill3')) castR = true;
-  if (isBind(code, 'shoot')) shootBuf = 0.14; // short buffer so fast clicks are not lost
+  if (isBind(code, 'shoot')) { shootBuf = 0.14; aimAtClick = { yaw, pitch, f: shown.f, t: shown.t }; } // short buffer so fast clicks are not lost; the shot is the picture you clicked on, however far you turn or run before the next step
 }
 // F2: the dev + admin tools window anywhere (menu, match, watching); Shift+F2 switches tab; owners only
 let devTab = 'dev';
@@ -2321,12 +2324,13 @@ function step() {
   }
   if (shootBuf > 0 && locked && phase === 'live' && fireCd <= 0) {
     shootBuf = 0;
-    if (meAmmo > 0 || (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim)) inp.shoot = true;
+    if (meAmmo > 0 || (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim)) { inp.shoot = true; if (aimAtClick) { inp.yaw = aimAtClick.yaw; inp.pitch = aimAtClick.pitch; shown.f = aimAtClick.f; shown.t = aimAtClick.t; } }
     else { fireCd = 0.25; SFX.dry(); gainT = -performance.now() - 900; } // dry click: flash NO AMMO
   }
   // Tell the server which moment of the world we are looking at, so it can rewind enemies to match.
-  if (inp.shoot || inp.q || inp.e || inp.r) inp.vt = viewTick(performance.now());
-  castQ = castE = castR = false;
+  if (inp.shoot || inp.q || inp.e || inp.r) { inp.vt = viewTick(shown.t || performance.now()); inp.sf = Math.round(shown.f * 1000) / 1000; }
+  castQ = castE = castR = false; aimAtClick = null; // a click that has to wait for the last shot to finish uses the aim of the moment it goes off
+  const eye = eyeAt(me, shown.f); shown.f = 1;
   stepPlayer(me, inp, DT);
   pending.push(inp);
   if (pending.length > 120) pending.shift();
@@ -2335,9 +2339,9 @@ function step() {
     fireCd = FIRE_INTERVAL;
     if (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim) { // this shot carries the armed skill: no ammo, no rifle damage
       inp.sk = true;
-      localSkillShot(meLoadout[meArmed]);
+      localSkillShot(meLoadout[meArmed], inp, eye);
       meArmed = -1; armHold = performance.now() + 300;
-    } else { const rider = meArmed >= 0 ? meLoadout[meArmed] : ''; if (meArmed >= 0) { meArmed = -1; armHold = performance.now() + 300; } meAmmo = Math.max(0, meAmmo - 1); rs.shots++; localShot(rider); }
+    } else { const rider = meArmed >= 0 ? meLoadout[meArmed] : ''; if (meArmed >= 0) { meArmed = -1; armHold = performance.now() + 300; } meAmmo = Math.max(0, meAmmo - 1); rs.shots++; localShot(rider, inp, eye); }
   }
 }
 
@@ -2348,7 +2352,7 @@ function predictShotT(ox, oy, oz, dx, dy, dz, maxT) {
   for (const [id, ent] of ents) {
     const pd = latest.byId[id];
     if (!pd || id === myId || pd.hid || !pd.a || !ent.group.visible || (!inFfa && pd.tm === myTeam) || pd.dcy) continue;
-    const r = rayPlayer(ox, oy, oz, dx, dy, dz, { x: ent.x, y: ent.y, z: ent.z, crouch: !!(pd.sf & 16) });
+    const r = rayPlayer(ox, oy, oz, dx, dy, dz, ent.hit);
     if (r && r.t < best && r.t < maxT) best = r.t;
   }
   return best;
@@ -2357,34 +2361,25 @@ function predictShotT(ox, oy, oz, dx, dy, dz, maxT) {
 // Dev option "Show hit volumes": draws what counts as a hit on every enemy (body cylinder and head sphere, from the same numbers the shot routine uses).
 let hitVolOn = store.get('hitvol', false);
 window.__setHitVol = (on) => { hitVolOn = !!on; store.set('hitvol', hitVolOn); };
-const hitVols = new Map(); // player id -> { body, head }
-const hitVolMat = new THREE.MeshBasicMaterial({ color: 0x3df2ff, wireframe: true, transparent: true, opacity: 0.7, depthTest: false });
-const hitVolHeadMat = new THREE.MeshBasicMaterial({ color: 0xff4a4a, wireframe: true, transparent: true, opacity: 0.85, depthTest: false });
+const hitVols = new Map(); // player id -> the dots
+/** Dots where shots from your eye would meet them: blue for the body, red for the head. The same routine as the shots themselves. */
 function updateHitVolumes() {
-  for (const [id, v] of hitVols) if (!hitVolOn || !ents.has(id) || !ents.get(id).group.visible) { scene.remove(v.body); scene.remove(v.head); v.body.geometry.dispose(); v.head.geometry.dispose(); hitVols.delete(id); }
+  for (const [id, v] of hitVols) if (!hitVolOn || !ents.has(id) || !ents.get(id).group.visible) { scene.remove(v); v.geometry.dispose(); v.material.dispose(); hitVols.delete(id); }
   if (!hitVolOn || !latest) return;
+  const N = 46, M = 64, o = camera.position;
   for (const [id, ent] of ents) {
-    const pd = latest.byId[id];
-    if (!pd || id === myId || !pd.a || !ent.group.visible || pd.hid) continue;
-    const crouch = !!(pd.sf & 16), top = crouch ? CROUCH_H : PLAYER_H, headY = crouch ? CROUCH_HEAD_Y : HEAD_Y;
+    const pd = latest.byId[id]; if (!pd || id === myId || !pd.a || !ent.group.visible || pd.hid || !ent.hit) continue;
     let v = hitVols.get(id);
-    const key = `${HIT_R}|${HEAD_R}|${crouch ? 1 : 0}|${HEAD_Y}|${CROUCH_HEAD_Y}|${CROUCH_H}`;
-    if (v && v.key !== key) { scene.remove(v.body); scene.remove(v.head); v.body.geometry.dispose(); v.head.geometry.dispose(); v = null; }
-    if (!v) {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(HIT_R, HIT_R, headY, 12, 1, true), hitVolMat);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(HEAD_R, 10, 8), hitVolHeadMat);
-      body.renderOrder = head.renderOrder = 999;
-      scene.add(body); scene.add(head);
-      v = { body, head, key }; hitVols.set(id, v);
-    }
-    v.body.position.set(ent.x, ent.y + headY / 2, ent.z);
-    v.head.position.set(ent.x, ent.y + top - HEAD_R, ent.z);
+    if (!v) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * M * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * M * 3), 3)); v = new THREE.Points(g, new THREE.PointsMaterial({ size: 3, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, opacity: 0.8 })); v.frustumCulled = false; v.renderOrder = 999; scene.add(v); hitVols.set(id, v); }
+    const P = v.geometry.attributes.position, C = v.geometry.attributes.color, tx = ent.x - o.x, tz = ent.z - o.z, L = Math.hypot(tx, tz) || 1, rx = -tz / L, rz = tx / L; let n = 0;
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = (i / (N - 1) - 0.5) * 1.9, h = (j / (M - 1)) * 2.15 - 0.05; const dx = tx + rx * a, dy = ent.y + h - o.y, dz = tz + rz * a, l = Math.hypot(dx, dy, dz), r = rayPlayer(o.x, o.y, o.z, dx / l, dy / l, dz / l, ent.hit); if (!r) continue; P.setXYZ(n, o.x + (dx / l) * r.t, o.y + (dy / l) * r.t, o.z + (dz / l) * r.t); C.setXYZ(n, r.head ? 1 : 0.24, r.head ? 0.2 : 0.8, r.head ? 0.2 : 1); n++; }
+    P.needsUpdate = C.needsUpdate = true; v.geometry.setDrawRange(0, n);
   }
 }
 
-function localSkillShot(id) {
-  const [dx, dy, dz] = lookDir(yaw, pitch);
-  const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
+function localSkillShot(id, aim, eye) {
+  const [dx, dy, dz] = lookDir(aim.yaw, aim.pitch);
+  const { x: ex, y: ey, z: ez } = eye;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
   if (!Number.isFinite(t)) t = 80;
   t = Math.min(t, predictShotT(ex, ey, ez, dx, dy, dz, t));
@@ -2414,10 +2409,10 @@ const overShot2 = (st, x, y, z) => overShot(st[0], st[1], st[2], x, y, z);
 /** Whether a shot from `o` that ended at `e` ran into the arena itself, not into a player. */
 function endsOnStone(o, e) { const dx = e[0] - o[0], dy = e[1] - o[1], dz = e[2] - o[2], l = Math.hypot(dx, dy, dz); return l > 0.5 && l < 79 && rayWorld(o[0], o[1], o[2], dx / l, dy / l, dz / l, 80) < l + 0.12; }
 /** Your own shot. `rider`: the power that rides on it (bind, barbed, overcharge), if you had one ready. */
-function localShot(rider = '') {
+function localShot(rider, aim, eye) {
   shotCount++; shotAt.set(myId, performance.now() / 1000);
-  const [dx, dy, dz] = lookDir(yaw, pitch);
-  const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
+  const [dx, dy, dz] = lookDir(aim.yaw, aim.pitch);
+  const { x: ex, y: ey, z: ez } = eye;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
   if (!Number.isFinite(t)) t = 80;
   t = Math.min(t, predictShotT(ex, ey, ez, dx, dy, dz, t));
@@ -2460,7 +2455,10 @@ function sampleRemote(id, now) {
   if (pb && pb.hid && pa && !pa.hid) pb = pa;
   if (pa && pb) {
     const f = clamp((rt - a.t) / (b.t - a.t), 0, 1);
+    if (!pa.a !== !pb.a || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 2.2) return f < 1 ? pa : pb; // back to life somewhere else, or blinked away: there and then here, never sliding across the arena
+    const k = 1 / Math.max(DT, (b.d.n - a.d.n) * DT);
     return {
+      a: pb.a, ck: (pa.ck || 0) + ((pb.ck || 0) - (pa.ck || 0)) * f, vx: (pb.x - pa.x) * k, vz: (pb.z - pa.z) * k,
       x: pa.x + (pb.x - pa.x) * f, y: pa.y + (pb.y - pa.y) * f, z: pa.z + (pb.z - pa.z) * f,
       yaw: pa.yaw + angDiff(pb.yaw, pa.yaw) * f, pit: pa.pit + (pb.pit - pa.pit) * f,
     };
@@ -2565,6 +2563,7 @@ function frame(now) {
 }
 
 function render(dt, now) {
+  shown.t = now;
   if (assetVer !== seenAssetVer) { // a dev's model, sound or animation arrived: rebuild what uses it
     seenAssetVer = assetVer; setVfx(assetState.anim.vfx); animCfg = { ...DEFAULT_ANIM, ...assetState.anim }; applyKnightAnim(assetState.anim);
     setViewGun(effLook());
@@ -2628,9 +2627,10 @@ function render(dt, now) {
     { const cast = castAt.get(pd.id), id = pd.ak || ((pd.bf & 4) ? 'overcharge' : (pd.bf & 8) ? 'bind' : (pd.bf & 2) ? 'barbed' : cast && now / 1000 - cast.t < 0.55 ? cast.s : ''); // the power they have ready colours their weapon, so you can see it coming
       setPower(ent.gun, pd.am === 0 ? -1 : readyAt(now / 1000 - (shotAt.get(pd.id) ?? -99)), id ? skillCss(id) : null, now); }
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id), hurtAt: hurtAt.has(pd.id) ? hurtAt.get(pd.id).t : undefined, hurtFrom: hurtAt.has(pd.id) ? hurtAt.get(pd.id).from : 1, hurtSide: hurtAt.has(pd.id) ? hurtAt.get(pd.id).side : 0 });
+    { const h = ent.hit ||= {}; h.model = pd.md; h.x = s.x; h.y = s.y; h.z = s.z; h.yaw = s.yaw; h.pitch = s.pit; h.vx = s.vx || 0; h.vz = s.vz || 0; h.ck = s.ck || 0; } // what a shot can hit is this, on the server as here
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ck: s.ck || 0, floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id), hurtAt: hurtAt.has(pd.id) ? hurtAt.get(pd.id).t : undefined, hurtFrom: hurtAt.has(pd.id) ? hurtAt.get(pd.id).from : 1, hurtSide: hurtAt.has(pd.id) ? hurtAt.get(pd.id).side : 0 });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
-    ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
+    ent.group.visible = !!pd.a && s.a !== 0 && !(kc && pd.id === kc.killer); // (s.a: alive at the moment being drawn, not standing up again where they fell)
     ent.group.position.set(s.x, s.y, s.z);
     if (pd.dcy) { if (!ent.born) ent.born = now; if (now - ent.born < 450) ent.group.visible = ((now - ent.born) / 55 | 0) % 2 === 0; ent.sprite.visible = false; ent.group.rotation.y = s.yaw; ent.group.scale.set(1, 1, 1); ent.shield.visible = false; ent.bound.visible = false; continue; }
     ent.group.rotation.y = s.yaw;
@@ -2696,8 +2696,8 @@ function render(dt, now) {
   const decay = Math.exp(-12 * dt);
   errOff.x *= decay; errOff.y *= decay; errOff.z *= decay;
   if (meAlive && !spec) {
-    eyeCur += (eyeH(me) - eyeCur) * Math.min(1, dt * 16);
-    camera.position.set(me.x + errOff.x, me.y + eyeCur + errOff.y, me.z + errOff.z);
+    shown.f = clamp(acc / DT, 0, 1); const e = eyeAt(me, shown.f); // the world moves in 60 steps a second, the picture as often as your screen can: drawn in between, every frame is a new one
+    camera.position.set(e.x + errOff.x, e.y + errOff.y, e.z + errOff.z);
     camera.rotation.set(pitch, yaw, 0);
     gun.visible = !gun.userData.hudHide;
   } else if (spec && sp2.free) {

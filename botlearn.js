@@ -6,7 +6,7 @@
 //  - The observer: during real matches with people it collects anonymised aggregate numbers (no names, no accounts) and, slowly,
 //    moves the brain towards how people play (an exponential moving average, every number clamped to a sane range).
 //  - game.js reads the brain through paramsFor() and heatGoal(); changing a number changes how bots play.
-import { SPELLS, BOT_NEAR, BOT_FAR, BOT_REACT, HEAD_Y, rayWalls, eyeH } from './sim.js';
+import { SPELLS, BOT_NEAR, BOT_FAR, BOT_REACT, rayWalls, eyeH } from './sim.js';
 import { MAPS } from './maps.js';
 
 export const BRAIN_VERSION = 1;

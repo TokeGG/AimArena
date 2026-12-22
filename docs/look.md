@@ -53,6 +53,12 @@ Team blue and red are used only for teams: name plate, ring on the sand, outline
 - Players stand out from every background at full range.
 - Your own weapon stays clear of the crosshair.
 
+## Hits
+
+What you see is what you hit. `hitshape.js` is the body of each god as rounded rods (head, torso, shoulders, arms) and a block for the stride of the legs, placed by nine joints measured on the real models for standing, running every way, crouching and looking up and down. Server and browser use the same routine (`rayPlayer` in `sim.js`). `test/hitshape.mjs` shoots at points taken from the skin of every god in every movement; 96% or more must count.
+
+A shot is judged from the picture you clicked on: your eye between two steps (`eyeAt`, sent as `sf`), your aim at the click, and the others as they stood at the moment you were being shown (`vt`), turned, leaning and half crouched as drawn (`rewound` in `game.js`). A new god or a skin that changes the body has to keep these proportions, or be measured and added. In the dev panel "Show hit volumes" draws the shape as dots.
+
 ## Running it on your own computer
 
 `node scripts/dev.mjs`, then http://localhost:3200. You are always signed in there as the owner, so the dev panel is at hand. That works only on this computer and never on a hosted server (`localOwnerFor` in `server.js`, `test/localowner.mjs`).
