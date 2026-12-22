@@ -213,8 +213,7 @@ export function createAuth(store) {
         await loadIndex();
         await store.set(b, JSON.stringify(rec));
         if (a !== b) {
-          const hud = await store.get(`hud:${a.slice(2)}`);
-          if (hud) { await store.set(`hud:${b.slice(2)}`, hud); await store.del(`hud:${a.slice(2)}`); }
+          for (const k of ['hud', 'hud2']) { const hud = await store.get(`${k}:${a.slice(2)}`); if (hud) { await store.set(`${k}:${b.slice(2)}`, hud); await store.del(`${k}:${a.slice(2)}`); } }
           known.delete(a.slice(2)); known.add(b.slice(2));
           await serialise('idx', async () => { await store.set('idx:users', JSON.stringify([...known])); });
           await store.del(a);

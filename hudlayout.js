@@ -6,14 +6,14 @@
 // recoil, support hand, colours). The nameplates over heads have their own visual editor with separate profiles for you, allies and enemies.
 // Saved in this browser and on the account for signed-in players. Staff with the "HUD default for everyone" power can publish the layout, the
 // nameplates and the skin for everyone (everyone's parts they never touched follow it).
-const KEY = 'aimarena.hudlayout.v2';
-const KEY_V1 = 'aimarena.hudlayout.v1';
+// Layouts, skins and nameplates made for Aim Arena's display do not fit this one (its weapon sat lower and its panels were smaller), so Theomachy keeps its own under new names and leaves the old ones alone.
+export const KEY = 'theomachy.hudlayout.v1';
 const GRID_KEY = 'aimarena.hudgrid.v1';
-const SKIN_KEY = 'aimarena.hudskin.v1';
-const PLATE_KEY = 'aimarena.plates.v1';
+const SKIN_KEY = 'theomachy.hudskin.v1';
+const PLATE_KEY = 'theomachy.plates.v1';
 const PLATE_UI_KEY = 'aimarena.plates.ui.v1';
 const TOUR_KEY = 'aimarena.hudtour.v1';
-const DEF_CACHE = 'aimarena.hudDefault';
+const DEF_CACHE = 'theomachy.hudDefault';
 
 /** [id, label, flags]: box = free width and height; fixed = cannot be moved (the crosshair must stay where the shots go); size = resized by scale only;
  *  vm = the 3D gun and hands; virt = only has options (no place of its own). */
@@ -376,9 +376,9 @@ let editing = false, refreshAll = () => {}, editApi = null;
 let skin = 'classic';
 let grid = { show: false, snap: true, size: 16, elems: true };
 {
-  const raw = lsGet(KEY) || lsGet(KEY_V1);
+  const raw = lsGet(KEY);
   try { layout = cleanMap(JSON.parse(raw || '{}')); } catch { layout = {}; }
-  if (lsGet(KEY_V1) && !lsGet(KEY)) lsSet(KEY, JSON.stringify(layout)); // old pixel layouts become fractions once
+  if (raw) lsSet(KEY, JSON.stringify(layout)); // pixel places become fractions, unknown parts go
   hadOwn = Object.keys(layout).length > 0;
   ownPlates = cleanPlateMap(jget(PLATE_KEY, {}));
   const s = lsGet(SKIN_KEY); if (s && SKINS.some((x) => x.id === s)) skin = s;

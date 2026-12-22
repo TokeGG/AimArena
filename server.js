@@ -179,7 +179,7 @@ const tuneReady = (async () => { try {
 let maint = { on: false, text: '' };
 let notes = []; // { id, by, text, at, done }
 let suggestions = []; // { id, by, text, at }
-let hudDefault = null;
+let hudDefault = null; // saved as cfg:hudlayout2, a player's own as hud2:<name>; without the 2 are the ones made for Aim Arena's display
 let proposals = []; // { id, by, at, title, tune, rules, nums, status:'open'|'applied'|'rejected', note }
 let numsTune = {}; // per-skill number fields changed in the dev panel (sim.js SPELL_FIELDS)
 const BASE_BOT_LEVELS = JSON.parse(JSON.stringify(BOT_LEVELS));
@@ -191,7 +191,7 @@ const staffReady = (async () => {
   await get('cfg:suggestions', (j) => { if (Array.isArray(j)) suggestions = j.slice(-200); });
   await get('cfg:proposals', (j) => { if (Array.isArray(j)) proposals = j.slice(-100); });
   await get('cfg:nums', (j) => { if (j && typeof j === 'object') { numsTune = j; if (typeof SIM.applyNums === 'function') try { SIM.applyNums(j); } catch { /* sim without it */ } } });
-  await get('cfg:hudlayout', (j) => { hudDefault = cleanHud(j); });
+  await get('cfg:hudlayout2', (j) => { hudDefault = cleanHud(j); });
   await get('cfg:botlevels', (j) => applyBotLevels(j));
   await get('cfg:botnames', (j) => setBotNames(j));
 })();
@@ -521,7 +521,7 @@ async function handleAdmin(req, res, route) {
   if (route === '/api/admin/hudlayout' && req.method === 'POST') {
     const b = await readJson(req, 16384);
     hudDefault = b.layout === null ? null : cleanHud(b.layout);
-    await saveKey('cfg:hudlayout', hudDefault);
+    await saveKey('cfg:hudlayout2', hudDefault);
     mod.add({ kind: 'hud', who: actor, detail: hudDefault ? 'new HUD default for everyone' : 'HUD default cleared' });
     return sendJson(res, 200, { ok: true, layout: hudDefault });
   }
@@ -884,10 +884,10 @@ async function handleApi(req, res, route) {
         const b = await readJson(req, 32768);
         const layout = b.layout === null ? null : cleanHud(b.layout) || {};
         const style = b.style && typeof b.style === 'object' && !Array.isArray(b.style) && JSON.stringify(b.style).length < 12000 ? b.style : null;
-        await store.set(`hud:${u.username.toLowerCase()}`, JSON.stringify({ layout, style }));
+        await store.set(`hud2:${u.username.toLowerCase()}`, JSON.stringify({ layout, style }));
         return sendJson(res, 200, { ok: true });
       }
-      let h = null; try { h = JSON.parse((await store.get(`hud:${u.username.toLowerCase()}`)) || 'null'); } catch { h = null; }
+      let h = null; try { h = JSON.parse((await store.get(`hud2:${u.username.toLowerCase()}`)) || 'null'); } catch { h = null; }
       return sendJson(res, 200, { ok: true, layout: h ? h.layout : undefined, style: h ? h.style : undefined, has: !!h });
     }
     if (route === '/api/hudlayout' && req.method === 'GET') { await staffReady; return sendJson(res, 200, { ok: true, layout: hudDefault }); }

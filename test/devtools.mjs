@@ -39,7 +39,7 @@ assert.deepEqual((await pt2.report()).top.map((r) => r.name).sort(), ['alice', '
 const auth = createAuth(store);
 assert.equal(usernameError('good_name'), ''); assert.ok(usernameError('ab')); assert.ok(usernameError('adminfoo')); assert.ok(usernameError('has space'));
 await auth.signup('Carol', 'secret1'); await auth.signup('Dave', 'secret2');
-await store.set('hud:carol', '{"layout":1}');
+await store.set('hud:carol', '{"layout":1}'); await store.set('hud2:carol', '{"layout":2}');
 assert.equal((await auth.rename('carol', 'ab')).ok, false);          // too short
 assert.equal((await auth.rename('carol', 'admin1')).ok, false);      // reserved
 assert.equal((await auth.rename('carol', 'dave')).error, 'Username taken');
@@ -47,7 +47,7 @@ assert.equal((await auth.rename('nobody', 'zed')).ok, false);
 const r = await auth.rename('carol', 'Caroline'); assert.equal(r.ok, true);
 assert.equal(await auth.getUser('carol'), null);
 assert.equal((await auth.getUser('caroline')).username, 'Caroline');
-assert.equal(await store.get('hud:carol'), null); assert.equal(await store.get('hud:caroline'), '{"layout":1}');
+assert.equal(await store.get('hud:carol'), null); assert.equal(await store.get('hud:caroline'), '{"layout":1}'); assert.equal(await store.get('hud2:carol'), null); assert.equal(await store.get('hud2:caroline'), '{"layout":2}');
 assert.equal((await auth.login('Caroline', 'secret1')).ok, true);     // same password
 assert.equal((await auth.login('carol', 'secret1')).ok, false);
 assert.equal((await auth.rename('Caroline', 'CAROLINE')).ok, true);   // changing only the case is fine
