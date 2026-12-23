@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.31.2",
+  "date": "2026-12-23",
+  "at": "2026-12-23T15:07:09Z",
+  "title": "Calm between rounds",
+  "changes": [
+   "The arena no longer jumps to and fro during the countdown of a new round.",
+   "Every round starts with you looking into the arena, whatever you looked at when the last one ended."
+  ]
+ },
+ {
   "version": "0.31.1",
   "date": "2026-12-23",
   "at": "2026-12-23T14:57:16Z",

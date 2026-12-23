@@ -2,7 +2,7 @@
 // sides. Then the moment and the place a shot is judged from.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { rayPlayer, stepPlayer, eyeAt, headOf, MODELS, EYE_H, CROUCH_EYE, DT, useMap } from '../sim.js';
+import { rayPlayer, stepPlayer, eyeAt, placed, headOf, MODELS, EYE_H, CROUCH_EYE, DT, useMap } from '../sim.js';
 import { Room } from '../game.js';
 import { SKINS } from '../skins.js';
 
@@ -35,6 +35,10 @@ useMap('colosseum');
   assert.ok(Math.abs(b.x - p.x) < 1e-9 && b.x - a.x > 0.1, 'between the last two steps'); assert.ok(Math.abs(m.x - (a.x + b.x) / 2) < 1e-9); assert.ok(Math.abs(b.y - EYE_H) < 1e-6);
   // crouching: the eye goes down over a few steps, the same way for the server and for your picture
   stepPlayer(p, { ...run, crouch: true }, DT); const y1 = eyeAt(p, 1).y; assert.ok(y1 < EYE_H - 0.03 && y1 > CROUCH_EYE + 0.1, `one step into a crouch the eye is at ${y1.toFixed(2)}`); for (let i = 0; i < 40; i++) stepPlayer(p, { ...run, crouch: true }, DT); assert.ok(Math.abs(eyeAt(p, 1).y - CROUCH_EYE) < 0.01);
+}
+{ // put back on the spawn: the eye is there and nowhere between it and where they fell
+  const p = { x: 0, y: 0, z: 20, vx: 0, vy: 0, vz: 0, dvx: 0, dvz: 0, dashT: 0 }; for (let i = 0; i < 9; i++) stepPlayer(p, { mx: 1, mz: 0, yaw: 0, jump: false, crouch: false }, DT);
+  p.x = -3; p.y = 0; p.z = -18; placed(p); for (const f of [0, 0.3, 0.7, 1]) { const e = eyeAt(p, f); assert.deepEqual([e.x, e.z], [-3, -18]); assert.ok(Math.abs(e.y - EYE_H) < 1e-9); }
 }
 {
   const r = new Room(2, 'colosseum'), s = r.players.find((q) => q.team === 0); for (const q of r.players) { q.isBot = false; q.x = q.team ? 3 : -3; q.z = -18; } r.phase = 'live'; r.phaseT = 0; r.roundT = 999; s.alive = true; s.x = 0; s.z = 18; s.y = 0; let seq = 0; const inp = (o) => ({ seq: ++seq, mx: 1, mz: 0, yaw: 0, pitch: 0, jump: false, crouch: false, shoot: false, q: false, e: false, r: false, vt: r.tick, ...o });

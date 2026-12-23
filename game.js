@@ -4,7 +4,7 @@ import {
   LOADOUT_BUDGET, loadoutCost, resolveWalls, unstick, PLAYER_R, num,
   WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT, HAZARD_DPS,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
-  eyeAt, headOf,
+  eyeAt, placed, headOf,
   WALLS, HAZARDS, DEFAULT_MAP, MAPS, useMap, sanitizeLook, encodeLook, randomLook, stepPlayer, keepInArena, lookDir, rayWalls, rayWorld, rayPlayer, spawnPoint, spawnHeight, ffaSpawn, ffaSpawnCount,
   setGateTime, hasGates, gatesOpen, gatesOpenAt,
 } from './sim.js';
@@ -344,7 +344,7 @@ export class Room {
       p.respawnT = 0;
       p.x = sp.x; p.y = spawnHeight(sp.x, sp.z); p.z = sp.z;
       unstick(p); // a spawn point that a wider body (Body radius rule) or an edited map puts inside cover
-      p.vx = p.vy = p.vz = 0; p.crouch = false; p.ck = 0; p.eye = null; p.eh = p.px = p.py = p.pz = undefined;
+      p.vx = p.vy = p.vz = 0; p.crouch = false; p.ck = 0; p.eye = null; placed(p);
       p.dvx = p.dvz = 0; p.dashT = 0;
       p.yaw = sp.yaw; p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
       if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp; // live Max health rule
@@ -433,7 +433,7 @@ export class Room {
     const c = this.ffaPlace(p);
     p.x = c.x; p.y = spawnHeight(c.x, c.z); p.z = c.z;
     unstick(p);
-    p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false; p.ck = 0; p.eye = null; p.eh = p.px = p.py = p.pz = undefined;
+    p.vx = p.vy = p.vz = 0; p.dvx = p.dvz = 0; p.dashT = 0; p.crouch = false; p.ck = 0; p.eye = null; placed(p);
     p.yaw = Math.atan2(c.x, c.z); p.pitch = 0; p.spawnTick = this.tick; p.dyawHist.length = 0;
     if (MODELS[p.model]) p.maxHp = MODELS[p.model].hp;
     p.hp = p.maxHp; p.alive = true; p.fireCd = 0; p.ammo = SHOT_LIMIT;
