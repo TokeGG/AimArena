@@ -29,7 +29,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.31.0';
+const CLIENT_VERSION = '0.31.1';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -2491,7 +2491,7 @@ function localShot(rider, aim, eye) {
   const start = viewTip([ex + rx * 0.25 + dx * 0.7, ey - 0.22 + dy * 0.7, ez + rz * 0.25 + dz * 0.7]);
   const with_ = rider || ((meBf & 4) ? 'overcharge' : (meBf & 8) ? 'bind' : (meBf & 2) ? 'barbed' : '');
   if (with_ === 'overcharge') overShot2(start, ex + dx * t, ey + dy * t, ez + dz * t);
-  const lk = effLook(); throwShot(scene, godOf(lk.model), with_ ? skillCss(with_) : shotColor(lk), start, [ex + dx * t, ey + dy * t, ez + dz * t], { big: with_ === 'bind' || with_ === 'overcharge', stick: endsOnStone([ex, ey, ez], [ex + dx * t, ey + dy * t, ez + dz * t]) });
+  const lk = effLook(); throwShot(scene, godOf(lk.model), with_ ? skillCss(with_) : shotColor(lk), start, [ex + dx * t, ey + dy * t, ez + dz * t], { mine: true, big: with_ === 'bind' || with_ === 'overcharge', stick: endsOnStone([ex, ey, ez], [ex + dx * t, ey + dy * t, ez + dz * t]) });
   throwAt = performance.now(); flashT = 0.04;
   SFX.shot(1, godOf(lk.model));
 }
@@ -2816,7 +2816,7 @@ function render(dt, now) {
 /** Advance and expire the one-shot effects (kill effects, rings, ...). Runs in the menu too, so a kill effect picked in the character screen plays and ends. */
 let shotsWere = 0;
 function tickEffects(now) {
-  if (Number.isFinite(now)) { const d = clamp((now - shotsWere) / 1000, 0, 0.1); tickShots(now, d); tickPowers(now, d); shotsWere = now; } else { clearPowers(); dropRopes(); }
+  if (Number.isFinite(now)) { const d = clamp((now - shotsWere) / 1000, 0, 0.1); tickShots(now, d, camera); tickPowers(now, d); shotsWere = now; } else { clearPowers(); dropRopes(); }
   for (let i = effects.length - 1; i >= 0; i--) {
     const e = effects[i];
     const f = (now - e.t0) / e.dur;
