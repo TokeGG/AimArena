@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.31.1",
+  "date": "2026-12-23",
+  "at": "2026-12-23T14:57:16Z",
+  "title": "A clear view of your target",
+  "changes": [
+   "Your own shots no longer cover what you aim at. For you they are slim and gone in a moment, and they fade towards the crosshair. This counts for all five gods and for charged shots. Everyone else still sees them in full.",
+   "Your shot stays on your hand while you move, so you no longer run into your own bolt."
+  ]
+ },
+ {
   "version": "0.31.0",
   "date": "2026-12-23",
   "at": "2026-12-23T00:36:02Z",

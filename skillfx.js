@@ -243,8 +243,8 @@ export function skillMuzzle(id, sx, sy, sz) {
   glow(sx, sy, sz, lerpC(col, 0xffffff, 0.5), 0.5 * s, 0.14, alp(id, 0.8), 0.1);
   burst(id, sx, sy, sz, 6, 1.6, 0.8, 0.045, 0.3, 4);
 }
-/** Overcharge: your next shot leaves the weapon wrapped in lightning. */
-export function overShot(sx, sy, sz, ex, ey, ez) { const id = 'overcharge'; for (let j = 0; j < 2; j++) streak(0, cOf(id), [sx, sy, sz], [ex, ey, ez], { width: 1.1, gain: alp(id, 0.9), amp: 0.4, thin: 1 }); }
+/** Overcharge: your next shot leaves the weapon wrapped in lightning. Only you see this one, so it keeps clear of your aim. */
+export function overShot(sx, sy, sz, ex, ey, ez) { const id = 'overcharge'; for (let j = 0; j < 2; j++) streak(0, cOf(id), [sx, sy, sz], [ex, ey, ez], { mine: true, width: 0.45, life: 0.5, gain: alp(id, 0.9), amp: 0.12, thin: 1 }); }
 
 // ------------------------------------------------------------------ rope (grapple)
 const ropes = new Map(); // player id -> { x, y, z (the hook), t0, obj }

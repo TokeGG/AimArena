@@ -65,7 +65,7 @@ Team blue and red are used only for teams: name plate, ring on the sand, outline
 - What you see matches what you can hit: pillars and walls keep the exact shape the server uses (`test/pillars.mjs`).
 - Team maps stay point-mirrored.
 - Players stand out from every background at full range.
-- Your own weapon stays clear of the crosshair.
+- Your own weapon stays clear of the crosshair. So does your own shot: `mine` in `godshots.js` makes it slim, short and dim round the crosshair for you alone (`test/shots.mjs`).
 
 ## Hits
 

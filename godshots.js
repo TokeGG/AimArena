@@ -9,12 +9,14 @@ export const styleOf = (god) => Math.max(0, GODS.indexOf(god));
 const ARROW_SPEED = 170, SPEED = 330; // metres a second: across the arena in under a tenth of a second, so the picture never lags behind the hit
 const LIFE = [0.26, 0.6, 0.42, 0.62, 0.7, 0.45]; // how long the trail hangs in the air
 const WIDTH = [0.6, 0.36, 0.34, 0.42, 0.42, 0.42]; // half width of the ribbon (metres); most of it is glow
+// Your own shot, seen by you: you look almost straight down it, so all its light would pile up on what you aim at. It is slim and gone in a moment, and fades towards the crosshair (uMine). Others see it in full.
+const MINE = { life: [0.42, 0.36, 0.4, 0.36, 0.34, 0.4], width: [0.3, 0.55, 0.5, 0.45, 0.45, 0.5], amp: 0.22 };
 const SEG = 72;
 
 const VERT = `
 ${CLOUD_GLSL}
 attribute vec2 aSt; // along 0..1, across -1..1
-uniform vec3 uA, uB; uniform float uTime, uAge, uWidth, uSeed, uAmp, uHeld, uLen, uThin, uSpd; uniform int uStyle;
+uniform vec3 uA, uB; uniform float uTime, uAge, uWidth, uSeed, uAmp, uHeld, uLen, uThin, uSpd, uMine; uniform int uStyle;
 varying float vS, vYw, vW, vD, vTau, vPast, vNear;
 float h1(float n) { return fract(sin(n * 127.1 + uSeed * 311.7) * 43758.5453); }
 float jag(float x) { float i = floor(x), f = x - i; return mix(h1(i), h1(i + 1.0), f) * 2.0 - 1.0; }
@@ -39,6 +41,7 @@ void main() {
   float near = distance(cameraPosition, p); vNear = 1.0;
   if (uHeld < 0.5) { // thin where it leaves the hand, so it never covers the aim; and never wider on the screen than three metres away: a shot that hits you or passes your head would be a sheet over half the picture
     w *= min(mix(1.0, mix(0.22, 1.0, smoothstep(0.0, 5.0, vD)), uThin), clamp(near / 3.0, 0.0, 1.0)); vNear = smoothstep(0.1, 0.8, near);
+    if (uMine > 0.5) { float off = length(cross(normalize(p - cameraPosition), normalize(b - cameraPosition))); vNear *= mix(0.1, 1.0, smoothstep(0.015, 0.09, off)); } // about one to five degrees off the crosshair
   }
   vec3 side = cross(dir, cameraPosition - p); side = length(side) < 1e-5 ? u : normalize(side);
   p += side * aSt.y * w; vW = w; vYw = aSt.y * w; // (divided again for every dot: a ribbon that gets wider would otherwise bend at each of its pieces)
@@ -105,7 +108,7 @@ function ribbon(style, color, held) {
   const m = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation, // light over the picture, with a little body so it also shows against the sky
-    uniforms: { uCloud: CLOUDS, uThin: { value: 1 }, uSpd: { value: SPEED }, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uCol: { value: new THREE.Color(color) }, uTime: clock, uAge: { value: 0 }, uLife: { value: LIFE[style] }, uWidth: { value: WIDTH[style] }, uSeed: { value: Math.random() }, uAmp: { value: 0.3 }, uHeld: { value: held ? 1 : 0 }, uGain: { value: 1 }, uLen: { value: 1 }, uStyle: { value: style } },
+    uniforms: { uCloud: CLOUDS, uThin: { value: 1 }, uMine: { value: 0 }, uSpd: { value: SPEED }, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uCol: { value: new THREE.Color(color) }, uTime: clock, uAge: { value: 0 }, uLife: { value: LIFE[style] }, uWidth: { value: WIDTH[style] }, uSeed: { value: Math.random() }, uAmp: { value: 0.3 }, uHeld: { value: held ? 1 : 0 }, uGain: { value: 1 }, uLen: { value: 1 }, uStyle: { value: style } },
   });
   m.uniforms.uCol.value.convertLinearToSRGB(); // the ribbon writes screen colours
   const me = new THREE.Mesh(strip, m); me.frustumCulled = false; me.renderOrder = 12; return me;
@@ -119,11 +122,11 @@ function fly(style, color, a, b, o = {}) {
   if (!r) { r = ribbon(style, color, false); host.add(r); } else r.visible = true;
   const u = r.material.uniforms; u.uStyle.value = style; u.uCol.value.set(color).convertLinearToSRGB(); u.uA.value.copy(a); u.uB.value.copy(b); u.uLen.value = Math.max(0.05, a.distanceTo(b));
   u.uSeed.value = Math.random(); u.uAge.value = 0; u.uLife.value = LIFE[style] * (o.life || 1); u.uWidth.value = WIDTH[style] * (o.width || 1); u.uAmp.value = o.amp ?? 0.24; u.uThin.value = o.thin ?? 1; u.uSpd.value = style === 5 ? ARROW_SPEED : SPEED; // an arrow can be followed with the eye
-  u.uGain.value = o.gain || 1;
-  live.push({ r, age: -(o.delay || 0), end: u.uLen.value / u.uSpd.value + u.uLife.value, landed: !o.land, land: o.land });
+  u.uGain.value = o.gain || 1; u.uMine.value = o.mine ? 1 : 0;
+  live.push({ r, age: -(o.delay || 0), end: u.uLen.value / u.uSpd.value + u.uLife.value, landed: !o.land, land: o.land, mine: !!o.mine, off: null });
   r.visible = !o.delay;
 }
-const _d = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3(), rnd = Math.random;
+const _d = new THREE.Vector3(), _u = new THREE.Vector3(), _v = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3(), _eq = new THREE.Quaternion(), rnd = Math.random;
 // ---- Artemis's arrows: a birch shaft with a silver head and three grey feathers, one on the bow, one in the air, some left standing in the wall
 let arrowGeo = null;
 function arrowGeometry() { // its nock is the origin, it points along -Z
@@ -155,15 +158,15 @@ export function streak(style, color, from, to, o = {}) {
   const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to); if (a.distanceTo(b) < 0.03) return; fly(style, color, a, b, { thin: 0, ...o });
 }
 /**
- * Draw one shot. from / to: [x, y, z]. o.big: an over-charged or binding shot (wider and brighter). o.hit: it struck a player.
+ * Draw one shot. from / to: [x, y, z]. o.big: an over-charged or binding shot (wider and brighter). o.mine: you threw it, so it stays out of your own aim.
  */
 export function throwShot(scene, god, color, from, to, o = {}) {
   if (host !== scene) { host = scene; free.length = 0; live.length = 0; }
   const style = styleOf(god), a = new THREE.Vector3(...from), b = new THREE.Vector3(...to), len = a.distanceTo(b); if (len < 0.05) return;
   if (style === 5) looseArrow(from, to, color, o.stick);
-  const k = o.big ? 1.7 : 1;
-  fly(style, color, a, b, { width: k, life: o.big ? 1.3 : 1, gain: o.big ? 1.25 : 1, amp: Math.min(0.3, len * 0.045) * k, land: () => landing(style, color, b, _d.subVectors(a, b).normalize(), o.big) });
-  if (style === 0 && !fx.reduced) { // forks that leave the bolt and die in the air
+  const mine = !!o.mine, k = o.big ? (mine ? 1.25 : 1.7) : 1;
+  fly(style, color, a, b, { mine, width: k * (mine ? MINE.width[style] : 1), life: (o.big ? 1.3 : 1) * (mine ? MINE.life[style] : 1), gain: o.big && !mine ? 1.25 : 1, amp: Math.min(0.3, len * 0.045) * k * (mine ? MINE.amp : 1), land: () => landing(style, color, b, _d.subVectors(a, b).normalize(), o.big, mine) });
+  if (style === 0 && !fx.reduced && !mine) { // forks that leave the bolt and die in the air
     _d.subVectors(b, a).normalize(); _u.set(-_d.z, 0, _d.x).normalize(); _v.crossVectors(_d, _u);
     const n = Math.min(4, 1 + Math.floor(len / 7));
     for (let i = 0; i < n; i++) { const s = 0.2 + rnd() * 0.7, l = Math.min(2.6, len * 0.16) * (0.5 + rnd() * 0.7), t = rnd() * 6.283; _p.lerpVectors(a, b, s); _q.copy(_p).addScaledVector(_d, l).addScaledVector(_u, Math.cos(t) * l * 0.6).addScaledVector(_v, Math.sin(t) * l * 0.6); fly(0, color, _p, _q, { width: 0.7, gain: 0.8, amp: 0.16, delay: (s * len) / SPEED, life: 0.8 }); }
@@ -171,26 +174,28 @@ export function throwShot(scene, god, color, from, to, o = {}) {
 }
 const bit = (mode, x, y, z, vx, vy, vz, life, s0, s1, col, a) => { const i = spawn(mode === M.SMOKE, mode, x, y, z, vx, vy, vz, life, s0, s1, col, a); return i; };
 /** Where a shot lands: `n` points back to the thrower. */
-function landing(style, color, p, n, big) {
-  const col = new THREE.Color(color).getHex(), x = p.x + n.x * 0.06, y = p.y + n.y * 0.06, z = p.z + n.z * 0.06, k = (big ? 1.5 : 1), many = Math.round((fx.reduced ? 4 : 12) * (fx.dens || 1) * k);
-  let i = bit(M.GLOW, x, y, z, 0, 0, 0, 0.16, 0.95 * k, 0.3, col, 0.9); if (i >= 0) fx.add.prm[i] = 1.8;
-  i = bit(M.GLOW, x, y, z, 0, 0, 0, 0.09, 0.4 * k, 0.1, 0xffffff, 0.95); if (i >= 0) fx.add.prm[i] = 1.4;
+function landing(style, color, p, n, big, mine) {
+  const col = new THREE.Color(color).getHex(), x = p.x + n.x * 0.06, y = p.y + n.y * 0.06, z = p.z + n.z * 0.06, k = (big ? 1.5 : 1) * (mine ? 0.45 : 1), many = Math.round((fx.reduced ? 4 : mine ? 9 : 12) * (fx.dens || 1) * (big ? 1.5 : 1)), light = mine ? 0.45 : 1;
+  let i = bit(M.GLOW, x, y, z, 0, 0, 0, mine ? 0.1 : 0.16, 0.95 * k, 0.3 * k, col, 0.9 * light); if (i >= 0) fx.add.prm[i] = 1.8;
+  i = bit(M.GLOW, x, y, z, 0, 0, 0, 0.09, 0.4 * k, 0.1 * k, 0xffffff, 0.95 * light); if (i >= 0) fx.add.prm[i] = 1.4;
   const G = [3, 9, 1.5, -1.2, -0.7, 0.8][style], SP = [4.5, 3.4, 3, 2.2, 1.4, 2.6][style], LF = [0.3, 0.55, 0.45, 0.7, 0.9, 0.7][style], SZ = [0.09, 0.1, 0.08, 0.13, 0.17, 0.07][style];
   for (let j = 0; j < many; j++) {
     const vx = n.x * SP * rnd() + (rnd() - 0.5) * SP * 1.3, vy = n.y * SP * rnd() + (rnd() - 0.35) * SP, vz = n.z * SP * rnd() + (rnd() - 0.5) * SP * 1.3;
     const q = bit(style === 0 ? M.SHARD : M.GLOW, x, y, z, vx, vy, vz, LF * (0.5 + rnd() * 0.7), SZ * (0.7 + rnd()) * k, SZ * 0.2, rnd() < 0.35 ? 0xffffff : col, 0.95);
     if (q >= 0) { fx.add.grav[q] = G; if (style === 0) { fx.add.asp[q] = 3; fx.add.rot[q] = rnd() * 6.28; } }
   }
-  if (style === 1 || style === 3 || style === 4) for (let j = 0; j < 3; j++) { const q = bit(M.SMOKE, x, y, z, n.x + (rnd() - 0.5), 0.5 + rnd() * 0.5, n.z + (rnd() - 0.5), 0.7, 0.25, 0.8 * k, [0, 0xa8d8dc, 0, 0x2a221e, 0x3a2f55][style], 0.3); if (q >= 0) fx.smoke.fi[q] = 0.12; }
+  if (!mine && (style === 1 || style === 3 || style === 4)) for (let j = 0; j < 3; j++) { const q = bit(M.SMOKE, x, y, z, n.x + (rnd() - 0.5), 0.5 + rnd() * 0.5, n.z + (rnd() - 0.5), 0.7, 0.25, 0.8 * k, [0, 0xa8d8dc, 0, 0x2a221e, 0x3a2f55][style], 0.3); if (q >= 0) fx.smoke.fi[q] = 0.12; }
   if (style === 2 || style === 5) { const q = bit(M.RING, x, y, z, 0, 0, 0, 0.3, 0.2, 1.3 * k, col, 0.7); if (q >= 0) fx.add.prm[q] = 0.06; }
 }
-/** Once a frame, in a match and in the menu. */
-export function tickShots(now, dt) {
+/** Once a frame, in a match and in the menu. `eye`: the camera; your own trails stay on your hand while you move, or you would run into them. */
+export function tickShots(now, dt, eye) {
   clock.value = (now / 1000) % 1000;
   for (let i = flying.length - 1; i >= 0; i--) if (!tickArrow(flying[i], dt)) { const o = flying[i].o; o.parent?.remove(o); quiver.push(o); flying.splice(i, 1); }
   for (let i = live.length - 1; i >= 0; i--) {
     const s = live[i]; s.age += dt; if (s.age < 0) continue;
-    s.r.visible = true; const u = s.r.material.uniforms; u.uAge.value = Math.max(s.age, 0.012);
+    s.r.visible = true; const u = s.r.material.uniforms;
+    if (s.mine && eye) { if (!s.off) s.off = u.uA.value.clone().sub(eye.position).applyQuaternion(_eq.copy(eye.quaternion).invert()); else { u.uA.value.copy(s.off).applyQuaternion(eye.quaternion).add(eye.position); u.uLen.value = Math.max(0.05, u.uA.value.distanceTo(u.uB.value)); } }
+    u.uAge.value = Math.max(s.age, 0.012);
     if (!s.landed && s.age >= u.uLen.value / u.uSpd.value) { s.landed = true; s.land(); }
     if (s.age > s.end) { s.r.visible = false; free.push(s.r); live.splice(i, 1); }
   }
