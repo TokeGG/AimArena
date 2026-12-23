@@ -175,7 +175,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   assert.equal(p.maxHp, 150);
   // look sanitising: garbage in, valid look out
   const bad = sanitizeLook({ model: 'nope', helm: 99, shoulder: -1, back: 'x', mat: 1.5, c1: 'red', c2: '#GGGGGG', glow: '#ABCDEF' });
-  assert.deepEqual(bad, { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
+  assert.deepEqual(bad, { model: 'zeus', skin: '', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
   for (let i = 0; i < 200; i++) {
     const l = randomLook();
     assert.deepEqual(decodeLook(l.model, encodeLook(l)), l);
@@ -544,7 +544,7 @@ applyRules({ SHOT_LIMIT: 15 });
   assert.equal(levelFor(0), 1); assert.equal(levelFor(59), 1); assert.equal(levelFor(60), 2); assert.equal(levelFor(240), 3);
   assert.equal(levelFor(1e9), 30);
   for (let lv = 2; lv <= 30; lv++) assert.equal(levelFor(xpForLevel(lv)), lv);
-  const all = { model: 'athena', helm: 7, shoulder: 5, back: 6, mat: 7, fx: 7, gun: 9, c1: '#112233', c2: '#445566', glow: '#778899' };
+  const all = { model: 'athena', helm: 7, shoulder: 5, back: 6, mat: 7, fx: 7, gun: 9, skin: '', c1: '#112233', c2: '#445566', glow: '#778899' };
   const l1 = clampLook(all, 1);
   assert.deepEqual([l1.helm, l1.shoulder, l1.back, l1.mat, l1.fx], [DEFAULT_LOOK.helm, DEFAULT_LOOK.shoulder, DEFAULT_LOOK.back, DEFAULT_LOOK.mat, DEFAULT_LOOK.fx]);
   assert.equal(clampLook(all, 24).fx, 0, 'Smoke implosion needs level 25');

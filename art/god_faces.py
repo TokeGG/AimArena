@@ -1,7 +1,7 @@
 # Faces: the picture-to-3D generator leaves eyes and lips smudged on some gods. shot() takes a straight-on picture of the head's bare colours, art/face_draw.py sharpens it with the
 # picture generator (little enough freedom that every feature stays where the head has it), and face() puts the sharpened picture back on the head's texture.
 # exec after god_body.py and god_rig.py; body() there calls face() for every god with a picture in art/faces.
-FACE = {'athena': dict(x=.0, z=1.615, wide=.30), 'artemis': dict(x=.0, z=1.625, wide=.30)}   # the middle of the square picture and its width, metres, on the levelled body
+FACE = {'athena': dict(x=.0, z=1.615, wide=.30), 'athena2': dict(x=.0, z=1.615, wide=.30), 'artemis': dict(x=.0, z=1.625, wide=.30), 'artemis2': dict(x=.0, z=1.625, wide=.30)}   # the middle of the square picture and its width, metres, on the levelled body
 FACES = os.path.join(ROOT, 'art', 'faces')
 
 

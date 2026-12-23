@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.30.1'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.31.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -101,6 +101,7 @@ export let SLOW_FACTOR = 0.55;
 // Map layouts live in maps.js. The sim works on ONE "current" map at a time (WALLS / HAZARDS):
 // the server calls useMap(room.mapId) before it steps a room, the browser calls it once on join.
 import { rayBody, headOf } from './hitshape.js';
+import { skinFor, skinOpen, skinsOf } from './skins.js';
 import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, WALKWAY_MIN, RAMP_DIRS, cleanWallPiece } from './maps.js';
 import { gateFrac, gateBox, gateDoneAt } from './gate.js';
 export { gateFrac, gateBox, gateDoneAt };
@@ -574,21 +575,22 @@ export const LOOK_PARTS = {
 /** The colours behind LOOK_PARTS.gun; null = the god's own (MODELS[god].glow). */
 export const SHOT_COLORS = [null, '#ffcf4a', '#ff3040', '#3f9dff', '#ff8424', '#ff7fae', '#a66bff', '#86ff4a', '#eef4ff', '#5b43ff'];
 /** The colour of this player's shots. */
-export const shotColor = (look) => SHOT_COLORS[look.gun] || (MODELS[look.model] || MODELS[DEFAULT_MODEL]).glow;
+export const shotColor = (look) => SHOT_COLORS[look.gun] || skinFor(look.model, look.skin).shot || (MODELS[look.model] || MODELS[DEFAULT_MODEL]).glow;
 export const LOOK_PALETTES = {
   c1: ['#2b2f3a', '#8c939f', '#e8e6df', '#4b5a35', '#7a6a48', '#3d4e63', '#8a2b2b', '#b3782d', '#556b2f', '#1b1b1f', '#55616b', '#d6b24a'],
   c2: ['#14161c', '#3a3f4a', '#6b4a2a', '#7a1f24', '#1f3a5a', '#2a4a35', '#3a3326', '#b8bcc4', '#4b5a35', '#8c4a2a', '#222a2a', '#5a5f6b'],
   glow: ['#35e0ff', '#7dff6a', '#ff8a1f', '#ff3b5c', '#c27bff', '#ffe14a', '#ffffff', '#4a8bff'],
 };
 const HEX = /^#[0-9a-f]{6}$/i;
-export const DEFAULT_LOOK = { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
+export const DEFAULT_LOOK = { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, skin: '', c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
 const intIn = (v, n, d) => (Number.isInteger(v) && v >= 0 && v < n ? v : d);
 /** Any input -> a complete, valid look. */
 export function sanitizeLook(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const D = DEFAULT_LOOK;
+  const model = typeof r.model === 'string' && Object.hasOwn(MODELS, r.model) ? r.model : D.model;
   return {
-    model: typeof r.model === 'string' && Object.hasOwn(MODELS, r.model) ? r.model : D.model,
+    model, skin: skinFor(model, r.skin).id,
     helm: intIn(r.helm, LOOK_PARTS.helm.length, D.helm),
     shoulder: intIn(r.shoulder, LOOK_PARTS.shoulder.length, D.shoulder),
     back: intIn(r.back, LOOK_PARTS.back.length, D.back),
@@ -600,19 +602,20 @@ export function sanitizeLook(raw) {
     glow: typeof r.glow === 'string' && HEX.test(r.glow) ? r.glow.toLowerCase() : D.glow,
   };
 }
-/** Compact string sent in every snapshot: "helm,shoulder,back,mat,c1,c2,glow,fx,gun" (hex without #). */
-export const encodeLook = (l) => `${l.helm},${l.shoulder},${l.back},${l.mat},${l.c1.slice(1)},${l.c2.slice(1)},${l.glow.slice(1)},${l.fx},${l.gun}`;
+/** Compact string sent in every snapshot: "helm,shoulder,back,mat,c1,c2,glow,fx,gun,skin" (hex without #). */
+export const encodeLook = (l) => `${l.helm},${l.shoulder},${l.back},${l.mat},${l.c1.slice(1)},${l.c2.slice(1)},${l.glow.slice(1)},${l.fx},${l.gun},${l.skin}`;
 export function decodeLook(model, str) {
   const p = String(str || '').split(',');
   return sanitizeLook({
     model, helm: Number(p[0]), shoulder: Number(p[1]), back: Number(p[2]), mat: Number(p[3]),
-    c1: `#${p[4] || ''}`, c2: `#${p[5] || ''}`, glow: `#${p[6] || ''}`, fx: Number(p[7]), gun: Number(p[8]),
+    c1: `#${p[4] || ''}`, c2: `#${p[5] || ''}`, glow: `#${p[6] || ''}`, fx: Number(p[7]), gun: Number(p[8]), skin: p[9] || '',
   });
 }
 export function randomLook(rnd = Math.random) {
   const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const model = pick(Object.keys(MODELS)), dressed = rnd() < 0.35 ? pick(skinsOf(model).filter((q) => q.kind === 'statue' || q.kind === 'outfit')).id : ''; // bots show off a skin now and then
   return sanitizeLook({
-    model: pick(Object.keys(MODELS)),
+    model, skin: dressed,
     helm: Math.floor(rnd() * LOOK_PARTS.helm.length), shoulder: Math.floor(rnd() * LOOK_PARTS.shoulder.length),
     back: Math.floor(rnd() * LOOK_PARTS.back.length), mat: Math.floor(rnd() * LOOK_PARTS.mat.length), fx: Math.floor(rnd() * LOOK_PARTS.fx.length), gun: Math.floor(rnd() * LOOK_PARTS.gun.length),
     c1: pick(LOOK_PALETTES.c1), c2: pick(LOOK_PALETTES.c2), glow: pick(LOOK_PALETTES.glow),
@@ -634,8 +637,8 @@ export const LOOK_UNLOCK = {
 export const levelFor = (xp) => Math.min(MAX_LEVEL, 1 + Math.floor(Math.sqrt(Math.max(0, xp || 0) / 60)));
 export const xpForLevel = (lv) => (lv <= 1 ? 0 : (lv - 1) * (lv - 1) * 60);
 /** Swap any option the player has not unlocked yet for the default one. */
-export function clampLook(look, level) {
-  const l = sanitizeLook(look);
+export function clampLook(look, level, who = { level }) {
+  const l = sanitizeLook(look); if (!skinOpen(skinFor(l.model, l.skin), who)) l.skin = '';
   for (const k of Object.keys(LOOK_UNLOCK)) if (LOOK_UNLOCK[k][l[k]] > level) l[k] = DEFAULT_LOOK[k];
   return l;
 }

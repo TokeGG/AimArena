@@ -1,6 +1,7 @@
 // What a god holds: trident, spear, bident or bow (models/god-arms.pak, made in art/god_arms.py), and the power that burns on it. Zeus holds nothing: his power is in the hand itself.
 // In the hand's own frame the fist is the origin, the target is down -Z and up is +Y; a weapon file stands along +Y. HOLD leans it forward from there.
 // While the file loads a plain rod stands in; when it arrives the asset version bump rebuilds everything that holds one.
+import { dress } from './godskin.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fetchModel } from './modelpack.js';
@@ -47,7 +48,9 @@ export function loadGun() {
 /** Build a god's weapon. opts.view: held in front of your own eyes; opts.shadow: it casts shadows. userData.flash is the point the shot leaves from. */
 export function buildArm(god, color = '#9fdcff', opts = {}) {
   god = godOf(god); const H = HOLD[god], root = new THREE.Group(), inner = new THREE.Group(), part = arms && arms[god]; root.add(inner);
-  if (part) { const base = opts.view ? part.view ||= part.mat.clone() : part.mat, me = new THREE.Mesh(part.geo, base); /* your own view has other lights: with one material for both, three.js would work out its program again twice in every picture */ me.rotation.y = (H.turn || 0) * RAD; me.castShadow = !!opts.shadow; inner.add(me); if (H.pull) { me.material = bendy(base); root.userData.limbs = me.material.userData.bend; } }
+  if (part) { // a material of its own for every weapon: it wears its owner's skin, and yours is lit differently from the others
+    const base = H.pull ? bendy(part.mat) : part.mat.clone(), me = new THREE.Mesh(part.geo, base); if (H.pull) root.userData.limbs = base.userData.bend; dress(base, opts.look || { model: god }, true); me.rotation.y = (H.turn || 0) * RAD; me.castShadow = !!opts.shadow; inner.add(me);
+  }
   else if (god === 'zeus') loadGun();
   else { const me = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x3a2f28, roughness: 0.6 })); inner.add(me); loadGun(); }
   const power = weaponPower(god, color, H.from, H.tip[1]); inner.add(power);

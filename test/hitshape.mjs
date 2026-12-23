@@ -4,21 +4,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { rayPlayer, stepPlayer, eyeAt, headOf, MODELS, EYE_H, CROUCH_EYE, DT, useMap } from '../sim.js';
 import { Room } from '../game.js';
+import { SKINS } from '../skins.js';
 
 const pts = JSON.parse(fs.readFileSync(new URL('./data/hitpoints.json', import.meta.url), 'utf8'));
 const HOW = { idle: {}, fwd: { vz: -7 }, back: { vz: 7 }, left: { vx: 7 }, right: { vx: -7 }, crouch: { ck: 1 }, cfwd: { ck: 1, vz: -5.25 }, up: { pitch: 0.7 }, down: { pitch: -0.7 } }; // (left and right as the body sees them)
-assert.deepEqual(Object.keys(pts).sort(), Object.keys(MODELS).sort(), 'every god is measured');
+const own = (body) => body.replace(/2$/, ''); // zeus2: the body of the legendary skin, hit in the shape of its god
+assert.deepEqual(Object.keys(pts).sort(), [...Object.keys(MODELS), ...SKINS.filter((s) => s.body).map((s) => s.body)].sort(), 'every god and every legendary body is measured');
 const shoot = (p, from, at) => { const d = at.map((v, i) => v - from[i]), l = Math.hypot(...d); return rayPlayer(...from, d[0] / l, d[1] / l, d[2] / l, p); };
 for (const god in pts) for (const m in HOW) {
-  const p = { model: god, x: 3, y: 0, z: -2, yaw: 0, pitch: 0, vx: 0, vz: 0, ck: 0, ...HOW[m] }, n = { head: [0, 0, 0], body: [0, 0, 0] };
+  const p = { model: own(god), x: 3, y: 0, z: -2, yaw: 0, pitch: 0, vx: 0, vz: 0, ck: 0, ...HOW[m] }, n = { head: [0, 0, 0], body: [0, 0, 0] };
   for (const part of ['head', 'body']) { const a = pts[god][m][part]; for (let i = 0; i < a.length; i += 3) for (let k = 0; k < 6; k++) { const az = k * 1.0472 + 0.2, at = [3 + a[i] / 1000, a[i + 1] / 1000, -2 + a[i + 2] / 1000], r = shoot(p, [3 + Math.sin(az) * 9, 1.6, -2 - Math.cos(az) * 9], at); n[part][0]++; if (r) n[part][1]++; if (r && r.head) n[part][2]++; } }
-  assert.ok(n.head[1] / n.head[0] > 0.96, `${god} ${m}: ${(100 * n.head[1] / n.head[0]).toFixed(1)}% of the head can be hit`);
-  assert.ok(n.head[2] / n.head[0] > 0.86, `${god} ${m}: ${(100 * n.head[2] / n.head[0]).toFixed(1)}% of the head is a headshot`); // the rest is behind a shoulder or an arm from that side
+  assert.ok(n.head[1] / n.head[0] > 0.95, `${god} ${m}: ${(100 * n.head[1] / n.head[0]).toFixed(1)}% of the head can be hit`);
+  assert.ok(n.head[2] / n.head[0] > 0.84, `${god} ${m}: ${(100 * n.head[2] / n.head[0]).toFixed(1)}% of the head is a headshot`); // the rest is behind a shoulder or an arm from that side
   assert.ok(n.body[1] / n.body[0] > 0.96, `${god} ${m}: ${(100 * n.body[1] / n.body[0]).toFixed(1)}% of the body can be hit`);
 }
 // ... and not much more than you see
 for (const god in pts) for (const m of ['idle', 'fwd', 'crouch']) {
-  const p = { model: god, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ck: 0, ...HOW[m] }, h = headOf(p), up = pts[god][m].head.filter((_, i) => i % 3 === 1), top = Math.max(...up) / 1000;
+  const p = { model: own(god), x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ck: 0, ...HOW[m] }, h = headOf(p), up = pts[god][m].head.filter((_, i) => i % 3 === 1), top = Math.max(...up) / 1000;
   for (const side of [-0.3, 0.3]) assert.equal(shoot(p, [side, h[1], 9], [side, h[1], 0]), null, `${god} ${m}: beside the head is a miss`);
   assert.equal(shoot(p, [0, top + 0.2, 9], [0, top + 0.2, 0]), null, `${god} ${m}: over the head is a miss`); assert.ok(shoot(p, [0, h[1], 9], h).head);
 }

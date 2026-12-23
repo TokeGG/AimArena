@@ -1,6 +1,8 @@
 // MMO's real rigged warrior (models/warrior.pak, the same file MMO loads) driven by the same RigAnimator, so how it runs,
 // jumps and holds a weapon comes from numbers a dev can edit (the Animations page) instead of a stand-in built from boxes.
 // While the file loads, or if it cannot load, the procedural knight in warrior.js keeps being used.
+import { skinFor } from './skins.js';
+import { dress } from './godskin.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -37,9 +39,17 @@ const BODIES = {
   athena: { file: 'god-athena', own: true },
   hades: { file: 'god-hades', own: true },
   artemis: { file: 'god-artemis', own: true },
+  // the legendary skins are bodies of their own on the same skeleton; `of`: whose weapon, hold and movement they have. Their files are fetched when somebody wears one.
+  ...Object.fromEntries(['zeus', 'poseidon', 'athena', 'hades', 'artemis'].map((g) => [g + '2', { file: `god-${g}2`, own: true, of: g }])),
 };
+/** The god behind a body. */
+export const godOfBody = (key) => BODIES[key]?.of || key;
+/** The body a look stands in: a legendary skin's own once it is here (it is fetched now if not), else the god's. */
+export function bodyFor(look) {
+  const b = skinFor(look.model, look.skin).body; if (!b || failedKeys[b]) return look.model; if (assets[b]) return b; loadKnight(b); return look.model;
+}
 /** The look ids that have a rigged body. */
-export const RIGGED_LOOKS = Object.keys(BODIES);
+export const RIGGED_LOOKS = Object.keys(BODIES).filter((k) => !BODIES[k].of);
 export const knightReady = (key = 'zeus') => !!assets[key];
 export const knightFailed = (key = 'zeus') => !!failedKeys[key];
 /** The rigged body that stands for this look right now (the owner's rigged upload, else the look's own soldier once its file has loaded), or null while it loads / when the look has none. */
@@ -47,7 +57,7 @@ export function rigKeyFor(look) {
   const a = assetState.active.body;
   if (a) return assets['c:' + a.id] && !failedKeys['c:' + a.id] ? 'c:' + a.id : null;
   const m = look && look.model;
-  return BODIES[m] && assets[m] ? m : null;
+  if (!BODIES[m]) return null; const b = bodyFor(look); return assets[b] ? b : null;
 }
 
 /** Every copy of a loaded model draws from the same geometry and textures: mark them, so that freeing one player (main.js disposeTree) leaves them for the others. */
@@ -198,7 +208,7 @@ const NOCK = { x: 0, y: 0, z: 0, rx: -90, ry: 0, rz: -180, ex: 0.6, ey: -0.12, e
 const BOW = { x: 0.08, y: 0.04, z: 0.46, rx: -90, ry: 0, rz: 0, ex: -0.4, ey: -0.3, ez: 0 };
 const ARCHER = { ik: { r: BOW }, fingers: { l: EASY }, ready: { ik: { r: BOW, l: NOCK }, fingers: { l: EASY } } };
 const carry = (key, cfg) => {
-  if (!BODIES[key]?.own) return cfg; const d = key === 'artemis' ? ARCHER : key === 'zeus' ? HANDS : STAFF, mix = (a, b) => ({ ...a, ...b, ik: { ...a.ik, ...b?.ik }, fingers: { ...a.fingers, ...b?.fingers } });
+  if (!BODIES[key]?.own) return cfg; const g = godOfBody(key), d = g === 'artemis' ? ARCHER : g === 'zeus' ? HANDS : STAFF, mix = (a, b) => ({ ...a, ...b, ik: { ...a.ik, ...b?.ik }, fingers: { ...a.fingers, ...b?.fingers } });
   return { ...mix(d, cfg), ready: mix(d.ready, cfg.ready) };
 };
 
@@ -206,7 +216,8 @@ const carry = (key, cfg) => {
 const CAST = { zeus: { x: 0.04, y: 0.08, z: 0.16, tilt: 0.12 }, artemis: { x: 0, y: 0, z: -0.03, tilt: -0.05 }, _: { x: 0.05, y: 0.2, z: 0.14, tilt: 1.05 } };
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
 export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
-  cfg = carry(key, cfg || knightCfgs[key] || {});
+  if (look && key === look.model) key = bodyFor(look);
+  const god = godOfBody(key); cfg = carry(key, cfg || knightCfgs[god] || {});
   const asset = assets[key];
   if (!asset) return null;
   const src = cloneSkinned(asset.scene);
@@ -240,7 +251,7 @@ export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
   const tint = new THREE.Color(teamColor);
   for (const m of meshes) {
     root.add(m);
-    const own = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => { const c = mat.clone(); if (!BODIES[key]?.own) c.color.lerp(tint, 0.18); else teamRim(c, tint); return c; });
+    const own = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => { const c = mat.clone(); if (!BODIES[key]?.own) c.color.lerp(tint, 0.18); else { teamRim(c, tint); dress(c, look && look.model === god ? { ...look, body: key !== god } : { model: god }); } return c; });
     m.material = Array.isArray(m.material) ? own : own[0];
     pickLod(m); m.frustumCulled = true; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.0, 0), 1.75); // nobody behind you is drawn; the ball holds every pose
   }
@@ -267,8 +278,8 @@ export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   const kin = buildKin(bones, cfg, key, hand, palm, anim.hold);
   // the model's own grip, measured on its hand: the turn of every finger bone when the right hand is closed round this god's weapon (a dev's finger numbers go before it)
-  if (asset.meta.grip && key !== 'zeus' && !cfg.fingers?.r && !cfg.ready?.fingers?.r) kin.closed = Object.entries(asset.meta.grip).map(([n, q]) => [bones[n + '_r'], new THREE.Quaternion(...q)]).filter(([b]) => b);
-  group.userData = { kin, bodyKey: key, cast: BODIES[key]?.own ? CAST[key] || CAST._ : null, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  if (asset.meta.grip && god !== 'zeus' && !cfg.fingers?.r && !cfg.ready?.fingers?.r) kin.closed = Object.entries(asset.meta.grip).map(([n, q]) => [bones[n + '_r'], new THREE.Quaternion(...q)]).filter(([b]) => b);
+  group.userData = { kin, bodyKey: god, cast: BODIES[key]?.own ? CAST[god] || CAST._ : null, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look && !BODIES[key]?.own) dressRigged(group, look, teamColor, key);
   return group;
 }

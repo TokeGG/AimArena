@@ -60,6 +60,7 @@ function sanitize(rec) {
     username: rec.username, rating: rec.rating, wins: rec.wins,
     losses: rec.losses, matches: rec.matches, created: rec.created,
     kills: rec.kills || 0, deaths: rec.deaths || 0, mwins: rec.mwins || 0, mplayed: rec.mplayed || 0, xp: rec.xp || 0,
+    peak: Math.max(rec.peak || 0, rec.rating || 0), gods: rec.gods ? JSON.parse(JSON.stringify(rec.gods)) : {}, // for the skins (skins.js): the best rating ever, and matches won and enemies taken down as each god
     prof: rec.prof ? { ...rec.prof } : {}, grants: Array.isArray(rec.grants) ? rec.grants.map((g) => ({ ...g })) : [],
   };
 }
@@ -68,7 +69,7 @@ export function publicProfile(user) {
   return {
     username: user.username, rating: user.rating, wins: user.wins,
     losses: user.losses, matches: user.matches, rank: rankFor(user.rating),
-    kills: user.kills || 0, deaths: user.deaths || 0, mwins: user.mwins || 0, mplayed: user.mplayed || 0, xp: user.xp || 0,
+    kills: user.kills || 0, deaths: user.deaths || 0, mwins: user.mwins || 0, mplayed: user.mplayed || 0, xp: user.xp || 0, peak: Math.max(user.peak || 0, user.rating || 0), gods: user.gods || {},
     daily: user.daily || dailyView({}), rivals: user.rivals || {},
     prof: user.prof || {}, grants: user.grants || [],
   };
@@ -261,6 +262,7 @@ export function createAuth(store) {
         u.kills = (u.kills || 0) + (d.kills || 0);
         u.deaths = (u.deaths || 0) + (d.deaths || 0);
         u.xp = (u.xp || 0) + (d.xp || 0);
+        if (d.god && /^[a-z]{3,12}$/.test(d.god) && (d.kills || d.played)) { const g = ((u.gods ||= {})[d.god] ||= { w: 0, k: 0, m: 0 }); g.k += d.kills || 0; if (d.played) { g.m++; if (d.won) g.w++; } }
         if (d.played) { u.mplayed = (u.mplayed || 0) + 1; if (d.won) u.mwins = (u.mwins || 0) + 1; }
         if (d.rivals && typeof d.rivals === 'object') { // rivalry tallies: opponent -> { n: display name, k: my kills of them, d: their kills of me }
           u.rivals = u.rivals || {};

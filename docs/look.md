@@ -24,6 +24,20 @@ Staffs stand upright in the hand, never level like a javelin, and their tips sta
 
 Ares rests until there is a fair way to fight with a blade. His shape is in `art/gods`, his fire is style 3 in `godshots.js`.
 
+## Skins
+
+`skins.js` lists every skin, how it is earned and what it looks like; the server checks what an account may wear (`clampLook` in `sim.js`, `whoOf` in `server.js`). Everything that counts towards a skin only goes up: the level, the best rating ever (`peak`), and matches won and enemies taken down per god (`gods`).
+
+| Kind | For | Earned by | How it is made |
+| --- | --- | --- | --- |
+| Statues: marble, old bronze, obsidian, night sky, solid gold | every god | level 5, 10, 18, 25; Gold rank | the god's own body, drawn as one material |
+| Outfits, two per god | that god | 5 matches won; 100 enemies taken down as that god | the god's own body with cloth, metal and hair in other colours, some with light moving in the cloth |
+| Legends, one per god | that god | Diamond rank | a body of its own on the same skeleton |
+
+All of them are drawn by one shader program (`godskin.js`), told apart by numbers: a second program would have to be built in the middle of a match and stop the picture. Which part of a god is skin, cloth, metal or hair is in `models/god-<god>-parts.webp`, written by `art/god_parts.py`. Weapons and your own hands wear the skin too, the outline in the team's colour always stays, and a skin's shot colour is used until you pick one yourself.
+
+A legend is hit in the same shape as the god it belongs to. Its armour is therefore pressed in until that shape covers it (`slim`, `mould` in `art/god_rig.py`; `test/hitshape.mjs` checks).
+
 ## The powers
 
 `skillfx.js` decides when something plays, `powerfx.js` draws the big pieces: signs on the sand (Greek key, laurel, the sun of Vergina, thorns, frost, cracked lava, a whirlpool), the scaled shield bubble, vines, ice, the smoke and the wind dome. The ram, the hook and its chain are modelled in `art/power_props.py`.
@@ -68,8 +82,8 @@ A shot is judged from the picture you clicked on: your eye between two steps (`e
 Run every script from the project folder.
 
 1. `art/god_run.py -- <god>` (Blender) turns a generated shape into `art/gods/<god>.glb` with hands, face and skeleton.
-2. `node scripts/rig-god.mjs <god>` writes `models/god-<god>.glb`.
+2. `node scripts/rig-god.mjs <god>` writes `models/god-<god>.glb`. The legends are `zeus2` to `artemis2`; the pictures on the Skins page are `icons/skins-<god>.webp`, nine side by side in the order of `skinsOf(god)`.
 3. `art/god_arms.py` writes the weapons, `art/colosseum*.py` the arena and its light.
-4. `node scripts/pack-fleche.mjs` packs what the game serves. Raise `MODEL_REV` in `knight.js` or `?v=` in `weapon.js` so browsers fetch the new files.
+4. `node scripts/pack-fleche.mjs` packs what the game serves (`node scripts/pack-fleche.mjs god-zeus2` only that one). Raise `MODEL_REV` in `knight.js` or `?v=` in `weapon.js` so browsers fetch the new files.
 
 Sources and licences are in `CREDITS.md`.

@@ -21,12 +21,14 @@ import { openDevPanel, loadTuning } from '/devpanel.js';
 import { initFx, updateFx, setFxQuality, setFxReduced, clearParticles, addFire, removeFire, pastClouds, fx as fxState } from '/firefx.js';
 import { SIGN, layedSign, whirl, sign, dome, ice, eye, chain, vines, ram, aegisGeo, aegisMaterial, eyeTexture, tickPowers, clearPowers, loadPowerProps } from '/powerfx.js';
 import { throwsShadow } from '/stillshadow.js';
+import { skinsOf, skinFor, skinGoal, SKINS } from '/skins.js';
+import { tickSkins } from '/godskin.js';
 import { initSkillFx, setVfx, skillSpell, killSpell, skillTarget, skillTrail, skillMuzzle, overShot, skillColor, skillCss, zoneTick, smokeCloud, previewSkill, playerAura, sweepAuras, dropAura, ropeTick, dropRopes, ringFx } from '/skillfx.js';
 import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from '/exelink.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.30.1';
+const CLIENT_VERSION = '0.31.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -44,7 +46,7 @@ const cfg = {
   sens: store.get('sens', 1),
   volume: Number(store.get('volume', 0.7)),
   loadout: store.get('loadout3', DEFAULT_LOADOUT),
-  look: sanitizeLook(store.get('look', { model: store.get('model', DEFAULT_MODEL) })),
+  look: sanitizeLook(store.get('look', { model: store.get('model', DEFAULT_MODEL) })), skins: { ...store.get('skins', {}) }, // the skin you last chose for each god
   quality: store.get('quality', 'high'),
   map: store.get('map', DEFAULT_MAP),     // last team map
   ffaMap: store.get('ffaMap', FFA_MAP_IDS[0]), // last free-for-all map
@@ -639,7 +641,9 @@ function renderPicker(ids, st, onChange) {
 // ------------------------------------------------------------------ progression
 const myLevel = () => (account ? (account.owner ? MAX_LEVEL : levelFor(account.xp || 0)) : 1); // the owner has every look unlocked
 /** The look you actually wear: your saved choice, minus anything you have not unlocked yet. */
-const effLook = () => clampLook(cfg.look, myLevel());
+/** What you have earned towards skins (skins.js). */
+const whoAmI = () => ({ level: myLevel(), peak: account ? Math.max(account.peak || 0, account.rating || 0) : 0, gods: (account && account.gods) || {}, all: !!(account && account.owner) });
+const effLook = () => clampLook(cfg.look, myLevel(), whoAmI());
 
 // ------------------------------------------------------------------ customizer
 /** The band along the foot of the menu: the gods between triglyphs, and the three powers you carry. */
@@ -686,6 +690,7 @@ function seg(label, items, cur, onPick, req) {
   return g;
 }
 const LOOK_TABS = [['god', 'God', 'Every god fights the same: same health, same speed, and every shot lands the moment you fire it.'],
+  ['skin', 'Skins', 'Skins change how you look, never how you play. What you have earned stays yours. Choose one you do not have yet to try it on here.'],
   ['shot', 'Shot colour', 'The colour of your shots. Everyone sees it.'],
   ['effect', 'Kill effect', 'What everyone sees when you take someone down.']];
 let lookTab = store.get('lookTab', 'god');
@@ -693,16 +698,32 @@ if (!LOOK_TABS.some(([id]) => id === lookTab)) lookTab = 'god';
 /** The painted figure of a god: a mask, so the page decides its colour (clay on black, or black on clay when chosen). */
 const FIG_HEAD = { zeus: '41% 24%', poseidon: '44% 9%', athena: '47% 5%', hades: '49% 6%', artemis: '43% 13%' }; // where each vase figure's head sits, for the close-up in the bottom strip
 const godFig = (id) => `<i class="fig" style="--img:url(/icons/god-${id}.webp?v=2);--at:${FIG_HEAD[id] || '50% 0%'}"></i>`;
-function pickGod(id) { cfg.look.model = id; lookChanged(); }
+let trying = null; // a skin you do not have yet, tried on in the menu only
+const menuLook = () => { const l = effLook(); return trying === null ? l : { ...l, skin: skinFor(l.model, trying).id }; };
+function pickGod(id) { trying = null; cfg.look.model = id; cfg.look.skin = skinFor(id, cfg.skins[id]).id; lookChanged(); }
+/** The Skins page: every skin this god can wear, with its picture, and how far you are with the ones you do not have. */
+const SKIN_KINDS = { own: '', statue: 'Statues, for every god', outfit: 'Outfits', legend: 'Legendary' };
+function renderSkins(box) {
+  const l = effLook(), who = whoAmI(), shown = menuLook().skin; let kind = 'own';
+  if (!account) { const p = document.createElement('p'); p.className = 'skinnote'; p.textContent = 'Skins are earned with an account. Sign in, and your matches start to count.'; box.appendChild(p); } const row = skinsOf(l.model);
+  row.forEach((s, i) => {
+    if (s.kind !== kind) { kind = s.kind; const h = document.createElement('h3'); h.className = 'kind'; h.textContent = kind === 'outfit' ? `${MODELS[l.model].name}\u2019s own outfits` : SKIN_KINDS[kind]; box.appendChild(h); }
+    const g = skinGoal(s, who), b = document.createElement('button'); b.type = 'button'; b.className = `skincard ${s.kind}` + (l.skin === s.id ? ' on' : '') + (g.open ? '' : ' locked') + (shown === s.id && l.skin !== s.id ? ' trying' : ''); b.setAttribute('aria-pressed', l.skin === s.id);
+    b.innerHTML = `<i class="pic" style="--img:url(/icons/skins-${l.model}.webp?v=1);--i:${i};--n:${row.length - 1}"></i><span class="tx"><b>${esc(s.name)}</b><small>${esc(s.text || MODELS[l.model].of)}</small>${g.open ? '' : `<em>${esc(g.text)}</em><span class="goal" role="progressbar" aria-valuemin="0" aria-valuemax="${g.want}" aria-valuenow="${g.have}"><i style="width:${Math.round((100 * g.have) / g.want)}%"></i></span><small class="num">${g.have} of ${g.want}</small>`}</span>`;
+    b.onclick = () => { if (g.open) { trying = null; cfg.look.skin = s.id; cfg.skins[l.model] = s.id; store.set('skins', cfg.skins); lookChanged(); } else { trying = trying === s.id ? null : s.id; renderLookView(); setPreview(menuLook()); } };
+    box.appendChild(b);
+  });
+}
 function renderLookView() {
   const tabs = $('looktabs'); tabs.innerHTML = '';
   for (const [id, label, blurb] of LOOK_TABS) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = 'looktab' + (id === lookTab ? ' on' : '');
-    b.onclick = () => { lookTab = id; store.set('lookTab', id); renderLookView(); };
+    b.onclick = () => { lookTab = id; store.set('lookTab', id); if (trying !== null) { trying = null; setPreview(effLook()); } renderLookView(); };
     tabs.appendChild(b);
     if (id === lookTab) $('lookblurb').textContent = blurb;
   }
   const box = $('looklist'); box.innerHTML = '';
+  if (lookTab === 'skin') { renderSkins(box); return; }
   if (lookTab === 'god') {
     for (const [id, m] of Object.entries(MODELS)) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'godcard' + (effLook().model === id ? ' on' : '');
@@ -721,12 +742,14 @@ const SUBS = ['lookview', 'mapview', 'skillview', 'optview'];
 const NAV_OF = { lookview: 'customizebtn', mapview: 'mapbtn', skillview: 'skillbtn', optview: 'optbtn' };
 const markNav = (id) => { for (const b of document.querySelectorAll('#nav button')) { const on = b.id === (id ? NAV_OF[id] : 'navplay'); b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); } };
 function openSub(id) {
+  if (trying !== null) { trying = null; setPreview(effLook()); }
   $('side').classList.add('looking'); showFrame = id === 'lookview' ? showFrame : 'body'; { const lc = $('lookcam'); if (lc) lc.classList.toggle('hidden', id !== 'lookview'); }
   for (const v of SUBS) $(v).classList.toggle('hidden', v !== id);
   $(id).scrollTop = 0; markNav(id);
   if (id === 'lookview') renderLookView();
 }
 function closeSub() {
+  if (trying !== null) { trying = null; setPreview(effLook()); }
   $('side').classList.remove('looking'); showFrame = 'body'; { const lc = $('lookcam'); if (lc) lc.classList.add('hidden'); }
   for (const v of SUBS) $(v).classList.add('hidden');
   markNav('');
@@ -738,8 +761,8 @@ $('skillbtn').onclick = () => openSub('skillview');
 $('optbtn').onclick = () => openSub('optview');
 $('lookdone').onclick = closeSub;
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = closeSub;
-$('lookrandom').onclick = () => { cfg.look = clampLook(randomLook(), myLevel()); lookChanged(); };
-$('lookreset').onclick = () => { cfg.look = sanitizeLook(DEFAULT_LOOK); lookChanged(); };
+$('lookrandom').onclick = () => { trying = null; const l = randomLook(), can = skinsOf(l.model).filter((s) => skinGoal(s, whoAmI()).open); l.skin = can[Math.floor(Math.random() * can.length)].id; cfg.look = clampLook(l, myLevel(), whoAmI()); cfg.skins[l.model] = l.skin; store.set('skins', cfg.skins); lookChanged(); };
+$('lookreset').onclick = () => { trying = null; cfg.look = sanitizeLook(DEFAULT_LOOK); lookChanged(); };
 
 function renderMenu() {
   $('name').value = cfg.name;
@@ -1031,11 +1054,11 @@ function vmScreenRect() {
 function setViewGun(look) {
   setActiveBody(['zeus', 'poseidon', 'athena', 'hades', 'artemis'].includes(look.model) ? look.model : 'zeus'); // the pistol, flash and hand numbers of the body you play as
   const side = colorOf((() => { try { return myTeam; } catch { return 0; } })());
-  const color = shotColor(look), key = `${color}|${look.model}|${assetVer}|${side}`;
+  const color = shotColor(look), key = `${color}|${look.model}|${look.skin}|${assetVer}|${side}`;
   if (key === gunKey) return;
   gunKey = key;
   { const old = [gunRifle, vmHands].filter(Boolean); for (const o of old) gun.remove(o); if (old.length) setTimeout(() => { for (const o of old) try { disposeTree(o); } catch { /* ignore */ } }, 1500); } // a little later: the new one may use the same programs
-  const rifle = customGun(true) || buildArm(look.model, color, { view: true });
+  const rifle = customGun(true) || buildArm(look.model, color, { view: true, look });
   rifle.scale.setScalar(GUN_SCALE);
   gun.add(rifle);
   gunRifle = rifle;
@@ -1090,16 +1113,21 @@ const ringTex = (() => {
   for (const [at, a] of [[0, 0], [0.45, 0.02], [0.8, 0.2], [0.86, 0.3], [0.88, 0.95], [0.94, 0.95], [0.96, 0.12], [1, 0]]) r.addColorStop(at, `rgba(255,255,255,${a})`);
   g.fillStyle = r; g.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.userData.shared = true; return t;
 })();
+/** Pictures on their way to the graphics card, one a frame: a legendary skin's five at once would be a hitch the moment its wearer comes into view. */
+const feed = [], fed = new WeakSet();
+function feedPictures(model) {
+  model.traverse((o) => { for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) for (const k in m) { const t = m[k]; if (t && t.isTexture && t.image && !fed.has(t)) { fed.add(t); feed.push(t); } } });
+}
 function makeEntity(pd) {
   const color = colorOf(pd.tm);
   const group = new THREE.Group();
   const model = pd.body || customRigBody(color) || customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
-  group.add(model);
+  group.add(model); feedPictures(model);
   const sheep = ram(); // Polymorph: a ram stands in for the god
   sheep.visible = false;
   group.add(sheep);
   const lk = decodeLook(pd.md, pd.lk);
-  const g = customGun(false) || buildArm(pd.md, shotColor(lk), { shadow: true });
+  const g = customGun(false) || buildArm(pd.md, shotColor(lk), { shadow: true, look: lk });
   if (model.userData.warrior) { // the knight holds the rifle in its right hand (the arm raises it, see poseWarrior)
     const hand = model.userData.rig.armR;
     const real = model.userData.knight; // the rigged knight's hand group: grip at (0,-0.62,0.05), inside the model's scale
@@ -1145,7 +1173,7 @@ const SRQ = new URLSearchParams(location.search);
 const SR = { dist: Number(SRQ.get('srd')) || 0, yaw: SRQ.get('sry') !== null ? Number(SRQ.get('sry')) : null, ready: SRQ.get('srm') === 'ready' ? true : SRQ.get('srm') === 'rest' ? false : null };
 let preview = null, previewWant = '', previewRetry = 0;
 /** What the menu soldier depends on: the chosen look and every model file that can change what it wears. */
-const previewKeyOf = (look) => `${look.model}|${lookKey(look)}|${look.gun}|${assetVer}|${SRQ.get('srmodel') || ''}`;
+const previewKeyOf = (look) => `${look.model}|${look.skin}|${lookKey(look)}|${look.gun}|${assetVer}|${SRQ.get('srmodel') || ''}`;
 /** The body the menu should show for this look, or null while its file is still on the way: the menu shows nothing rather than a stand-in. */
 function previewBody(look) {
   const color = colorOf(0);
@@ -1169,9 +1197,9 @@ function setPreview(look) {
     if (RIGGED_LOOKS.includes(look.model) && !assetState.active.body) {
       const want = previewWant;
       loadKnight(look.model).then((ok) => {
-        if (ok) { if (previewWant === want && !preview) setPreview(effLook()); return; }
+        if (ok) { if (previewWant === want && !preview) setPreview(menuLook()); return; }
         // the file did not arrive (slow or blocked network): try again a few times, still showing nothing wrong in the meantime
-        if (previewRetry++ < 6) setTimeout(() => { retryKnight(look.model); if (previewWant === want) setPreview(effLook()); }, 4000);
+        if (previewRetry++ < 6) setTimeout(() => { retryKnight(look.model); if (previewWant === want) setPreview(menuLook()); }, 4000);
       });
     }
     return;
@@ -1437,14 +1465,16 @@ function wsHandler(e) {
       $('searchinfo').textContent = m.searching > 1 ? `${m.searching} players searching on this map` : 'Looking for players near your rating...';
     } else if (m.t === 'error') { searching = false; showMessage('Cannot join', m.msg || 'Something went wrong.'); }
     else if (m.t === 'xp') {
-      if (account) { account.xp = m.xp; account.kills = m.kills; account.mwins = m.mwins; if (m.daily) account.daily = m.daily; renderAcct(); }
+      if (account) { if (m.gods) account.gods = m.gods; if (m.peak) account.peak = m.peak; account.xp = m.xp; account.kills = m.kills; account.mwins = m.mwins; if (m.daily) account.daily = m.daily; renderAcct(); }
       const dn = (m.newDaily || []).length ? ` Daily challenge done: ${m.dailyXp} more XP.` : '';
       $('xpline').textContent = `${m.gained} XP.${dn} ${m.up ? `You reached level ${m.level}.` : `Level ${m.level}.`}${m.unlocked && m.unlocked.length ? ` New: ${m.unlocked.join(', ')}.` : ''}`;
     }
     else if (m.t === 'rating') {
       myRating = m.rating;
       ratingMsg = `${m.delta >= 0 ? '+' : ''}${m.delta} rating \u2192 ${m.rating} (${m.rank})`;
-      if (account) { account.rating = m.rating; account.rank = m.rank; if (m.won) account.wins++; else account.losses++; renderAcct(); }
+      const had = new Set(SKINS.filter((s) => skinGoal(s, whoAmI()).open).map((s) => s.id));
+      if (account) { account.peak = Math.max(account.peak || 0, account.rating || 0, m.rating); account.rating = m.rating; account.rank = m.rank; if (m.won) account.wins++; else account.losses++; renderAcct(); }
+      { const now = SKINS.filter((s) => !had.has(s.id) && skinGoal(s, whoAmI()).open); if (now.length) ratingMsg += `. New skin${now.length > 1 ? 's' : ''}: ${now.map((s) => s.name).join(', ')}`; }
       $('ratingline').textContent = `RANKED  ${ratingMsg}`;
     }
   }
@@ -2611,14 +2641,14 @@ function frame(now) {
 }
 
 function render(dt, now) {
-  shown.t = now;
+  shown.t = now; tickSkins(now); if (feed.length) renderer.initTexture(feed.shift());
   if (assetVer !== seenAssetVer) { // a dev's model, sound or animation arrived: rebuild what uses it
     seenAssetVer = assetVer; setVfx(assetState.anim.vfx); animCfg = { ...DEFAULT_ANIM, ...assetState.anim }; applyKnightAnim(assetState.anim);
     setViewGun(effLook());
-    if (!playing) setPreview(effLook());
+    if (!playing) setPreview(menuLook());
   }
   if (!playing || !latest) {
-    if (previewWant !== previewKeyOf({ ...effLook(), ...(SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')] ? { model: SRQ.get('srmodel') } : {}) })) setPreview(effLook()); // any path that changed the look or its files (a match, the Look screen, a late model pack) shows the right soldier
+    if (previewWant !== previewKeyOf({ ...menuLook(), ...(SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')] ? { model: SRQ.get('srmodel') } : {}) })) setPreview(menuLook()); // any path that changed the look or its files (a match, the Look screen, a late model pack) shows the right soldier
     // menu: camera looks at the podium; the view is shifted so the model sits right of the menu panel
     const t = now / 1000;
     const W = window.innerWidth, H = window.innerHeight;
@@ -2973,7 +3003,7 @@ loadTuning(SPELLS, MAPS, ICON).then((j) => {
   try { if (j && j.nums) applyNums(j.nums); me.speed = (MODELS[meModel] || MODELS[DEFAULT_MODEL]).speed; } catch { /* base numbers */ }
   try { renderMenu(); } catch { /* menu not ready */ }
 });
-loadAssets(); loadKnight(godOf(effLook().model)).then(() => Promise.all([...RIGGED_LOOKS.map((id) => loadKnight(id)), loadPowerProps(), loadGun()])).then(warmUp, () => {}); /* your own god first, the others behind it */ autoWindows();
+loadAssets(); { const b = skinFor(cfg.look.model, cfg.look.skin).body; if (b && token) loadKnight(b); } /* your legendary skin, before the account that owns it has answered */ loadKnight(godOf(effLook().model)).then(() => Promise.all([...RIGGED_LOOKS.map((id) => loadKnight(id)), loadPowerProps(), loadGun()])).then(warmUp, () => {}); /* your own god first, the others behind it */ autoWindows();
 /** The HUD editor's 'Edit in model editor': opens the dev panel on Models with the First person view and the pistol picked (staff only). */
 function openModelEditorFirstPerson(item = 'pistol') {
   if (!account || !(account.owner || account.dev)) { return false; }
