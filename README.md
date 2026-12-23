@@ -74,7 +74,7 @@ The main menu is one compact screen: name, mode and team, then four tiles (Map, 
 
 **Bots** (next to Team): Easy, Normal, Hard or Insane. It sets how well the bots in your match aim and how fast they react. Players who pick different levels are put in different rooms. Ranked always uses Normal.
 
-Menu > Gods: pick your god, the colour of your shots and the effect everyone sees when you take someone down. Shot colours and effects unlock by level. Your choice is saved in your browser and everyone in the match sees it.
+Menu > Gods: pick your god, a skin, the colour of your shots and the effect everyone sees when you take someone down. Shot colours and effects unlock by level; how skins are earned is in `skins.js` and [WIKI.md](WIKI.md#skins). Your choice is saved in your browser and everyone in the match sees it.
 
 Maps are dressed with the Dust2 textures (`models/arenas/dust.pak`, made by `scripts/dust2-pack.mjs`) in three mixes (brick, crates and sand; steel and rust; plaster and cobbles), plain or tinted per map; the older marble, forge, ice and crypt styles stay available in the map editor. Enemy name plates show only while that enemy is visible; allies always show.
 

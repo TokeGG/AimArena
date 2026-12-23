@@ -37,11 +37,11 @@ export function trial({ rtt = 100, jitter = 0, behind = 0, y = 1.0, speed = 7, d
   const dx = aimX - shooter.x, dy = y - (shooter.y + EYE_H), dz = z - shooter.z;
   const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
   const arrive = Math.ceil((tc + owd + jit()) / MS); // server tick that processes the packet
-  enemy.crouch = crouch;
+  enemy.crouch = crouch; enemy.ck = crouch ? 1 : 0; enemy.model = 'zeus'; enemy.yaw = 0; enemy.vx = dir * speed; enemy.vz = 0;
   for (let i = 0; i < 100; i++) { enemy.x = ex(room.tick + 1); enemy.z = z; enemy.y = 0; room.step(); }
   let res = { hit: false, head: false };
   while (room.tick < arrive + 1) {
-    enemy.x = ex(room.tick + 1); enemy.z = z; enemy.y = 0; enemy.hp = 100; enemy.alive = true; enemy.crouch = crouch;
+    enemy.x = ex(room.tick + 1); enemy.z = z; enemy.y = 0; enemy.hp = 100; enemy.alive = true; enemy.crouch = crouch; enemy.ck = crouch ? 1 : 0; enemy.model = 'zeus'; enemy.yaw = 0; enemy.vx = dir * speed; enemy.vz = 0;
     if (room.tick + 1 === arrive) {
       shooter.fireCd = 0; shooter.ammo = 30;
       room.queueInput(shooter, { seq: 1, mx: 0, mz: 0, yaw, pitch, jump: false, shoot: true, q: false, e: false, vt: vtMode === 'none' ? 0 : vt });

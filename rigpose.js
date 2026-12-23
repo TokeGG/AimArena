@@ -256,7 +256,7 @@ export class RigAnimator {
         this.t('shoulder_l', 2, 0.02 + 0.012 * breathe, 10);
         this.t('shoulder_r', 2, -0.02 - 0.012 * breathe, 10);
         const hover = this.hov = this.style.float ? Math.sin(p.time * 1.5) * 0.014 * this.style.float * (1 - 0.5 * move) * (1 - clamp((p.air - 0.04) * 6, 0, 1)) * (1 - this.deadK) : 0;
-        const dropT = -0.2 * land * fxNum('land', 'drop') - 0.03 * hh * fxNum('hurt', 'flinch') - 0.07 * plant - (sty.crouch + this.cp) * 0.28 * (1 - airborne) + (casting && sty.cast === 'raise' ? 0.02 : 0);
+        const dropT = -0.06 * land * fxNum('land', 'drop') /* slight: a shot hits the body where the server has it, and there it does not duck */ - 0.03 * hh * fxNum('hurt', 'flinch') - 0.07 * plant - (sty.crouch + this.cp) * 0.28 * (1 - airborne) + (casting && sty.cast === 'raise' ? 0.02 : 0);
         this.drop += (dropT - this.drop) * (1 - Math.exp(-(land > 0.05 ? 30 : 16) * dt));
         this.bobOld += ((Math.abs(sin) * 0.035 * this.gait('bounce') * walk * sty.bounce + breathe * 0.006 * fxNum('idle', 'breathing')) - this.bobOld) * (1 - Math.exp(-16 * dt));
         this.planGait(p, speed, airborne, hover, breathe);
@@ -320,8 +320,8 @@ export class RigAnimator {
         }
         // at the top of a jump the body curls (a rogue's tuck) or opens (a priest's float); on take-off it arches back
         const curl = (sty.tuck - 1) * 0.5 * airborne * (1 - Math.abs(rise));
-        this.t('spine', 0, lean * 0.5 + 0.01 + 0.2 * land * fxNum('land', 'torso') + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + (this.cp + sty.crouch * 0.55 * fxNum('crouch', 'hunch')) * 0.6 - 0.08 * this.launch, 12);
-        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.15 * land * fxNum('land', 'torso') + curl * 0.6 + (this.cp + sty.crouch * 0.55 * fxNum('crouch', 'hunch')) * 0.4 - 0.12 * this.launch, 12);
+        this.t('spine', 0, lean * 0.5 + 0.01 + 0.07 * land * fxNum('land', 'torso') + 0.1 * Math.max(0, -rise) * airborne + curl * 0.6 + (this.cp + sty.crouch * 0.55 * fxNum('crouch', 'hunch')) * 0.6 - 0.08 * this.launch, 12);
+        this.t('chest', 0, lean * 0.5 + breathe * 0.012 + 0.05 * land * fxNum('land', 'torso') + curl * 0.6 + (this.cp + sty.crouch * 0.55 * fxNum('crouch', 'hunch')) * 0.4 - 0.12 * this.launch, 12);
         // legs against aim: the hips (and legs) turn to the way you go, the waist twists back and the head stays on the aim
         {
             const ly = this.face.lyaw, wz = fxNum('locomotion', 'waist'), sS = 0.35 * wz, sC = 0.5 * wz;

@@ -2,7 +2,7 @@
 // same RigAnimator holds the third-person body uses (one-handed, and both hands when a skill is ready) and carried to the pistol's frame so the real hand bones grip the Glock
 // exactly where other players see them grip it. One body per hand, so the dev's per-hand numbers (rigfx HAND_FIELDS) still move each hand on its own.
 import * as THREE from 'three';
-import { buildKnight, poseKnight, setRim, NOCK_AT } from './knight.js';
+import { buildKnight, poseKnight, setRim, NOCK_AT, godOfBody } from './knight.js';
 import { handNum, fpArmIk } from './rigfx.js';
 import { viewHandTurn, viewHandAt, viewCast } from './weapon.js';
 
@@ -61,7 +61,7 @@ function armsOnly(kn, side, own) {
     for (let i = 0; i < n; i++) { let k = 0; for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j; const nm = bones[si.getComponent(i, k)]?.name || ''; dom[i] = FINGER_BONE.test(nm) ? 'hand_' + nm.slice(-1) : nm; if (off && dom[i] !== 'hand_' + side && off(i)) dom[i] = ''; } // a finger bone counts as its hand: the fingers stay with the hand
     const fingers = dom.some((nm, i) => FINGER_BONE.test(bones[si.getX(i)]?.name || '')), iF = bones.findIndex((b) => b.name === 'forearm_' + side), iH = bones.findIndex((b) => b.name === 'hand_' + side), cuff = own && !fingers; // a wrist guard stays on the forearm when the hand bends away from it
     const rag = cuff ? dom.map((d) => d === 'hand_' + side) : null; if (cuff) for (let i = 0; i < n; i++) if (rag[i]) dom[i] = 'forearm_' + side;
-    const idx = g.index ? g.index.array : Array.from({ length: n }, (_, i) => i);
+    const idx = g.index ? (g.userData.lod ? g.index.array.subarray(0, g.userData.lod[0][1]) : g.index.array) : Array.from({ length: n }, (_, i) => i);
     const hand = [], sleeve = [];
     for (let t = 0; t + 2 < idx.length; t += 3) {
       const a = idx[t], b = idx[t + 1], c = idx[t + 2];
@@ -119,18 +119,18 @@ function reachOffset(kn, side, k) {
  * and `left` are the hand objects viewmodel.js applyViewHand moves (userData as buildViewHand makes it) and k is the grip amount (0 one-handed, 1 skill ready).
  */
 export function buildFpArms(key, look, teamColor = 0x3a7bd5) {
-  if (!key) return null;
+  if (!key) return null; const god = godOfBody(key);
   const parts = { ...look, helm: 0, shoulder: 0, back: 0 }; // no helmet, shoulder gear or back item in your own view
   const mk = (side) => {
-    const kn = buildKnight(teamColor, undefined, key, parts); if (!kn) return null;
-    setRim(kn, 0); const mats = armsOnly(kn, side === 1 ? 'r' : 'l', !!FIT[key]);
+    const kn = buildKnight(teamColor, undefined, key, parts); if (!kn) return null; kn.userData.view = true; // (an archer's turn of the body is for the others to see: knight.js SIDEWAYS)
+    setRim(kn, 0); const mats = armsOnly(kn, side === 1 ? 'r' : 'l', !!FIT[god]);
     kn.matrixAutoUpdate = false;
     const hand = new THREE.Group(); hand.add(kn);
     hand.userData = { side, fingers: [], thumb: null, anchor: new THREE.Vector3(), inner: kn, kn, mats };
     return hand;
   };
   const right = mk(1), left = mk(-1); if (!right || !left) return null;
-  const fit = FIT[key] || NO_FIT;
+  const fit = FIT[god] || NO_FIT;
   const rig = { right, left, mats: [...right.userData.mats, ...left.userData.mats] };
   /** Pose both bodies for grip amount k and carry each to the pistol's frame (the grip point of the palm, as the third-person body holds it, at the origin). */
   rig.update = (k, time, bow) => { // bow: the userData of a bow (weapon.js), or nothing
@@ -145,7 +145,7 @@ export function buildFpArms(key, look, teamColor = 0x3a7bd5) {
       kn.updateMatrixWorld(true);
       _a.copy(kn.matrixWorld).invert().multiply(u.rig.armR.matrixWorld).multiply(_b.makeTranslation(GUN_AT.x, GUN_AT.y, GUN_AT.z)).multiply(_b.copy(BASIS)); // palm → pistol, in the body's space
       _a.decompose(_p, _q, _s); _a.compose(_p, _q, _one); // the pistol keeps its own size; only the arms follow the hold
-      viewHandAt(key, _ov); viewHandTurn(key, fit.roll, _oq);
+      viewHandAt(god, _ov); viewHandTurn(god, fit.roll, _oq);
       _o.compose(_ov, _oq, _one);
       kn.matrix.copy(_a).invert();
       if (sup) {

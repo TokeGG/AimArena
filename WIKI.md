@@ -7,6 +7,7 @@
 - [Maps](#maps)
 - [Bots](#bots)
 - [Levels and unlocks](#levels-and-unlocks)
+- [Skins](#skins)
 - [Daily challenges](#daily-challenges)
 
 ## Rules every match shares
@@ -502,6 +503,33 @@ XP: 5 per kill, 40 for finishing a match, 60 for a win. The top level is 30.
 | Rising shade | 16 |
 | Gold coins | 20 |
 | Smoke | 25 |
+
+## Skins
+
+A skin changes how a god looks, never how the god plays or where shots count. What you have earned stays yours, even if your rating drops later. Every locked skin can be tried on under Gods, Skins.
+
+| Skin | For | How to get it | About |
+| --- | --- | --- | --- |
+| Marble | every god | Reach level 5 | White marble with gold leaf. |
+| Old bronze | every god | Reach level 10 | Raised from the sea after two thousand years. |
+| Obsidian | every god | Reach level 18 | Volcanic glass, mended with gold. |
+| Night sky | every god | Reach level 25 | The constellations the gods left behind. |
+| Solid gold | every god | Reach Gold rank | For those who have stood at Gold rank. |
+| Thunderhead | Zeus | Win 5 matches as Zeus | Dark as the cloud before the strike. |
+| Olympian dawn | Zeus | Take down 100 enemies as Zeus | Crimson and rose gold, at first light. |
+| Abyss | Poseidon | Win 5 matches as Poseidon | From where no light has ever been. |
+| Coral king | Poseidon | Take down 100 enemies as Poseidon | Living reef and mother of pearl. |
+| Night owl | Athena | Win 5 matches as Athena | Silver and midnight, wide awake. |
+| Olive grove | Athena | Take down 100 enemies as Athena | The tree that won her a city. |
+| Crimson throne | Hades | Win 5 matches as Hades | He was a king before he was feared. |
+| Frozen Styx | Hades | Take down 100 enemies as Hades | Even the river of the dead stands still. |
+| Blood moon | Artemis | Win 5 matches as Artemis | When the moon turns red, stay inside. |
+| Winter hunt | Artemis | Take down 100 enemies as Artemis | Fresh snow keeps every track. |
+| Storm King | Zeus | Reach Diamond rank | The first thunder there ever was. |
+| Leviathan | Poseidon | Reach Diamond rank | Older than the ships, older than the shore. |
+| Parthenon | Athena | Reach Diamond rank | Ivory and gold, stepped down from her temple. |
+| Lord of the Styx | Hades | Reach Diamond rank | Every road ends at his door. |
+| Eclipse | Artemis | Reach Diamond rank | The wolf caught the moon, and she caught the wolf. |
 
 ## Daily challenges
 

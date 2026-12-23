@@ -175,7 +175,7 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
   assert.equal(p.maxHp, 150);
   // look sanitising: garbage in, valid look out
   const bad = sanitizeLook({ model: 'nope', helm: 99, shoulder: -1, back: 'x', mat: 1.5, c1: 'red', c2: '#GGGGGG', glow: '#ABCDEF' });
-  assert.deepEqual(bad, { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
+  assert.deepEqual(bad, { model: 'zeus', skin: '', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#abcdef' });
   for (let i = 0; i < 200; i++) {
     const l = randomLook();
     assert.deepEqual(decodeLook(l.model, encodeLook(l)), l);
@@ -272,14 +272,14 @@ const idle = (room, n) => { for (let i = 0; i < n; i++) room.step(); };
 // ---- Crouch: smaller hitbox, lower head, half speed, no jumping
 {
   const { room, shooter, enemy } = setup(['dash', 'heal', 'shield']);
-  enemy.crouch = true;
+  enemy.crouch = true; enemy.ck = 1;
   const hit = () => room.events.some((e) => e.k === 'hit' && e.a === shooter.id && e.v === enemy.id);
   const shotAt = (h) => { room.events = []; shooter.fireCd = 0; act(room, shooter, [enemy.x, h, enemy.z], { shoot: true }); return hit(); };
-  assert.equal(shotAt(1.6), false, 'shot above a crouched head should miss');
+  assert.equal(shotAt(1.85), false, 'shot above a crouched head should miss');
   assert.equal(shotAt(0.5), true, 'body shot on crouched player should hit');
   room.events = []; shooter.fireCd = 0; enemy.hp = enemy.maxHp;
-  act(room, shooter, [enemy.x, 1.25, enemy.z], { shoot: true });
-  assert.ok(room.events.some((e) => e.k === 'hit' && e.head), 'crouched head height (>1.1m) should count as a headshot');
+  act(room, shooter, [enemy.x, 1.32, enemy.z], { shoot: true });
+  assert.ok(room.events.some((e) => e.k === 'hit' && e.head), 'crouched head height should count as a headshot');
   const standing = { x: -28, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dvx: 0, dvz: 0, dashT: 0, rootT: 0, slowT: 0, speed: 7 };
   const crouched = { ...standing };
   for (let i = 0; i < 90; i++) {
@@ -544,7 +544,7 @@ applyRules({ SHOT_LIMIT: 15 });
   assert.equal(levelFor(0), 1); assert.equal(levelFor(59), 1); assert.equal(levelFor(60), 2); assert.equal(levelFor(240), 3);
   assert.equal(levelFor(1e9), 30);
   for (let lv = 2; lv <= 30; lv++) assert.equal(levelFor(xpForLevel(lv)), lv);
-  const all = { model: 'athena', helm: 7, shoulder: 5, back: 6, mat: 7, fx: 7, gun: 9, c1: '#112233', c2: '#445566', glow: '#778899' };
+  const all = { model: 'athena', helm: 7, shoulder: 5, back: 6, mat: 7, fx: 7, gun: 9, skin: '', c1: '#112233', c2: '#445566', glow: '#778899' };
   const l1 = clampLook(all, 1);
   assert.deepEqual([l1.helm, l1.shoulder, l1.back, l1.mat, l1.fx], [DEFAULT_LOOK.helm, DEFAULT_LOOK.shoulder, DEFAULT_LOOK.back, DEFAULT_LOOK.mat, DEFAULT_LOOK.fx]);
   assert.equal(clampLook(all, 24).fx, 0, 'Smoke implosion needs level 25');

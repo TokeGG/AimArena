@@ -15,11 +15,11 @@ const VERT = `
 ${CLOUD_GLSL}
 attribute vec2 aSt; // along 0..1, across -1..1
 uniform vec3 uA, uB; uniform float uTime, uAge, uWidth, uSeed, uAmp, uHeld, uLen, uThin, uSpd; uniform int uStyle;
-varying float vS, vY, vD, vTau, vPast;
+varying float vS, vYw, vW, vD, vTau, vPast, vNear;
 float h1(float n) { return fract(sin(n * 127.1 + uSeed * 311.7) * 43758.5453); }
 float jag(float x) { float i = floor(x), f = x - i; return mix(h1(i), h1(i + 1.0), f) * 2.0 - 1.0; }
 void main() {
-  vS = aSt.x; vY = aSt.y;
+  vS = aSt.x;
   vec3 a = (modelMatrix * vec4(uA, 1.0)).xyz, b = (modelMatrix * vec4(uB, 1.0)).xyz;
   vec3 dir = normalize(b - a), p = mix(a, b, vS);
   vD = vS * uLen; vTau = uHeld > 0.5 ? 0.0 : uAge - vD / uSpd;
@@ -36,21 +36,24 @@ void main() {
     if (uStyle == 4) p += (u * sin(vD * 1.7 + uSeed * 6.0) + v * cos(vD * 1.3 + uSeed * 9.0)) * t * 0.42; // the dead do not fly straight
     w *= uStyle == 3 || uStyle == 4 ? 0.55 + t * 1.5 : 1.0;
   }
-  if (uHeld < 0.5) w *= mix(1.0, mix(0.22, 1.0, smoothstep(0.0, 5.0, vD)), uThin);                  // thin where it leaves the hand, so it never covers the aim
+  float near = distance(cameraPosition, p); vNear = 1.0;
+  if (uHeld < 0.5) { // thin where it leaves the hand, so it never covers the aim; and never wider on the screen than three metres away: a shot that hits you or passes your head would be a sheet over half the picture
+    w *= min(mix(1.0, mix(0.22, 1.0, smoothstep(0.0, 5.0, vD)), uThin), clamp(near / 3.0, 0.0, 1.0)); vNear = smoothstep(0.1, 0.8, near);
+  }
   vec3 side = cross(dir, cameraPosition - p); side = length(side) < 1e-5 ? u : normalize(side);
-  p += side * vY * w;
+  p += side * aSt.y * w; vW = w; vYw = aSt.y * w; // (divided again for every dot: a ribbon that gets wider would otherwise bend at each of its pieces)
   vPast = pastClouds(p);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const FRAG = `
 precision highp float;
 uniform vec3 uCol; uniform float uTime, uAge, uLife, uSeed, uHeld, uGain, uLen; uniform int uStyle;
-varying float vS, vY, vD, vTau, vPast;
+varying float vS, vYw, vW, vD, vTau, vPast, vNear;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { return n2(p) * 0.55 + n2(p * 2.1 + 3.7) * 0.3 + n2(p * 4.3 + 9.1) * 0.15; }
 void main() {
-  float y = vY, ay = abs(y), t = max(vTau, 0.0), k = t / uLife, a = 0.0; vec3 c = uCol;
+  float y = vYw / max(vW, 1e-6), ay = abs(y), t = max(vTau, 0.0), k = t / uLife, a = 0.0; vec3 c = uCol;
   if (uHeld < 0.5 && vTau < 0.0) discard;
   float head = uHeld > 0.5 ? 0.0 : smoothstep(0.014, 0.0, t); // the first metres behind the tip
   if (uStyle == 0) {
@@ -85,7 +88,7 @@ void main() {
     float dust = smoothstep(0.88, 0.98, n2(vec2(vD * 12.0, y * 7.0 + uSeed * 3.0 + t * 2.0))) * (1.0 - ay) * (1.0 - k);
     a = core * 1.5 + exp(-ay * 7.0) * 0.4 * exp(-t * 6.0) + moon * 1.1 + dust + head * exp(-ay * 7.0) * 1.6; if (uHeld > 0.5) a = (exp(-ay * 20.0) + exp(-ay * 4.5) * 0.22) * (0.75 + 0.25 * sin(uTime * 3.0)); c = mix(uCol, vec3(1.0), clamp(core + head + 0.25, 0.0, 1.0));
   }
-  a *= uGain * smoothstep(1.0, 0.82, ay); if (uHeld < 0.5) a *= smoothstep(uLen, uLen - 0.05, vD);
+  a *= uGain * vNear * smoothstep(1.0, 0.82, ay); if (uHeld < 0.5) a *= smoothstep(uLen, uLen - 0.05, vD);
   if (a < 0.004) discard;
   a *= vPast; gl_FragColor = vec4(c * min(a, 1.6), min(a, 1.0) * 0.35);
 }`;
@@ -115,7 +118,8 @@ function fly(style, color, a, b, o = {}) {
   let r = free.pop();
   if (!r) { r = ribbon(style, color, false); host.add(r); } else r.visible = true;
   const u = r.material.uniforms; u.uStyle.value = style; u.uCol.value.set(color).convertLinearToSRGB(); u.uA.value.copy(a); u.uB.value.copy(b); u.uLen.value = Math.max(0.05, a.distanceTo(b));
-  u.uSeed.value = Math.random(); u.uAge.value = 0; u.uLife.value = LIFE[style] * (o.life || 1); u.uWidth.value = WIDTH[style] * (o.width || 1); u.uAmp.value = o.amp ?? 0.24; u.uThin.value = o.thin ?? 1; u.uSpd.value = style === 5 ? ARROW_SPEED : SPEED; // an arrow can be followed with the eye u.uGain.value = o.gain || 1;
+  u.uSeed.value = Math.random(); u.uAge.value = 0; u.uLife.value = LIFE[style] * (o.life || 1); u.uWidth.value = WIDTH[style] * (o.width || 1); u.uAmp.value = o.amp ?? 0.24; u.uThin.value = o.thin ?? 1; u.uSpd.value = style === 5 ? ARROW_SPEED : SPEED; // an arrow can be followed with the eye
+  u.uGain.value = o.gain || 1;
   live.push({ r, age: -(o.delay || 0), end: u.uLen.value / u.uSpd.value + u.uLife.value, landed: !o.land, land: o.land });
   r.visible = !o.delay;
 }
@@ -142,7 +146,8 @@ function tickArrow(s, dt) {
   s.age += dt; const T = s.len / ARROW_SPEED, d = Math.min(s.len, s.age * ARROW_SPEED);
   if (s.age < T) { s.o.position.copy(s.a).addScaledVector(s.dir, Math.max(0, d - 0.74)); s.o.quaternion.copy(s.q); s.o.rotateZ(s.age * 26); return true; }
   if (!s.stick) return false; const t = s.age - T;
-  if (!s.down) { s.down = true; if (s.b.y < 0.25 && s.dir.y > -0.5) { s.dir.y = -0.5 - Math.random() * 0.25; s.dir.normalize(); s.q.setFromUnitVectors(AHEAD, s.dir); } } // in the sand it stands up, however flat it came in s.o.material.emissiveIntensity = 0.3 + 0.6 * Math.exp(-t * 3); s.o.position.copy(s.b).addScaledVector(s.dir, -0.7); s.o.quaternion.copy(s.q); s.o.rotateX(Math.sin(t * 85) * 0.05 * Math.exp(-t * 9)); s.o.scale.setScalar(1.25 * Math.min(1, (4.5 - t) * 3)); return t < 4.45; // it quivers, stands, and is gone
+  if (!s.down) { s.down = true; if (s.b.y < 0.25 && s.dir.y > -0.5) { s.dir.y = -0.5 - Math.random() * 0.25; s.dir.normalize(); s.q.setFromUnitVectors(AHEAD, s.dir); } } // in the sand it stands up, however flat it came in
+  s.o.material.emissiveIntensity = 0.3 + 0.6 * Math.exp(-t * 3); s.o.position.copy(s.b).addScaledVector(s.dir, -0.7); s.o.quaternion.copy(s.q); s.o.rotateX(Math.sin(t * 85) * 0.05 * Math.exp(-t * 9)); s.o.scale.setScalar(1.25 * Math.min(1, (4.5 - t) * 3)); return t < 4.45; // it quivers, stands, and is gone
 }
 /** A ribbon on its own, without a landing (the powers of skillfx.js). o: width, gain, amp, life (all times the style's own), thin: 1 narrow near its start like a shot. */
 export function streak(style, color, from, to, o = {}) {

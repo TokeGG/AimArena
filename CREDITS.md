@@ -6,6 +6,7 @@ What Theomachy uses that was not written or modelled for it, and on what terms.
 | --- | --- | --- |
 | Bodies of the gods (`models/god-*.pak`) | First shapes generated on this computer with TRELLIS.2 and Pixal3D from pictures made with Z-Image, then cleaned, fitted with a skeleton and repainted for the game (`art/god_*.py`) | TRELLIS.2 and Pixal3D: MIT. Z-Image: Apache 2.0. Both use DINOv3 to read pictures (DINOv3 licence, Meta); it is not shipped with the game |
 | Hands of the gods | MakeHuman base mesh, reshaped and posed in `art/god_hands.py` | CC0 |
+| Bodies of the legendary skins (`models/god-*2.pak`) | Made the same way; which part of every god is skin, cloth, metal or hair (`models/god-*-parts.webp`) comes from `art/god_parts.py` | as above |
 | Faces of Athena and Artemis, the vase figures (`icons/god-*.webp`) | Pictures made with Z-Image | Apache 2.0 |
 | Stone, sand, metal and wood of the colosseum | Poly Haven textures (<https://polyhaven.com>) | CC0 |
 | Night sky | Poly Haven, Kloppenheim 07 (Pure Sky), darkened | CC0 |

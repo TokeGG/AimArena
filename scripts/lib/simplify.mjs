@@ -1,0 +1,46 @@
+// Lighter versions of a model that share its corners: only new lists of triangles, so pictures, skin weights and movement stay the model's own (a few hundred KB instead of a second file).
+// simplify(pos, uv, index, target): collapses edges onto one of their two ends, cheapest first (quadric error), until `target` triangles are left. Corners on the same spot (seams) move together.
+export function simplify(pos, uv, index, targets) {
+  const n = pos.length / 3, key = new Map(), P = new Int32Array(n); let np = 0; const at = [];
+  for (let i = 0; i < n; i++) { const k = `${Math.round(pos[i * 3] * 1e5)},${Math.round(pos[i * 3 + 1] * 1e5)},${Math.round(pos[i * 3 + 2] * 1e5)}`; let p = key.get(k); if (p === undefined) { p = np++; key.set(k, p); at.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); } P[i] = p; }
+  let F = []; for (let i = 0; i + 2 < index.length; i += 3) { const a = index[i], b = index[i + 1], c = index[i + 2]; if (P[a] !== P[b] && P[b] !== P[c] && P[a] !== P[c]) F.push([a, b, c]); }
+  const Q = new Float64Array(np * 10), faces = Array.from({ length: np }, () => new Set()), wedges = Array.from({ length: np }, () => new Set()), alive = new Uint8Array(F.length).fill(1), gone = new Uint8Array(np), stamp = new Uint32Array(np);
+  const nrm = (a, b, c) => { const ux = at[b * 3] - at[a * 3], uy = at[b * 3 + 1] - at[a * 3 + 1], uz = at[b * 3 + 2] - at[a * 3 + 2], vx = at[c * 3] - at[a * 3], vy = at[c * 3 + 1] - at[a * 3 + 1], vz = at[c * 3 + 2] - at[a * 3 + 2]; return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]; };
+  const plane = (p, x, y, z, d, w) => { const q = p * 10; Q[q] += w * x * x; Q[q + 1] += w * x * y; Q[q + 2] += w * x * z; Q[q + 3] += w * x * d; Q[q + 4] += w * y * y; Q[q + 5] += w * y * z; Q[q + 6] += w * y * d; Q[q + 7] += w * z * z; Q[q + 8] += w * z * d; Q[q + 9] += w * d * d; };
+  F.forEach((f, i) => { const [a, b, c] = f.map((v) => P[v]), m = nrm(a, b, c), L = Math.hypot(...m) || 1e-12, x = m[0] / L, y = m[1] / L, z = m[2] / L, d = -(x * at[a * 3] + y * at[a * 3 + 1] + z * at[a * 3 + 2]); for (const v of f) { plane(P[v], x, y, z, d, L); faces[P[v]].add(i); wedges[P[v]].add(v); } });
+  // open edges and seams keep their line: a wall standing on them
+  const E = new Map(); F.forEach((f, i) => { for (let k = 0; k < 3; k++) { const u = f[k], v = f[(k + 1) % 3], a = Math.min(P[u], P[v]), b = Math.max(P[u], P[v]), id = a * np + b, e = E.get(id); const w = P[u] < P[v] ? [u, v] : [v, u]; if (!e) E.set(id, { a, b, i, w, n: 1, seam: false }); else { e.n++; if (e.w[0] !== w[0] || e.w[1] !== w[1]) e.seam = true; } } });
+  for (const e of E.values()) if (e.n === 1 || e.seam) { const f = F[e.i].map((v) => P[v]), m = nrm(...f), ex = at[e.b * 3] - at[e.a * 3], ey = at[e.b * 3 + 1] - at[e.a * 3 + 1], ez = at[e.b * 3 + 2] - at[e.a * 3 + 2]; let x = ey * m[2] - ez * m[1], y = ez * m[0] - ex * m[2], z = ex * m[1] - ey * m[0]; const L = Math.hypot(x, y, z) || 1e-12, w = (ex * ex + ey * ey + ez * ez) * (e.n === 1 ? 4 : 1); x /= L; y /= L; z /= L; const d = -(x * at[e.a * 3] + y * at[e.a * 3 + 1] + z * at[e.a * 3 + 2]); plane(e.a, x, y, z, d, w); plane(e.b, x, y, z, d, w); }
+  const cost = (u, v) => { const q = u * 10, r = v * 10, x = at[v * 3], y = at[v * 3 + 1], z = at[v * 3 + 2], g = (k) => Q[q + k] + Q[r + k]; return Math.max(0, g(0) * x * x + 2 * g(1) * x * y + 2 * g(2) * x * z + 2 * g(3) * x + g(4) * y * y + 2 * g(5) * y * z + 2 * g(6) * y + g(7) * z * z + 2 * g(8) * z + g(9)) + 1e-9 * ((at[u * 3] - x) ** 2 + (at[u * 3 + 1] - y) ** 2 + (at[u * 3 + 2] - z) ** 2); };
+  // a heap of [cost, from, to, stamp of from, stamp of to]
+  const H = []; const up = (i) => { const e = H[i]; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= e[0]) break; H[i] = H[p]; i = p; } H[i] = e; }, push = (e) => { H.push(e); up(H.length - 1); }, pop = () => { const t = H[0], e = H.pop(); if (H.length) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[c][0] >= e[0]) break; H[i] = H[c]; i = c; } H[i] = e; } return t; };
+  const offer = (a, b) => { const x = cost(a, b), y = cost(b, a); if (x <= y) push([x, a, b, stamp[a], stamp[b]]); else push([y, b, a, stamp[b], stamp[a]]); };
+  for (const e of E.values()) offer(e.a, e.b);
+  let left = F.length; const out = [], snap = () => { const r = []; for (let i = 0; i < F.length; i++) if (alive[i]) r.push(...F[i]); out.push(r); };
+  const goal = [...targets]; while (goal.length) {
+    if (left <= goal[0]) { snap(); goal.shift(); continue; }
+    if (!H.length) { while (goal.length) { snap(); goal.shift(); } break; }
+    const [, u, v, su, sv] = pop(); if (gone[u] || gone[v] || stamp[u] !== su || stamp[v] !== sv) continue;
+    // which corner of v each corner of u becomes: the one it shares a dying triangle with, else the nearest in the picture
+    const map = new Map(); for (const i of faces[u]) { const f = F[i], b = f.find((w) => P[w] === v); if (b !== undefined) map.set(f.find((w) => P[w] === u), b); }
+    let bad = map.size === 0; const near = (w) => { let best = -1, bd = 1e9; for (const c of wedges[v]) { const d = uv ? Math.hypot(uv[c * 2] - uv[w * 2], uv[c * 2 + 1] - uv[w * 2 + 1]) : 0; if (d < bd) { bd = d; best = c; } } return bd < 0.06 ? best : -1; };
+    const change = []; for (const i of faces[u]) { const f = F[i]; if (f.some((w) => P[w] === v)) continue; const a = f.map((w) => P[w]), o = nrm(...a), m = nrm(...a.map((p) => (p === u ? v : p))), lo = Math.hypot(...o), lm = Math.hypot(...m); if (lm < 1e-12 || o[0] * m[0] + o[1] * m[1] + o[2] * m[2] < 0.25 * lo * lm) { bad = true; break; } const w = f.find((q) => P[q] === u); let t = map.get(w); if (t === undefined) { t = near(w); if (t < 0) { bad = true; break; } map.set(w, t); } change.push([i, w, t]); }
+    if (bad) continue;
+    for (const [i, w, t] of change) { F[i] = F[i].map((q) => (q === w ? t : q)); faces[v].add(i); }
+    for (const i of faces[u]) if (F[i].some((w) => P[w] === u)) { if (alive[i]) { alive[i] = 0; left--; } for (const w of F[i]) faces[P[w]].delete(i); }
+    gone[u] = 1; for (let k = 0; k < 10; k++) Q[v * 10 + k] += Q[u * 10 + k]; stamp[v]++; const round = new Set(); for (const i of faces[v]) for (const w of F[i]) if (P[w] !== v) round.add(P[w]); for (const p of round) offer(p, v);
+  }
+  return out;
+}
+/** Add lighter triangle lists to every skinned mesh of a .glb: they follow the full one in the same list, and extras.lod says where each begins and how long it is. shares: part of the triangles kept. */
+export function addLods(glb, shares) {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength), jl = dv.getUint32(12, true), json = JSON.parse(glb.subarray(20, 20 + jl).toString('utf8')), bin = glb.subarray(20 + jl + 8, 20 + jl + 8 + dv.getUint32(20 + jl, true)), more = []; let end = bin.length;
+  const read = (i) => { const a = json.accessors[i], b = json.bufferViews[a.bufferView], N = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type], S = { 5121: 1, 5123: 2, 5125: 4, 5126: 4 }[a.componentType], step = b.byteStride || N * S, o0 = (b.byteOffset || 0) + (a.byteOffset || 0), out = new Float64Array(a.count * N), d = new DataView(bin.buffer, bin.byteOffset, bin.byteLength); for (let k = 0; k < a.count; k++) for (let c = 0; c < N; c++) { const o = o0 + k * step + c * S; out[k * N + c] = S === 1 ? d.getUint8(o) : S === 2 ? d.getUint16(o, true) : a.componentType === 5125 ? d.getUint32(o, true) : d.getFloat32(o, true); } if (a.normalized) for (let k = 0; k < out.length; k++) out[k] /= S === 1 ? 255 : 65535; return out; };
+  for (const m of json.meshes) for (const p of m.primitives) {
+    if (p.attributes.JOINTS_0 === undefined || p.indices === undefined) continue; const idx = [...read(p.indices)], lists = simplify(read(p.attributes.POSITION), p.attributes.TEXCOORD_0 !== undefined ? read(p.attributes.TEXCOORD_0) : null, idx, shares.map((s) => Math.round((idx.length / 3) * s)));
+    const lod = [[0, idx.length]], all = [...idx]; for (const l of lists) { lod.push([all.length, l.length]); for (const v of l) all.push(v); }
+    const max = Math.max(...lists.map(() => 0), read(p.attributes.POSITION).length / 3), A = max > 65535 ? new Uint32Array(all) : new Uint16Array(all), raw = Buffer.from(A.buffer), pad = (4 - (end % 4)) % 4; more.push(Buffer.alloc(pad), raw); end += pad;
+    json.bufferViews.push({ buffer: 0, byteOffset: end, byteLength: raw.length, target: 34963 }); end += raw.length; json.accessors.push({ bufferView: json.bufferViews.length - 1, componentType: max > 65535 ? 5125 : 5123, count: all.length, type: 'SCALAR' }); p.indices = json.accessors.length - 1; p.extras = { ...p.extras, lod };
+  }
+  json.buffers[0].byteLength = end; let j = Buffer.from(JSON.stringify(json)); j = Buffer.concat([j, Buffer.alloc((4 - (j.length % 4)) % 4, 32)]); const b = Buffer.concat([bin, ...more]), bb = Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]), head = Buffer.alloc(20); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + j.length + bb.length, 8); head.writeUInt32LE(j.length, 12); head.writeUInt32LE(0x4e4f534a, 16); const h2 = Buffer.alloc(8); h2.writeUInt32LE(bb.length, 0); h2.writeUInt32LE(0x004e4942, 4); return Buffer.concat([head, j, h2, bb]);
+}

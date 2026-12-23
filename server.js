@@ -25,6 +25,7 @@ import crypto from 'node:crypto';
 import { cleanImport, createMapStore, MAX_IMPORTED, IMPORT_BODY_MAX } from './mapstore.js';
 import { cleanLook, applyMapOff, mapAllowed, MAP_OFF, mapIdOf, MAX_PIECES, packWalls, unpackWalls } from './maps.js';
 import { checkModel, checkSound, cleanName as cleanAssetName, cleanAnim, cleanActive, cleanCustomMap, LIMITS, checkImage, checkTexture, uploadBodyMax, UPLOAD_URL } from './devdata.js';
+import { SKINS, skinOpen } from './skins.js';
 import { applyRules, RULES_INFO, BASE_RULES, resolveProf, cleanProfPick, cleanProfText, cleanProfIcon, DT, SPELLS, MODELS, sanitizeLook, MAPS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, DEFAULT_MODEL, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, cleanWallPiece, SLOT_COUNT, DEFAULT_LOADOUT, LOADOUT_BUDGET, loadoutCost, clampLook, levelFor, unlocksAt, MAX_LEVEL, XP_PER_KILL, XP_MATCH, XP_WIN, VERSION, dailyFor, dayKey } from './sim.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -44,14 +45,14 @@ const MIME = {
 };
 
 // Only these files are ever served (everything lives in one folder, no subfolders).
-const STATIC_FILES = new Set(['index.html', 'main.js', 'hall.js', 'maps-fleche.js', 'theomachy.css', 'skillicons.js', 'powerfx.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'godshots.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'rigkin.js', 'kinedit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'ffaspawn.js', 'mapdata-ffa.js', 'maps-ffa.js', 'gate.js', 'maps-more.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js', 'clipdata.js', 'clipretarget.js', 'clipplay.js', 'clipimport.js', 'clipui.js', 'glbparse.js', 'mapconv.js', 'mappak.js', 'mapimportui.js', 'mapconv-worker.js', 'firefx.js', 'skillfx.js', 'vfxdata.js', 'vfxedit.js']);
+const STATIC_FILES = new Set(['index.html', 'main.js', 'hall.js', 'maps-fleche.js', 'theomachy.css', 'skillicons.js', 'powerfx.js', 'hitshape.js', 'skins.js', 'godskin.js', 'stillshadow.js', 'pace.js', 'ui-tours.js', 'world.js', 'sim.js', 'maps.js', 'textures.js', 'character.js', 'weapon.js', 'godshots.js', 'favicon.svg', 'hudlayout.js', 'devpanel.js', 'devtour.js', 'soundcat.js', 'modeledit.js', 'rigkin.js', 'kinedit.js', 'modelwin.js', 'warrior.js', 'assets.js', 'devmodels.js', 'kit.js', 'modelpack.js', 'knight.js', 'devpowers.js', 'cinema.js', 'windows.js', 'staffui.js', 'mapview3d.js', 'nav.js', 'rigpose.js', 'rigfx.js', 'rigloco.js', 'shoutpose.js', 'boxeditor.js', 'rigdress.js', 'modelwin.js', 'modeledit.js', 'soundcat.js', 'viewmodel.js', 'fphands.js', 'fpedit.js', 'mapdata-dust2.js', 'ffaspawn.js', 'mapdata-ffa.js', 'maps-ffa.js', 'gate.js', 'maps-more.js', 'arenamodel.js', 'exelink.js', 'iconpackui.js', 'clipdata.js', 'clipretarget.js', 'clipplay.js', 'clipimport.js', 'clipui.js', 'glbparse.js', 'mapconv.js', 'mappak.js', 'mapimportui.js', 'mapconv-worker.js', 'firefx.js', 'skillfx.js', 'vfxdata.js', 'vfxedit.js']);
 
 function resolveFile(urlPath) {
   let p;
   try { p = decodeURIComponent(urlPath.split('?')[0]); } catch { return null; }
   if (p === '/') p = '/index.html';
   const name = p.slice(1);
-  if (/^models\/(arenas\/)?[a-z0-9-]+\.pak$/.test(name)) return path.join(__dirname, name); // model and texture packs
+  if (/^models\/(arenas\/)?[a-z0-9-]+\.pak$/.test(name) || /^models\/god-[a-z]+-parts\.webp$/.test(name)) return path.join(__dirname, name); // model and texture packs, and which part of a god is cloth, metal or hair (godskin.js)
   if (/^(icons|fx)\/[a-z0-9-]+\.webp$/.test(name)) return path.join(__dirname, name); // skill art and effect sheets
   return STATIC_FILES.has(name) ? path.join(__dirname, name) : null;
 }
@@ -1120,7 +1121,7 @@ function applyRating(player, delta, won) {
   const uid = player.uid;
   player.rating = Math.max(0, player.rating + delta);
   auth.updateUser(uid, (u) => {
-    u.rating = Math.max(0, u.rating + delta);
+    u.peak = Math.max(u.peak || 0, u.rating || 0); u.rating = Math.max(0, u.rating + delta); u.peak = Math.max(u.peak, u.rating);
     u.matches++;
     if (won) u.wins++; else u.losses++;
     // match history: the entry is written by flushStats; whichever of the two runs second joins the rating change to it
@@ -1148,6 +1149,8 @@ function onForfeit(room, p) { // left a ranked match before it ended: counts as 
 }
 
 // ------------------------------------------------------------------ lobby + sockets
+/** What an account has earned towards skins (skins.js); a guest has nothing yet, the owner everything. */
+const whoOf = (u) => (u ? { level: levelFor(u.xp || 0), peak: Math.max(u.peak || 0, u.rating || 0), gods: u.gods || {}, all: isOwner(u.username) } : { level: 1 });
 /** Send a human's pending kills/deaths (and, at match end, the match itself) to their account. */
 function flushStats(room, p, matchEnded, winner) {
   if (!p.uid || p.isBot || room.noStats) return;
@@ -1169,14 +1172,15 @@ function flushStats(room, p, matchEnded, winner) {
       u.hist = [entry, ...(Array.isArray(u.hist) ? u.hist : [])].slice(0, 50);
     }).catch((e) => console.error('history update failed', e && e.message));
   }
-  auth.addStats(p.uid, { kills, deaths, xp, played: matchEnded, won, daily, rivals }).then((u) => {
+  auth.addStats(p.uid, { god: p.model, kills, deaths, xp, played: matchEnded, won, daily, rivals }).then((u) => {
     if (!u) return;
     p.xp = u.xp;
     if (matchEnded && p.ws && p.ws.readyState === 1) {
       const lv0 = levelFor(before), lv1 = levelFor(u.xp);
       const unlocked = [];
       for (let l = lv0 + 1; l <= lv1; l++) unlocked.push(...unlocksAt(l));
-      p.ws.send(JSON.stringify({ t: 'xp', gained: xp, xp: u.xp, level: lv1, up: lv1 > lv0, unlocked, kills: u.kills, mwins: u.mwins, daily: u.daily, newDaily: u.newDaily || [], dailyXp: dailyFor(dayKey()).filter((c) => (u.newDaily || []).includes(c.id)).reduce((a, c) => a + c.xp, 0) }));
+      { const now = whoOf(u), was = { ...now, level: lv0, gods: { ...now.gods, [p.model]: { ...(now.gods[p.model] || {}), w: ((now.gods[p.model] || {}).w || 0) - (won ? 1 : 0), k: ((now.gods[p.model] || {}).k || 0) - kills } } }; for (const s of SKINS) if (!now.all && skinOpen(s, now) && !skinOpen(s, was)) unlocked.push(s.god ? `${s.name}, a skin for ${MODELS[s.god].name}` : `the ${s.name} skin`); }
+      p.ws.send(JSON.stringify({ t: 'xp', gained: xp, xp: u.xp, level: lv1, up: lv1 > lv0, unlocked, kills: u.kills, mwins: u.mwins, gods: u.gods, peak: u.peak, daily: u.daily, newDaily: u.newDaily || [], dailyXp: dailyFor(dayKey()).filter((c) => (u.newDaily || []).includes(c.id)).reduce((a, c) => a + c.xp, 0) }));
     }
   }).catch((e) => console.error('stats update failed', e && e.message));
 }
@@ -1269,7 +1273,7 @@ async function handleJoin(ws, m) {
   }
   const loadout = cleanLoadout(m.loadout);
   const level = user ? (isOwner(user.username) ? MAX_LEVEL : levelFor(user.xp || 0)) : 1; // the owner has every look unlocked
-  const look = clampLook({ ...(m.look && typeof m.look === 'object' ? m.look : {}), model: cleanModel(m.look && m.look.model ? m.look.model : m.model) }, level);
+  const look = clampLook({ ...(m.look && typeof m.look === 'object' ? m.look : {}), model: cleanModel(m.look && m.look.model ? m.look.model : m.model) }, level, whoOf(user));
   const model = look.model;
   const rating = user ? user.rating : 1000;
 
@@ -1474,6 +1478,13 @@ let last = performance.now();
 let acc = 0;
 let lastQueueTick = 0, lastProbe = 0, probeN = 0;
 let lastFlush = Date.now();
+/** A match hit a bug. Once in a while it carries on; when it keeps failing its players are sent back to the menu and it is closed. */
+function roomFailed(room, e) {
+  room.fails = (room.fails || 0) + 1; if (room.fails <= 3 || room.fails === 60) console.error(`match ${room.rid} (${room.mapId}):`, (e && e.stack) || e); room.events = [];
+  if (room.fails < 60) return;
+  for (const p of room.humans()) if (p.ws) { try { send(p.ws, { t: 'error', msg: 'This match stopped because of a problem on our side. Please start a new one.' }); } catch { /* gone already */ } const w = p.ws; setTimeout(() => w.terminate(), 50); }
+  rooms.delete ? rooms.delete(room) : rooms.splice(rooms.indexOf(room), 1);
+}
 setInterval(() => {
   const now = performance.now();
   acc += (now - last) / 1000;
@@ -1481,10 +1492,12 @@ setInterval(() => {
   let steps = 0;
   while (acc >= DT && steps < 5) {
     for (const room of rooms) {
-      if (room.paused) { room.pauseN = (room.pauseN || 0) + 1; if (room.pauseN % SNAPSHOT_EVERY === 0) broadcast(room); continue; } // frozen, but everyone still hears about it
-      room.step();
-      botLearner.observeRoom(room);
-      if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room);
+      try {
+        if (room.paused) { room.pauseN = (room.pauseN || 0) + 1; if (room.pauseN % SNAPSHOT_EVERY === 0) broadcast(room); continue; } // frozen, but everyone still hears about it
+        room.step();
+        botLearner.observeRoom(room);
+        if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room);
+      } catch (e) { roomFailed(room, e); } // one broken match never stops the others
     }
     acc -= DT;
     steps++;

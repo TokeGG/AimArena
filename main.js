@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { AMMO_MAX,
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, SHOT_LIMIT, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
-  MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, SHOT_COLORS, shotColor, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, HIT_R, HEAD_R, HEAD_Y, CROUCH_HEAD_Y, PLAYER_H, CROUCH_H, spawnPoint,
+  eyeAt, headOf, HIT_PAD, HEAD_PAD, MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, SHOT_COLORS, shotColor, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, spawnPoint,
 } from '/sim.js';
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
-import { buildArm, updateViewGun, setPower, godOf, viewCast } from '/weapon.js';
+import { buildArm, updateViewGun, setPower, godOf, viewCast, loadGun } from '/weapon.js';
 import { throwShot, looseArrow, tickShots, clearShots } from '/godshots.js';
 import { SOUND_CATALOG, playSteps } from '/soundcat.js';
 import { setActiveBody } from '/rigfx.js';
@@ -19,13 +19,17 @@ import { loadAssets, ensureSounds, customBody, customGun, customSfx, wrapSfx, ga
 import { hudViewmodel, hudEditing, applyHudLayout, editHudLayout, setHudDefault, hudBind, hudPull, hudSyncSoon, openPlateEditor, plateProfile, plateVersion, plateWorld, drawPlate, PLATE_CW, PLATE_CH, PLATE_AY } from '/hudlayout.js';
 import { openDevPanel, loadTuning } from '/devpanel.js';
 import { initFx, updateFx, setFxQuality, setFxReduced, clearParticles, addFire, removeFire, pastClouds, fx as fxState } from '/firefx.js';
-import { SIGN, layedSign, whirl, vines, ram, aegisGeo, aegisMaterial, eyeTexture, tickPowers, clearPowers, loadPowerProps } from '/powerfx.js';
+import { SIGN, layedSign, whirl, sign, dome, ice, eye, chain, vines, ram, aegisGeo, aegisMaterial, eyeTexture, tickPowers, clearPowers, loadPowerProps } from '/powerfx.js';
+import { throwsShadow } from '/stillshadow.js';
+import { skinsOf, skinFor, skinGoal, SKINS } from '/skins.js';
+import { tickSkins } from '/godskin.js';
+import { pacer } from '/pace.js';
 import { initSkillFx, setVfx, skillSpell, killSpell, skillTarget, skillTrail, skillMuzzle, overShot, skillColor, skillCss, zoneTick, smokeCloud, previewSkill, playerAura, sweepAuras, dropAura, ropeTick, dropRopes, ringFx } from '/skillfx.js';
 import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from '/exelink.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.30.1';
+const CLIENT_VERSION = '0.31.0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -43,7 +47,7 @@ const cfg = {
   sens: store.get('sens', 1),
   volume: Number(store.get('volume', 0.7)),
   loadout: store.get('loadout3', DEFAULT_LOADOUT),
-  look: sanitizeLook(store.get('look', { model: store.get('model', DEFAULT_MODEL) })),
+  look: sanitizeLook(store.get('look', { model: store.get('model', DEFAULT_MODEL) })), skins: { ...store.get('skins', {}) }, // the skin you last chose for each god
   quality: store.get('quality', 'high'),
   map: store.get('map', DEFAULT_MAP),     // last team map
   ffaMap: store.get('ffaMap', FFA_MAP_IDS[0]), // last free-for-all map
@@ -638,7 +642,9 @@ function renderPicker(ids, st, onChange) {
 // ------------------------------------------------------------------ progression
 const myLevel = () => (account ? (account.owner ? MAX_LEVEL : levelFor(account.xp || 0)) : 1); // the owner has every look unlocked
 /** The look you actually wear: your saved choice, minus anything you have not unlocked yet. */
-const effLook = () => clampLook(cfg.look, myLevel());
+/** What you have earned towards skins (skins.js). */
+const whoAmI = () => ({ level: myLevel(), peak: account ? Math.max(account.peak || 0, account.rating || 0) : 0, gods: (account && account.gods) || {}, all: !!(account && account.owner) });
+const effLook = () => clampLook(cfg.look, myLevel(), whoAmI());
 
 // ------------------------------------------------------------------ customizer
 /** The band along the foot of the menu: the gods between triglyphs, and the three powers you carry. */
@@ -663,7 +669,7 @@ function lookChanged() {
   store.set('look', cfg.look);
   renderLookView();
   renderCharSum();
-  setPreview(effLook());
+  setPreview(effLook()); warmGun();
 }
 function seg(label, items, cur, onPick, req) {
   const g = document.createElement('div');
@@ -685,6 +691,7 @@ function seg(label, items, cur, onPick, req) {
   return g;
 }
 const LOOK_TABS = [['god', 'God', 'Every god fights the same: same health, same speed, and every shot lands the moment you fire it.'],
+  ['skin', 'Skins', 'Skins change how you look, never how you play. What you have earned stays yours. Choose one you do not have yet to try it on here.'],
   ['shot', 'Shot colour', 'The colour of your shots. Everyone sees it.'],
   ['effect', 'Kill effect', 'What everyone sees when you take someone down.']];
 let lookTab = store.get('lookTab', 'god');
@@ -692,16 +699,32 @@ if (!LOOK_TABS.some(([id]) => id === lookTab)) lookTab = 'god';
 /** The painted figure of a god: a mask, so the page decides its colour (clay on black, or black on clay when chosen). */
 const FIG_HEAD = { zeus: '41% 24%', poseidon: '44% 9%', athena: '47% 5%', hades: '49% 6%', artemis: '43% 13%' }; // where each vase figure's head sits, for the close-up in the bottom strip
 const godFig = (id) => `<i class="fig" style="--img:url(/icons/god-${id}.webp?v=2);--at:${FIG_HEAD[id] || '50% 0%'}"></i>`;
-function pickGod(id) { cfg.look.model = id; lookChanged(); }
+let trying = null; // a skin you do not have yet, tried on in the menu only
+const menuLook = () => { const l = effLook(); return trying === null ? l : { ...l, skin: skinFor(l.model, trying).id }; };
+function pickGod(id) { trying = null; cfg.look.model = id; cfg.look.skin = skinFor(id, cfg.skins[id]).id; lookChanged(); }
+/** The Skins page: every skin this god can wear, with its picture, and how far you are with the ones you do not have. */
+const SKIN_KINDS = { own: '', statue: 'Statues, for every god', outfit: 'Outfits', legend: 'Legendary' };
+function renderSkins(box) {
+  const l = effLook(), who = whoAmI(), shown = menuLook().skin; let kind = 'own';
+  if (!account) { const p = document.createElement('p'); p.className = 'skinnote'; p.textContent = 'Skins are earned with an account. Sign in, and your matches start to count.'; box.appendChild(p); } const row = skinsOf(l.model);
+  row.forEach((s, i) => {
+    if (s.kind !== kind) { kind = s.kind; const h = document.createElement('h3'); h.className = 'kind'; h.textContent = kind === 'outfit' ? `${MODELS[l.model].name}\u2019s own outfits` : SKIN_KINDS[kind]; box.appendChild(h); }
+    const g = skinGoal(s, who), b = document.createElement('button'); b.type = 'button'; b.className = `skincard ${s.kind}` + (l.skin === s.id ? ' on' : '') + (g.open ? '' : ' locked') + (shown === s.id && l.skin !== s.id ? ' trying' : ''); b.setAttribute('aria-pressed', l.skin === s.id);
+    b.innerHTML = `<i class="pic" style="--img:url(/icons/skins-${l.model}.webp?v=1);--i:${i};--n:${row.length - 1}"></i><span class="tx"><b>${esc(s.name)}</b><small>${esc(s.text || MODELS[l.model].of)}</small>${g.open ? '' : `<em>${esc(g.text)}</em><span class="goal" role="progressbar" aria-valuemin="0" aria-valuemax="${g.want}" aria-valuenow="${g.have}"><i style="width:${Math.round((100 * g.have) / g.want)}%"></i></span><small class="num">${g.have} of ${g.want}</small>`}</span>`;
+    b.onclick = () => { if (g.open) { trying = null; cfg.look.skin = s.id; cfg.skins[l.model] = s.id; store.set('skins', cfg.skins); lookChanged(); } else { trying = trying === s.id ? null : s.id; renderLookView(); setPreview(menuLook()); } };
+    box.appendChild(b);
+  });
+}
 function renderLookView() {
   const tabs = $('looktabs'); tabs.innerHTML = '';
   for (const [id, label, blurb] of LOOK_TABS) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = 'looktab' + (id === lookTab ? ' on' : '');
-    b.onclick = () => { lookTab = id; store.set('lookTab', id); renderLookView(); };
+    b.onclick = () => { lookTab = id; store.set('lookTab', id); if (trying !== null) { trying = null; setPreview(effLook()); } renderLookView(); };
     tabs.appendChild(b);
     if (id === lookTab) $('lookblurb').textContent = blurb;
   }
   const box = $('looklist'); box.innerHTML = '';
+  if (lookTab === 'skin') { renderSkins(box); return; }
   if (lookTab === 'god') {
     for (const [id, m] of Object.entries(MODELS)) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'godcard' + (effLook().model === id ? ' on' : '');
@@ -720,12 +743,14 @@ const SUBS = ['lookview', 'mapview', 'skillview', 'optview'];
 const NAV_OF = { lookview: 'customizebtn', mapview: 'mapbtn', skillview: 'skillbtn', optview: 'optbtn' };
 const markNav = (id) => { for (const b of document.querySelectorAll('#nav button')) { const on = b.id === (id ? NAV_OF[id] : 'navplay'); b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); } };
 function openSub(id) {
+  if (trying !== null) { trying = null; setPreview(effLook()); }
   $('side').classList.add('looking'); showFrame = id === 'lookview' ? showFrame : 'body'; { const lc = $('lookcam'); if (lc) lc.classList.toggle('hidden', id !== 'lookview'); }
   for (const v of SUBS) $(v).classList.toggle('hidden', v !== id);
   $(id).scrollTop = 0; markNav(id);
   if (id === 'lookview') renderLookView();
 }
 function closeSub() {
+  if (trying !== null) { trying = null; setPreview(effLook()); }
   $('side').classList.remove('looking'); showFrame = 'body'; { const lc = $('lookcam'); if (lc) lc.classList.add('hidden'); }
   for (const v of SUBS) $(v).classList.add('hidden');
   markNav('');
@@ -737,8 +762,8 @@ $('skillbtn').onclick = () => openSub('skillview');
 $('optbtn').onclick = () => openSub('optview');
 $('lookdone').onclick = closeSub;
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = closeSub;
-$('lookrandom').onclick = () => { cfg.look = clampLook(randomLook(), myLevel()); lookChanged(); };
-$('lookreset').onclick = () => { cfg.look = sanitizeLook(DEFAULT_LOOK); lookChanged(); };
+$('lookrandom').onclick = () => { trying = null; const l = randomLook(), can = skinsOf(l.model).filter((s) => skinGoal(s, whoAmI()).open); l.skin = can[Math.floor(Math.random() * can.length)].id; cfg.look = clampLook(l, myLevel(), whoAmI()); cfg.skins[l.model] = l.skin; store.set('skins', cfg.skins); lookChanged(); };
+$('lookreset').onclick = () => { trying = null; cfg.look = sanitizeLook(DEFAULT_LOOK); lookChanged(); };
 
 function renderMenu() {
   $('name').value = cfg.name;
@@ -807,7 +832,7 @@ $('teamsel').onchange = (e) => { cfg.team = Number(e.target.value); renderMenu()
 $('gfxsel').onchange = (e) => { $(e.target.value === 'high' ? 'qh' : 'ql').click(); };
 $('volsel').onchange = (e) => { const v = $('vol'); v.value = e.target.value; v.dispatchEvent(new Event('input', { bubbles: true })); renderMenu(); };
 for (const b of document.querySelectorAll('#teampick button')) b.onclick = () => { cfg.team = Number(b.dataset.team); renderMenu(); };
-$('qh').onclick = () => { cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
+$('qh').onclick = () => { pace.reset(); cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('ql').onclick = () => { cfg.quality = 'low'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('sfxvol').oninput = (e) => { sfxLevel = Number(e.target.value); store.set('sfxVol', sfxLevel); if (sfxBus) sfxBus.gain.value = sfxLevel; $('sfxvolv').textContent = `${Math.round(sfxLevel * 100)}%`; if (audio()) SFX.hitBody(); };
 $('vol').oninput = (e) => { setVolume(Number(e.target.value)); store.set('volume', cfg.volume); $('volv').textContent = `${Math.round(cfg.volume * 100)}%`; if (audio()) { SFX.hitBody(); } };
@@ -862,8 +887,9 @@ checkVersion(); setInterval(checkVersion, 180000);
 
 // ------------------------------------------------------------------ three.js scene
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const scene = new THREE.Scene();
+let warm = null; // see warmUp
 
 const camera = new THREE.PerspectiveCamera(80, 1, 0.08, 400);
 renderer.autoClear = false;
@@ -897,8 +923,10 @@ function enterMap(id) {
   worldMapId = id;
   applyQuality();
 }
-function applyQuality() { setFxQuality(cfg.quality); setCharacterDetail(cfg.quality === 'low' ? 0.55 : 1); world.setQuality(renderer, cfg.quality); resize(); }
+function applyQuality() { setFxQuality(cfg.quality); setCharacterDetail(cfg.quality === 'low' ? 0.55 : 1); world.setQuality(renderer, cfg.quality); resize(); warmDraw(); }
+const pace = pacer(); // how sharp the picture is, against what the setting asks for: goes down by itself on a computer that cannot keep up (trackPerformance)
 function resize() {
+  const pr = world.pixelRatio ? world.pixelRatio() : 0; if (pr) renderer.setPixelRatio(pr * pace.scale);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -946,6 +974,26 @@ function applyViewmodelHud() {
   if (vmHands) { vmHands.scale.setScalar(GUN_SCALE); vmHands.visible = v.hands; }
   for (const x of vmMats) { const c = x.glove ? v.hand : v.sleeve; if (x.base) x.m.color.copy(x.base); if (x.base) { if (c) x.m.color.set(c); } else x.m.color.set(c || (x.glove ? 0x17181a : vmSleeve0)); } // the real arms keep their own colours unless the editor sets one
   gun.userData.hudHide = v.hide;
+}
+// ---- Nothing is built in the middle of a fight. The graphics card turns every material into a program the first time it is drawn, and takes up to half a second for one; so everything a match can show is made
+// once in the menu, in the background, and drawn one time far below the sand. The pieces are kept: a program is thrown away with the last material that uses it, and the next fire pool would freeze the game again.
+async function warmUp() {
+  if (warm) return warm.done; const hold = new THREE.Group(); hold.position.y = -80; hold.visible = false; scene.add(hold); warm = { hold, parts: [], done: null };
+  const own = godOf(effLook().model), gods = [own, ...RIGGED_LOOKS.filter((g) => g !== own)], y = -80, had = new Set(scene.children), wait = () => new Promise((ok) => requestAnimationFrame(ok));
+  gods.forEach((g, i) => { const e = makeEntity({ id: -1 - i, tm: i % 2, md: g, lk: encodeLook(sanitizeLook({ model: g })), x: 0, y, z: 0, yaw: 0, pit: 0 }); e.model.userData.knight && poseKnight(e.model, 0, { x: 0, y, z: 0, yaw: 0, pitch: 0, floor: y }); e.bound.userData.tick(true, 1); setPower(e.gun, 1, '#ffffff'); warm.parts.push(e.group); });
+  sign(SIGN.SHOCK, 0, y, 0, 1, 9, 0xffffff); dome(0, y, 0, 1, 9, 0xffffff); ice(0, y, 0, 0.5, 1, 6, 0.5, 9, 0xffffff); eye(0, y, 0); throwShot(scene, 'artemis', '#ffffff', [0, y, 0], [0, y, -9], { stick: true }); throwShot(scene, 'zeus', '#ffffff', [0, y, 0], [0, y, -9]);
+  const fx = new THREE.Group(), puff = smokeCloud(0, 0, 1); fx.add(layedSign(SIGN.LAVA, 1, 0xffffff), whirl(1, 0xffffff), puff); const rope = chain(); if (rope) { rope.userData.tick([0, 0, 0], [0, 0, -2], 1, 0); fx.add(rope); } puff.userData.tick(0.001, performance.now(), camera.position); warm.parts.push(fx);
+  for (const o of scene.children.filter((c) => !had.has(c) && c.isObject3D && !warm.parts.includes(c))) o.traverse((q) => { q.frustumCulled = false; }); // (these play once and go back to their pools by themselves)
+  for (const p of warm.parts) { p.traverse((q) => { q.visible = true; q.frustumCulled = false; }); hold.add(p); }
+  warm.done = (async () => { await wait(); hold.visible = true; warmGun(); try { await build(scene, camera); } catch { /* then they are built when they are first drawn */ } await warmDraw(); })();
+  return warm.done;
+}
+/** Draw the pieces once, one a frame, so their pictures are on the graphics card too. Again after the graphics setting changes. */
+async function warmDraw() {
+  if (!warm) return; const { hold, parts } = warm; for (const p of parts) p.visible = false; hold.visible = true;
+  scene.add(hold);
+  for (const p of parts) { if (playing && phase === 'live') break; p.visible = true; await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); p.visible = false; }
+  hold.removeFromParent(); // out of the scene, or its bones would be worked out in every picture; still held here, so the programs stay
 }
 /** The colour of the power that is ready on your weapon, or null: armed and waiting for your shot, riding on your next shots, or just used. */
 function readyTint(now) {
@@ -1007,12 +1055,11 @@ function vmScreenRect() {
 function setViewGun(look) {
   setActiveBody(['zeus', 'poseidon', 'athena', 'hades', 'artemis'].includes(look.model) ? look.model : 'zeus'); // the pistol, flash and hand numbers of the body you play as
   const side = colorOf((() => { try { return myTeam; } catch { return 0; } })());
-  const color = shotColor(look), key = `${color}|${look.model}|${assetVer}|${side}`;
+  const color = shotColor(look), key = `${color}|${look.model}|${look.skin}|${assetVer}|${side}`;
   if (key === gunKey) return;
   gunKey = key;
-  if (gunRifle) gun.remove(gunRifle);
-  if (vmHands) gun.remove(vmHands);
-  const rifle = customGun(true) || buildArm(look.model, color, { view: true });
+  { const old = [gunRifle, vmHands].filter(Boolean); for (const o of old) gun.remove(o); if (old.length) setTimeout(() => { for (const o of old) try { disposeTree(o); } catch { /* ignore */ } }, 1500); } // a little later: the new one may use the same programs
+  const rifle = customGun(true) || buildArm(look.model, color, { view: true, look });
   rifle.scale.setScalar(GUN_SCALE);
   gun.add(rifle);
   gunRifle = rifle;
@@ -1023,7 +1070,7 @@ function setViewGun(look) {
   vmHands.scale.setScalar(GUN_SCALE);
   const H = makeHands(look, sleeve, colorOf((() => { try { return myTeam; } catch { return 0; } })())); // the real arms of the body you play as; the procedural ones until its model has loaded
   vmMats = H.mats; vmRig = H.rig; vmRight = H.right; vmLeft = H.left;
-  vmHands.add(vmRight, vmLeft);
+  vmHands.add(vmRight); if (gunRifle.userData.string || !vmRig) vmHands.add(vmLeft); // only a bow takes two hands
   gun.add(vmHands);
   vmHudKey = ''; // the editor's colours and visibility go onto the new hands
 }
@@ -1038,10 +1085,20 @@ function lightGun() {
   _gq.copy(camera.quaternion).invert(); _ge.setFromQuaternion(_gq); gunScene.environmentRotation.copy(_ge); // the gun scene turns with the camera, so its sky turns the other way
   gunLight.color.copy(world.sun.color); gunLight.position.copy(world.sun.position).normalize().multiplyScalar(3).applyQuaternion(_gq);
 }
+/** Make every program `sc` needs without holding up the page; done when the graphics card has them (three.js's own compileAsync gives up without a word when a material goes away meanwhile). */
+async function build(sc, cam) { renderer.compile(sc, cam); for (let i = 0; i < 500 && renderer.info.programs.some((p) => !p.isReady()); i++) await new Promise((ok) => setTimeout(ok, 12)); }
+/** In the menu: build the hands and weapon you will see in the match, in the background, and draw them once under the menu's picture (drawFrame). */
+let gunWarm = false; const shadeList = [];
+function warmGun() { if (playing || !gunCam) return; setViewGun(effLook()); lightGun(); build(gunScene, gunCam).then(() => { gunWarm = !playing; }, () => {}); }
 function drawFrame(showGun) {
+  if (gunWarm) { gunWarm = false; const v = gun.visible; gun.visible = true; if (vmLeft) vmLeft.visible = true; lightGun(); renderer.render(gunScene, gunCam); gun.visible = v; }
   if (showGun) lightGun();
   renderer.clear();
-  renderer.render(scene, camera);
+  if (world.shadows) { // the players' shadows go into the arena's before the picture is drawn; everything's place is worked out once for both
+    scene.updateMatrixWorld(); shadeList.length = 0;
+    for (const e of preview && !playing ? [preview] : ents.values()) if (e.group.visible && e.model.visible) { const s = e.shade ||= { group: e.group, x: 0, y: 0, z: 0, size: 1 }, p = e.group.position; s.x = p.x; s.y = p.y; s.z = p.z; s.size = e.group.scale.x; shadeList.push(s); }
+    world.shadows(renderer, shadeList); scene.matrixWorldAutoUpdate = false; renderer.render(scene, camera); scene.matrixWorldAutoUpdate = true;
+  } else { renderer.shadowMap.autoUpdate = true; renderer.render(scene, camera); }
   if (showGun) {
     renderer.clearDepth();
     renderer.render(gunScene, gunCam);
@@ -1057,16 +1114,21 @@ const ringTex = (() => {
   for (const [at, a] of [[0, 0], [0.45, 0.02], [0.8, 0.2], [0.86, 0.3], [0.88, 0.95], [0.94, 0.95], [0.96, 0.12], [1, 0]]) r.addColorStop(at, `rgba(255,255,255,${a})`);
   g.fillStyle = r; g.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.userData.shared = true; return t;
 })();
+/** Pictures on their way to the graphics card, one a frame: a legendary skin's five at once would be a hitch the moment its wearer comes into view. */
+const feed = [], fed = new WeakSet();
+function feedPictures(model) {
+  model.traverse((o) => { for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) for (const k in m) { const t = m[k]; if (t && t.isTexture && t.image && !fed.has(t)) { fed.add(t); feed.push(t); } } });
+}
 function makeEntity(pd) {
   const color = colorOf(pd.tm);
   const group = new THREE.Group();
   const model = pd.body || customRigBody(color) || customBody() || buildModel(decodeLook(pd.md, pd.lk), color);
-  group.add(model);
+  group.add(model); feedPictures(model);
   const sheep = ram(); // Polymorph: a ram stands in for the god
   sheep.visible = false;
   group.add(sheep);
   const lk = decodeLook(pd.md, pd.lk);
-  const g = customGun(false) || buildArm(pd.md, shotColor(lk), { shadow: true });
+  const g = customGun(false) || buildArm(pd.md, shotColor(lk), { shadow: true, look: lk });
   if (model.userData.warrior) { // the knight holds the rifle in its right hand (the arm raises it, see poseWarrior)
     const hand = model.userData.rig.armR;
     const real = model.userData.knight; // the rigged knight's hand group: grip at (0,-0.62,0.05), inside the model's scale
@@ -1098,6 +1160,7 @@ function makeEntity(pd) {
   disc.rotation.x = -Math.PI / 2;
   disc.position.y = 0.035;
   group.add(disc);
+  if (world.shadows) throwsShadow(group);
   scene.add(group);
   const mk = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyeTexture(), depthTest: false, depthWrite: false, transparent: true }));
   mk.scale.set(0.6, 0.6, 1); mk.position.y = 3.0; mk.renderOrder = 999; mk.visible = false;
@@ -1111,7 +1174,7 @@ const SRQ = new URLSearchParams(location.search);
 const SR = { dist: Number(SRQ.get('srd')) || 0, yaw: SRQ.get('sry') !== null ? Number(SRQ.get('sry')) : null, ready: SRQ.get('srm') === 'ready' ? true : SRQ.get('srm') === 'rest' ? false : null };
 let preview = null, previewWant = '', previewRetry = 0;
 /** What the menu soldier depends on: the chosen look and every model file that can change what it wears. */
-const previewKeyOf = (look) => `${look.model}|${lookKey(look)}|${look.gun}|${assetVer}|${SRQ.get('srmodel') || ''}`;
+const previewKeyOf = (look) => `${look.model}|${look.skin}|${lookKey(look)}|${look.gun}|${assetVer}|${SRQ.get('srmodel') || ''}`;
 /** The body the menu should show for this look, or null while its file is still on the way: the menu shows nothing rather than a stand-in. */
 function previewBody(look) {
   const color = colorOf(0);
@@ -1135,9 +1198,9 @@ function setPreview(look) {
     if (RIGGED_LOOKS.includes(look.model) && !assetState.active.body) {
       const want = previewWant;
       loadKnight(look.model).then((ok) => {
-        if (ok) { if (previewWant === want && !preview) setPreview(effLook()); return; }
+        if (ok) { if (previewWant === want && !preview) setPreview(menuLook()); return; }
         // the file did not arrive (slow or blocked network): try again a few times, still showing nothing wrong in the meantime
-        if (previewRetry++ < 6) setTimeout(() => { retryKnight(look.model); if (previewWant === want) setPreview(effLook()); }, 4000);
+        if (previewRetry++ < 6) setTimeout(() => { retryKnight(look.model); if (previewWant === want) setPreview(menuLook()); }, 4000);
       });
     }
     return;
@@ -1297,7 +1360,10 @@ let yaw = 0, pitch = 0;
 let seq = 0, pending = [];
 let shotCount = 0;
 let meAmmo = SHOT_LIMIT, ammoShown = -1, gainT = 0;
-let fireCd = 0, flashT = 0, shootBuf = 0, eyeCur = EYE_H;
+let fireCd = 0, flashT = 0, shootBuf = 0;
+/** What the last picture showed: how far between the last two steps it was drawn (0..1) and when. A shot is judged from there. */
+const shown = { f: 1, t: 0 };
+let aimAtClick = null; // where you were aiming when you clicked, for a shot that can go off at once
 let castQ = false, castE = false, castR = false;
 let vmCastUntil = 0, vmCastId = ''; // the weapon keeps the colour of a power you just used until this time (ms)
 let meArmed = -1, armHold = 0; // slot of the aimed skill waiting for your next shot (-1 = none); armHold = ignore the server's value for a moment after we change it
@@ -1309,7 +1375,7 @@ let snaps = [], latest = null, snapAt = 0;
 let phase = 'countdown', phaseT = 0;
 let pingMs = 0;
 
-const toState = (st) => ({ crouch: me.crouch,  x: st.x, y: st.y, z: st.z, vx: st.vx, vy: st.vy, vz: st.vz, dvx: st.dvx, dvz: st.dvz, dashT: st.dashT, rootT: st.rootT || 0, slowT: st.slowT || 0 });
+const toState = (st) => ({ crouch: me.crouch, eh: st.eh ?? me.eh, ck: st.ck ?? me.ck,  x: st.x, y: st.y, z: st.z, vx: st.vx, vy: st.vy, vz: st.vz, dvx: st.dvx, dvz: st.dvz, dashT: st.dashT, rootT: st.rootT || 0, slowT: st.slowT || 0 });
 
 function buildSpellHud() {
   const box = $('spells');
@@ -1400,14 +1466,16 @@ function wsHandler(e) {
       $('searchinfo').textContent = m.searching > 1 ? `${m.searching} players searching on this map` : 'Looking for players near your rating...';
     } else if (m.t === 'error') { searching = false; showMessage('Cannot join', m.msg || 'Something went wrong.'); }
     else if (m.t === 'xp') {
-      if (account) { account.xp = m.xp; account.kills = m.kills; account.mwins = m.mwins; if (m.daily) account.daily = m.daily; renderAcct(); }
+      if (account) { if (m.gods) account.gods = m.gods; if (m.peak) account.peak = m.peak; account.xp = m.xp; account.kills = m.kills; account.mwins = m.mwins; if (m.daily) account.daily = m.daily; renderAcct(); }
       const dn = (m.newDaily || []).length ? ` Daily challenge done: ${m.dailyXp} more XP.` : '';
       $('xpline').textContent = `${m.gained} XP.${dn} ${m.up ? `You reached level ${m.level}.` : `Level ${m.level}.`}${m.unlocked && m.unlocked.length ? ` New: ${m.unlocked.join(', ')}.` : ''}`;
     }
     else if (m.t === 'rating') {
       myRating = m.rating;
       ratingMsg = `${m.delta >= 0 ? '+' : ''}${m.delta} rating \u2192 ${m.rating} (${m.rank})`;
-      if (account) { account.rating = m.rating; account.rank = m.rank; if (m.won) account.wins++; else account.losses++; renderAcct(); }
+      const had = new Set(SKINS.filter((s) => skinGoal(s, whoAmI()).open).map((s) => s.id));
+      if (account) { account.peak = Math.max(account.peak || 0, account.rating || 0, m.rating); account.rating = m.rating; account.rank = m.rank; if (m.won) account.wins++; else account.losses++; renderAcct(); }
+      { const now = SKINS.filter((s) => !had.has(s.id) && skinGoal(s, whoAmI()).open); if (now.length) ratingMsg += `. New skin${now.length > 1 ? 's' : ''}: ${now.map((s) => s.name).join(', ')}`; }
       $('ratingline').textContent = `RANKED  ${ratingMsg}`;
     }
   }
@@ -1825,7 +1893,7 @@ function onSnapshot(d) {
     const extra = d.dc.map((x) => (d.byId[x.id] = { ...x, a: 1, hp: 100, mh: 100, sf: 0, sh: 0, n: '', k: 0, d: 0, b: 1, dcy: 1 }));
     d.pl = d.p.concat(extra);
   }
-  snaps.push({ t: now, d });
+  snaps.push({ t: arrival(d.n, now, snaps.length ? snaps[snaps.length - 1].t : 0), d });
   if (snaps.length > 110) snaps.shift(); // ~3.5 s of history for the kill-cam
   latest = d; snapAt = now;
   gateSnap = d.gt === undefined ? -1 : d.gt; gateSnapAt = now;
@@ -1998,7 +2066,7 @@ function pressCode(code) {
   if (isBind(code, 'skill1')) castQ = true;
   if (isBind(code, 'skill2')) castE = true;
   if (isBind(code, 'skill3')) castR = true;
-  if (isBind(code, 'shoot')) shootBuf = 0.14; // short buffer so fast clicks are not lost
+  if (isBind(code, 'shoot')) { shootBuf = 0.14; aimAtClick = { yaw, pitch, f: shown.f, t: shown.t }; } // short buffer so fast clicks are not lost; the shot is the picture you clicked on, however far you turn or run before the next step
 }
 // F2: the dev + admin tools window anywhere (menu, match, watching); Shift+F2 switches tab; owners only
 let devTab = 'dev';
@@ -2321,12 +2389,13 @@ function step() {
   }
   if (shootBuf > 0 && locked && phase === 'live' && fireCd <= 0) {
     shootBuf = 0;
-    if (meAmmo > 0 || (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim)) inp.shoot = true;
+    if (meAmmo > 0 || (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim)) { inp.shoot = true; if (aimAtClick) { inp.yaw = aimAtClick.yaw; inp.pitch = aimAtClick.pitch; shown.f = aimAtClick.f; shown.t = aimAtClick.t; } }
     else { fireCd = 0.25; SFX.dry(); gainT = -performance.now() - 900; } // dry click: flash NO AMMO
   }
   // Tell the server which moment of the world we are looking at, so it can rewind enemies to match.
-  if (inp.shoot || inp.q || inp.e || inp.r) inp.vt = viewTick(performance.now());
-  castQ = castE = castR = false;
+  if (inp.shoot || inp.q || inp.e || inp.r) { inp.vt = viewTick(shown.t || performance.now()); inp.sf = Math.round(shown.f * 1000) / 1000; }
+  castQ = castE = castR = false; aimAtClick = null; // a click that has to wait for the last shot to finish uses the aim of the moment it goes off
+  const eye = eyeAt(me, shown.f); shown.f = 1;
   stepPlayer(me, inp, DT);
   pending.push(inp);
   if (pending.length > 120) pending.shift();
@@ -2335,9 +2404,9 @@ function step() {
     fireCd = FIRE_INTERVAL;
     if (meArmed >= 0 && SPELLS[meLoadout[meArmed]]?.aim) { // this shot carries the armed skill: no ammo, no rifle damage
       inp.sk = true;
-      localSkillShot(meLoadout[meArmed]);
+      localSkillShot(meLoadout[meArmed], inp, eye);
       meArmed = -1; armHold = performance.now() + 300;
-    } else { const rider = meArmed >= 0 ? meLoadout[meArmed] : ''; if (meArmed >= 0) { meArmed = -1; armHold = performance.now() + 300; } meAmmo = Math.max(0, meAmmo - 1); rs.shots++; localShot(rider); }
+    } else { const rider = meArmed >= 0 ? meLoadout[meArmed] : ''; if (meArmed >= 0) { meArmed = -1; armHold = performance.now() + 300; } meAmmo = Math.max(0, meAmmo - 1); rs.shots++; localShot(rider, inp, eye); }
   }
 }
 
@@ -2348,7 +2417,7 @@ function predictShotT(ox, oy, oz, dx, dy, dz, maxT) {
   for (const [id, ent] of ents) {
     const pd = latest.byId[id];
     if (!pd || id === myId || pd.hid || !pd.a || !ent.group.visible || (!inFfa && pd.tm === myTeam) || pd.dcy) continue;
-    const r = rayPlayer(ox, oy, oz, dx, dy, dz, { x: ent.x, y: ent.y, z: ent.z, crouch: !!(pd.sf & 16) });
+    const r = rayPlayer(ox, oy, oz, dx, dy, dz, ent.hit);
     if (r && r.t < best && r.t < maxT) best = r.t;
   }
   return best;
@@ -2357,34 +2426,25 @@ function predictShotT(ox, oy, oz, dx, dy, dz, maxT) {
 // Dev option "Show hit volumes": draws what counts as a hit on every enemy (body cylinder and head sphere, from the same numbers the shot routine uses).
 let hitVolOn = store.get('hitvol', false);
 window.__setHitVol = (on) => { hitVolOn = !!on; store.set('hitvol', hitVolOn); };
-const hitVols = new Map(); // player id -> { body, head }
-const hitVolMat = new THREE.MeshBasicMaterial({ color: 0x3df2ff, wireframe: true, transparent: true, opacity: 0.7, depthTest: false });
-const hitVolHeadMat = new THREE.MeshBasicMaterial({ color: 0xff4a4a, wireframe: true, transparent: true, opacity: 0.85, depthTest: false });
+const hitVols = new Map(); // player id -> the dots
+/** Dots where shots from your eye would meet them: blue for the body, red for the head. The same routine as the shots themselves. */
 function updateHitVolumes() {
-  for (const [id, v] of hitVols) if (!hitVolOn || !ents.has(id) || !ents.get(id).group.visible) { scene.remove(v.body); scene.remove(v.head); v.body.geometry.dispose(); v.head.geometry.dispose(); hitVols.delete(id); }
+  for (const [id, v] of hitVols) if (!hitVolOn || !ents.has(id) || !ents.get(id).group.visible) { scene.remove(v); v.geometry.dispose(); v.material.dispose(); hitVols.delete(id); }
   if (!hitVolOn || !latest) return;
+  const N = 46, M = 64, o = camera.position;
   for (const [id, ent] of ents) {
-    const pd = latest.byId[id];
-    if (!pd || id === myId || !pd.a || !ent.group.visible || pd.hid) continue;
-    const crouch = !!(pd.sf & 16), top = crouch ? CROUCH_H : PLAYER_H, headY = crouch ? CROUCH_HEAD_Y : HEAD_Y;
+    const pd = latest.byId[id]; if (!pd || id === myId || !pd.a || !ent.group.visible || pd.hid || !ent.hit) continue;
     let v = hitVols.get(id);
-    const key = `${HIT_R}|${HEAD_R}|${crouch ? 1 : 0}|${HEAD_Y}|${CROUCH_HEAD_Y}|${CROUCH_H}`;
-    if (v && v.key !== key) { scene.remove(v.body); scene.remove(v.head); v.body.geometry.dispose(); v.head.geometry.dispose(); v = null; }
-    if (!v) {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(HIT_R, HIT_R, headY, 12, 1, true), hitVolMat);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(HEAD_R, 10, 8), hitVolHeadMat);
-      body.renderOrder = head.renderOrder = 999;
-      scene.add(body); scene.add(head);
-      v = { body, head, key }; hitVols.set(id, v);
-    }
-    v.body.position.set(ent.x, ent.y + headY / 2, ent.z);
-    v.head.position.set(ent.x, ent.y + top - HEAD_R, ent.z);
+    if (!v) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * M * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * M * 3), 3)); v = new THREE.Points(g, new THREE.PointsMaterial({ size: 3, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true, opacity: 0.8 })); v.frustumCulled = false; v.renderOrder = 999; scene.add(v); hitVols.set(id, v); }
+    const P = v.geometry.attributes.position, C = v.geometry.attributes.color, tx = ent.x - o.x, tz = ent.z - o.z, L = Math.hypot(tx, tz) || 1, rx = -tz / L, rz = tx / L; let n = 0;
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = (i / (N - 1) - 0.5) * 1.9, h = (j / (M - 1)) * 2.15 - 0.05; const dx = tx + rx * a, dy = ent.y + h - o.y, dz = tz + rz * a, l = Math.hypot(dx, dy, dz), r = rayPlayer(o.x, o.y, o.z, dx / l, dy / l, dz / l, ent.hit); if (!r) continue; P.setXYZ(n, o.x + (dx / l) * r.t, o.y + (dy / l) * r.t, o.z + (dz / l) * r.t); C.setXYZ(n, r.head ? 1 : 0.24, r.head ? 0.2 : 0.8, r.head ? 0.2 : 1); n++; }
+    P.needsUpdate = C.needsUpdate = true; v.geometry.setDrawRange(0, n);
   }
 }
 
-function localSkillShot(id) {
-  const [dx, dy, dz] = lookDir(yaw, pitch);
-  const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
+function localSkillShot(id, aim, eye) {
+  const [dx, dy, dz] = lookDir(aim.yaw, aim.pitch);
+  const { x: ex, y: ey, z: ez } = eye;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
   if (!Number.isFinite(t)) t = 80;
   t = Math.min(t, predictShotT(ex, ey, ez, dx, dy, dz, t));
@@ -2396,6 +2456,12 @@ function localSkillShot(id) {
   SFX.whoosh(900, 0.06); beep(180, 0.1, 'sine', 0.08, -60);
 }
 
+/** When a snapshot counts as having arrived: by the server's own steps, not by the moment the message got through. Messages come unevenly; timed by them, everybody would speed up and slow down as they run. */
+let clk = null;
+function arrival(n, now, before) {
+  const at = now - n * DT * 1000; if (clk === null || Math.abs(at - clk) > 120 || !before) clk = at; else clk += (at - clk) * (at < clk ? 0.12 : 0.02); // early ones are nearer the truth than late ones
+  return Math.max(before, Math.min(now, clk + n * DT * 1000));
+}
 /** Fractional server tick that other players are currently drawn at (same logic as sampleRemote). */
 function viewTick(now) {
   if (!snaps.length) return 0;
@@ -2414,10 +2480,10 @@ const overShot2 = (st, x, y, z) => overShot(st[0], st[1], st[2], x, y, z);
 /** Whether a shot from `o` that ended at `e` ran into the arena itself, not into a player. */
 function endsOnStone(o, e) { const dx = e[0] - o[0], dy = e[1] - o[1], dz = e[2] - o[2], l = Math.hypot(dx, dy, dz); return l > 0.5 && l < 79 && rayWorld(o[0], o[1], o[2], dx / l, dy / l, dz / l, 80) < l + 0.12; }
 /** Your own shot. `rider`: the power that rides on it (bind, barbed, overcharge), if you had one ready. */
-function localShot(rider = '') {
+function localShot(rider, aim, eye) {
   shotCount++; shotAt.set(myId, performance.now() / 1000);
-  const [dx, dy, dz] = lookDir(yaw, pitch);
-  const ex = me.x, ey = me.y + eyeH(me), ez = me.z;
+  const [dx, dy, dz] = lookDir(aim.yaw, aim.pitch);
+  const { x: ex, y: ey, z: ez } = eye;
   let t = rayWorld(ex, ey, ez, dx, dy, dz, 80);
   if (!Number.isFinite(t)) t = 80;
   t = Math.min(t, predictShotT(ex, ey, ez, dx, dy, dz, t));
@@ -2460,7 +2526,10 @@ function sampleRemote(id, now) {
   if (pb && pb.hid && pa && !pa.hid) pb = pa;
   if (pa && pb) {
     const f = clamp((rt - a.t) / (b.t - a.t), 0, 1);
+    if (!pa.a !== !pb.a || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 2.2) return f < 1 ? pa : pb; // back to life somewhere else, or blinked away: there and then here, never sliding across the arena
+    const k = 1 / Math.max(DT, (b.d.n - a.d.n) * DT);
     return {
+      a: pb.a, ck: (pa.ck || 0) + ((pb.ck || 0) - (pa.ck || 0)) * f, vx: (pb.x - pa.x) * k, vz: (pb.z - pa.z) * k,
       x: pa.x + (pb.x - pa.x) * f, y: pa.y + (pb.y - pa.y) * f, z: pa.z + (pb.z - pa.z) * f,
       yaw: pa.yaw + angDiff(pb.yaw, pa.yaw) * f, pit: pa.pit + (pb.pit - pa.pit) * f,
     };
@@ -2469,20 +2538,17 @@ function sampleRemote(id, now) {
 }
 
 let last = performance.now(), acc = 0;
-let fpsEma = 60, slowWindows = 0, winFrames = 0, winMs = 0, toastT = 0;
+let fpsEma = 60, winFrames = 0, winMs = 0, toastT = 0;
 function trackPerformance(rawMs) {
   fpsEma += (1000 / Math.max(1, rawMs) - fpsEma) * 0.05;
   winFrames++; winMs += rawMs;
   if (winMs < 2500) return;
   const avg = winMs / winFrames;
   winFrames = 0; winMs = 0;
-  // Slow machine on High graphics: switch to Fast by itself after two slow windows in a row.
-  if (playing && cfg.quality === 'high' && avg > 30) {
-    if (++slowWindows >= 2) {
-      cfg.quality = 'low'; store.set('quality', 'low'); applyQuality();
-      slowWindows = 0; toastT = performance.now() + 5000;
-    }
-  } else slowWindows = 0;
+  if (!playing || phase !== 'live' || document.hidden) return;
+  const what = pace.seen(avg); // (pace.js)
+  if (what === 'scale') resize();
+  else if (what === 'fast' && cfg.quality === 'high') { cfg.quality = 'low'; applyQuality(); toastT = performance.now() + 5000; } // for this visit; the choice in the options stays
 }
 
 /** Back to the main menu without reloading the page: close the connection, drop everything that belongs to the match (players, effects, zones, snapshots, overlays) and show the menu at once, reusing what is already loaded. If anything throws or a check fails, fall back to a reload behind a Loading splash. */
@@ -2504,6 +2570,13 @@ function disposeTree(obj) {
     for (const m of mats) { for (const k in m) { const v = m[k]; if (v && v.isTexture && !v.userData.shared) v.dispose(); } m.dispose(); }
   });
 }
+// Bodies that left the match for a moment (a decoy above all) are kept aside: building one takes long enough to see.
+const spare = [];
+function toSpare(e) { e.group.visible = false; scene.remove(e.group); spare.push(e); if (spare.length > 4) disposeEntity(spare.shift()); }
+function fromSpare(pd, lkKey) {
+  const i = spare.findIndex((e) => e.lkKey === lkKey && e.tm === pd.tm); if (i < 0) return null; const e = spare.splice(i, 1)[0];
+  Object.assign(e, { key: '', born: 0, shOn: 0, sheepWas: undefined, spd: 0, hit: undefined, x: pd.x, y: pd.y, z: pd.z, yaw: pd.yaw, pit: pd.pit }); e.group.position.set(pd.x, pd.y, pd.z); scene.add(e.group); return e;
+}
 function disposeEntity(e) {
   scene.remove(e.group);
   try { disposeTree(e.group); if (e.tex) e.tex.dispose(); } catch { /* ignore */ }
@@ -2517,7 +2590,7 @@ function exitToMenu() {
   castQ = castE = castR = false; sbHeld = false; pickOpen = false; lastSentPick = ''; ratingMsg = ''; myRating = null; ranked = false;
   gateSnap = -1; gateSnapAt = 0;
   for (const k of Object.keys(keys)) keys[k] = false;
-  for (const e of ents.values()) disposeEntity(e);
+  for (const e of [...ents.values(), ...spare]) disposeEntity(e); spare.length = 0; clk = null;
   ents.clear(); shotAt.clear(); castAt.clear(); hurtAt.clear();
   syncZones([]);
   tickEffects(Infinity); clearParticles(); clearShots();
@@ -2565,13 +2638,14 @@ function frame(now) {
 }
 
 function render(dt, now) {
+  shown.t = now; tickSkins(now); if (feed.length) renderer.initTexture(feed.shift());
   if (assetVer !== seenAssetVer) { // a dev's model, sound or animation arrived: rebuild what uses it
     seenAssetVer = assetVer; setVfx(assetState.anim.vfx); animCfg = { ...DEFAULT_ANIM, ...assetState.anim }; applyKnightAnim(assetState.anim);
     setViewGun(effLook());
-    if (!playing) setPreview(effLook());
+    if (!playing) setPreview(menuLook());
   }
   if (!playing || !latest) {
-    if (previewWant !== previewKeyOf({ ...effLook(), ...(SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')] ? { model: SRQ.get('srmodel') } : {}) })) setPreview(effLook()); // any path that changed the look or its files (a match, the Look screen, a late model pack) shows the right soldier
+    if (previewWant !== previewKeyOf({ ...menuLook(), ...(SRQ.get('srmodel') && MODELS[SRQ.get('srmodel')] ? { model: SRQ.get('srmodel') } : {}) })) setPreview(menuLook()); // any path that changed the look or its files (a match, the Look screen, a late model pack) shows the right soldier
     // menu: camera looks at the podium; the view is shifted so the model sits right of the menu panel
     const t = now / 1000;
     const W = window.innerWidth, H = window.innerHeight;
@@ -2588,7 +2662,7 @@ function render(dt, now) {
       preview.group.visible = now > (showDrag.fxHide || 0); // the body 'falls' while its kill effect plays, so the effect is not drawn over it
       // drag the model to turn it (like MMO's menu); it otherwise just stands, a little turned towards the camera
       showDrag.last = now;
-      preview.group.rotation.y = (SR.yaw !== null ? SR.yaw : Math.PI - 0.32 + showDrag.yaw) + (SHOWROOM.face < 0 ? Math.PI : 0);
+      preview.group.rotation.y = (SR.yaw !== null ? SR.yaw : Math.PI - (preview.model.userData.bow ? 0.75 : 0.32) + showDrag.yaw) + (SHOWROOM.face < 0 ? Math.PI : 0);
       if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: SR.ready === true }); // holds the pistol like in a match; a few slow steps or side steps now and then
       else if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
       preview.group.position.y = SHOWROOM.y;
@@ -2621,16 +2695,18 @@ function render(dt, now) {
     const pLook = decodeLook(pd.md, pd.lk);
     const lkKey = `${lookKey(pLook)}|${pLook.gun}|${assetVer}`;
     if (ent && ent.lkKey !== lkKey) { disposeEntity(ent); ents.delete(pd.id); ent = null; }
-    if (!ent) { ent = makeEntity(pd); ent.lkKey = lkKey; ents.set(pd.id, ent); }
+    if (!ent) { ent = fromSpare(pd, lkKey) || makeEntity(pd); ent.lkKey = lkKey; ent.tm = pd.tm; ents.set(pd.id, ent); }
     if (pd.id === myId && !kc) { ent.group.visible = false; continue; }
     const s = sampleRemote(pd.id, sampleT) || pd;
     { const dx = s.x - ent.x, dz = s.z - ent.z; ent.spd = (ent.spd || 0) + ((dt > 0 ? Math.min(12, Math.hypot(dx, dz) / dt) : 0) - (ent.spd || 0)) * Math.min(1, dt * 10); }
     { const cast = castAt.get(pd.id), id = pd.ak || ((pd.bf & 4) ? 'overcharge' : (pd.bf & 8) ? 'bind' : (pd.bf & 2) ? 'barbed' : cast && now / 1000 - cast.t < 0.55 ? cast.s : ''); // the power they have ready colours their weapon, so you can see it coming
-      setPower(ent.gun, pd.am === 0 ? -1 : readyAt(now / 1000 - (shotAt.get(pd.id) ?? -99)), id ? skillCss(id) : null, now); }
+      setPower(ent.gun, pd.am === 0 ? -1 : readyAt(now / 1000 - (shotAt.get(pd.id) ?? -99)), id ? skillCss(id) : null, now);
+      const pw = ent.gun.userData.power, far = pw && Math.hypot(camera.position.x - s.x, camera.position.z - s.z) > 13; if (pw && far !== ent.thin) { ent.thin = far; pw.children.forEach((r, i) => { r.visible = !far || i % 3 === 0; }); } } // from across the arena a few of the many sparks are enough
     ent.eye = EYE_H; ent.x = s.x; ent.y = s.y; ent.z = s.z; ent.yaw = s.yaw; ent.pit = s.pit;
-    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id), hurtAt: hurtAt.has(pd.id) ? hurtAt.get(pd.id).t : undefined, hurtFrom: hurtAt.has(pd.id) ? hurtAt.get(pd.id).from : 1, hurtSide: hurtAt.has(pd.id) ? hurtAt.get(pd.id).side : 0 });
+    { const h = ent.hit ||= {}; h.model = pd.md; h.x = s.x; h.y = s.y; h.z = s.z; h.yaw = s.yaw; h.pitch = s.pit; h.vx = s.vx || 0; h.vz = s.vz || 0; h.ck = s.ck || 0; } // what a shot can hit is this, on the server as here
+    if (ent.model.userData.knight) poseKnight(ent.model, now / 1000, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pit, crouch: !!(pd.sf & 16), ck: s.ck || 0, floor: floorAt(s.x, s.z, s.y), recoilAt: shotAt.get(pd.id), hurtAt: hurtAt.has(pd.id) ? hurtAt.get(pd.id).t : undefined, hurtFrom: hurtAt.has(pd.id) ? hurtAt.get(pd.id).from : 1, hurtSide: hurtAt.has(pd.id) ? hurtAt.get(pd.id).side : 0 });
     else if (ent.model.userData.warrior) poseWarrior(ent.model, now / 1000, ent.spd || 0, animCfg, { pitch: s.pit });
-    ent.group.visible = !!pd.a && !(kc && pd.id === kc.killer);
+    ent.group.visible = !!pd.a && s.a !== 0 && !(kc && pd.id === kc.killer); // (s.a: alive at the moment being drawn, not standing up again where they fell)
     ent.group.position.set(s.x, s.y, s.z);
     if (pd.dcy) { if (!ent.born) ent.born = now; if (now - ent.born < 450) ent.group.visible = ((now - ent.born) / 55 | 0) % 2 === 0; ent.sprite.visible = false; ent.group.rotation.y = s.yaw; ent.group.scale.set(1, 1, 1); ent.shield.visible = false; ent.bound.visible = false; continue; }
     ent.group.rotation.y = s.yaw;
@@ -2669,7 +2745,7 @@ function render(dt, now) {
     if (pd.a && ally && !spectateTarget) spectateTarget = ent;
   }
   for (const [id, ent] of ents) {
-    if (!seen.has(id)) { disposeEntity(ent); ents.delete(id); }
+    if (!seen.has(id)) { toSpare(ent); ents.delete(id); }
   }
   updateHitVolumes();
   if (kc) {
@@ -2696,8 +2772,8 @@ function render(dt, now) {
   const decay = Math.exp(-12 * dt);
   errOff.x *= decay; errOff.y *= decay; errOff.z *= decay;
   if (meAlive && !spec) {
-    eyeCur += (eyeH(me) - eyeCur) * Math.min(1, dt * 16);
-    camera.position.set(me.x + errOff.x, me.y + eyeCur + errOff.y, me.z + errOff.z);
+    shown.f = clamp(acc / DT, 0, 1); const e = eyeAt(me, shown.f); // the world moves in 60 steps a second, the picture as often as your screen can: drawn in between, every frame is a new one
+    camera.position.set(e.x + errOff.x, e.y + errOff.y, e.z + errOff.z);
     camera.rotation.set(pitch, yaw, 0);
     gun.visible = !gun.userData.hudHide;
   } else if (spec && sp2.free) {
@@ -2877,7 +2953,7 @@ window.__aim = {
   forceKillCam(id) { startKillCam(id); },
   forceFire(v) { locked = v; shootBuf = v ? 0.14 : 0; },
   playFx(id) { previewSkill(id, camera); },
-  fx: fxState, camera,
+  fx: fxState, camera, renderer, scene, gunScene, gunCam,
 };
 
 // Discord status in the Windows app (only inside it: the launcher adds ?exe=1): menu, queue, match or watching
@@ -2924,7 +3000,7 @@ loadTuning(SPELLS, MAPS, ICON).then((j) => {
   try { if (j && j.nums) applyNums(j.nums); me.speed = (MODELS[meModel] || MODELS[DEFAULT_MODEL]).speed; } catch { /* base numbers */ }
   try { renderMenu(); } catch { /* menu not ready */ }
 });
-loadAssets(); loadKnight(godOf(effLook().model)).then(() => { for (const id of RIGGED_LOOKS) loadKnight(id); loadPowerProps(); }); /* your own god first, the others behind it */ autoWindows();
+loadAssets(); { const b = skinFor(cfg.look.model, cfg.look.skin).body; if (b && token) loadKnight(b); } /* your legendary skin, before the account that owns it has answered */ loadKnight(godOf(effLook().model)).then(() => Promise.all([...RIGGED_LOOKS.map((id) => loadKnight(id)), loadPowerProps(), loadGun()])).then(warmUp, () => {}); /* your own god first, the others behind it */ autoWindows();
 /** The HUD editor's 'Edit in model editor': opens the dev panel on Models with the First person view and the pistol picked (staff only). */
 function openModelEditorFirstPerson(item = 'pistol') {
   if (!account || !(account.owner || account.dev)) { return false; }

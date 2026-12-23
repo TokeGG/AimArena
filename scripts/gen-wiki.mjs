@@ -9,6 +9,7 @@ import {
   XP_PER_KILL, XP_MATCH, XP_WIN, xpForLevel, unlocksAt, DAILY_POOL, DAILY_XP,
 } from '../sim.js';
 import { BOT_LEVELS, FFA_PLAYERS } from '../game.js';
+import { SKINS, skinGoal } from '../skins.js';
 
 export const WIKI_PATH = fileURLToPath(new URL('../WIKI.md', import.meta.url));
 const cell = (s) => String(s).replace(/\|/g, '\\|');
@@ -20,7 +21,7 @@ export function wikiMarkdown() {
   const p = (...s) => L.push(...s);
   p('# Aim Arena wiki: skills, maps and unlocks', '',
     '## Contents', '',
-    '- [Rules every match shares](#rules-every-match-shares)', '- [Skills](#skills)', '- [Maps](#maps)', '- [Bots](#bots)', '- [Levels and unlocks](#levels-and-unlocks)', '- [Daily challenges](#daily-challenges)', '');
+    '- [Rules every match shares](#rules-every-match-shares)', '- [Skills](#skills)', '- [Maps](#maps)', '- [Bots](#bots)', '- [Levels and unlocks](#levels-and-unlocks)', '- [Skins](#skins)', '- [Daily challenges](#daily-challenges)', '');
 
   p('## Rules every match shares', '',
     '| Rule | Value |', '| --- | --- |',
@@ -70,6 +71,11 @@ export function wikiMarkdown() {
     list.forEach((name, i) => p(`| ${name} | ${LOOK_UNLOCK[k][i]} |`));
     p('');
   }
+
+  p('## Skins', '', 'A skin changes how a god looks, never how the god plays or where shots count. What you have earned stays yours, even if your rating drops later. Every locked skin can be tried on under Gods, Skins.', '',
+    '| Skin | For | How to get it | About |', '| --- | --- | --- | --- |');
+  for (const s of SKINS) if (s.id) p(`| ${s.name} | ${s.god ? s.god[0].toUpperCase() + s.god.slice(1) : 'every god'} | ${skinGoal(s).text} | ${cell(s.text)} |`);
+  p('');
 
   p('## Daily challenges', '', 'Three challenges a day (the same for everybody), one of each difficulty. Kills and damage on bots do not count.', '',
     '| Challenge | Easy | Medium | Hard |', '| --- | --- | --- | --- |');

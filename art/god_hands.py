@@ -10,6 +10,9 @@ HAND = {
   'zeus': dict(kind='elder', size=.197, radius=.0213), 'poseidon': dict(kind='man', size=.196, radius=.0185), 'ares': dict(kind='man', size=.198, radius=.0190),
   'hades': dict(kind='elder', size=.196, radius=.0185, skin=(.56, .56, .66)), 'athena': dict(kind='woman', size=.180, radius=.0180), 'artemis': dict(kind='woman', size=.180, radius=.0175),
 }
+HAND.update({  # the legendary skins hold the same weapons
+  'zeus2': dict(HAND['zeus'], skin=(.68, .43, .33), pale=False), 'poseidon2': dict(HAND['poseidon'], pale=True), 'athena2': dict(HAND['athena'], skin=(.80, .72, .66)), 'hades2': dict(kind='elder', size=.196, radius=.0185, pale=True), 'artemis2': HAND['artemis'],
+})
 smooth = lambda x, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - lo) / (hi - lo), 0, 1))
 def wristmix(along): return smooth(along, -.030, .022)          # how much of the skin round the wrist goes with the hand (the rest with the forearm); the same for cuff and hand, so they never part
 
@@ -109,7 +112,7 @@ def put_on(god, o, P, tone, surf):
 
 def skin(god, H, tone):
     """The hand's skin picture in the god's own colour, and a fine relief taken from its creases."""
-    im = bpy.data.images.load(os.path.join(ROOT, 'art', 'hands', H['kind'] + '.png'), check_existing=False); p = pixels(im).copy(); rgb = p[:, :, :3]; me = np.median(rgb[300:900, 250:600].reshape(-1, 3), 0); want = np.array(H.get('skin', tone), float); pale = 'skin' in H
+    im = bpy.data.images.load(os.path.join(ROOT, 'art', 'hands', H['kind'] + '.png'), check_existing=False); p = pixels(im).copy(); rgb = p[:, :, :3]; me = np.median(rgb[300:900, 250:600].reshape(-1, 3), 0); want = np.array(H.get('skin', tone), float); pale = H.get('pale', 'skin' in H)
     d = rgb / me; y = d.mean(2, keepdims=True)
     if pale: d = y + (d - y) * .45                                # the dead do not blush
     p[:, :, :3] = np.clip(want * np.power(d, 1.25), 0, 1); im.pixels.foreach_set(p.ravel()); im.name = god + '_hand'; im.update(); im.pack()

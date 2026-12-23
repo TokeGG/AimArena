@@ -4,8 +4,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fetchModel } from './modelpack.js';
 import { CLOUDS, CLOUD_GLSL } from './firefx.js';
+import { stillShadows } from './stillshadow.js';
 
 const LIGHT_TOP = 6; // the brightest value the baked light picture can hold
 const FIRE_REACH = 77; // point lights with exactly this reach are the arena's own fires: the baked light already holds them, so on baked surfaces they only add their shine
@@ -108,17 +110,26 @@ function buildFires(list) {
   };
 }
 
+/** A part of the arena in the arena's own place, its numbers unpacked, ready to be joined with others. */
+function plain(o) {
+  const g = new THREE.BufferGeometry(), G = o.geometry; for (const k of ['position', 'normal', 'uv', 'uv1', 'tangent']) { const a = G.attributes[k]; if (!a) continue; const n = a.itemSize, f = new Float32Array(a.count * n); for (let i = 0; i < a.count; i++) for (let c = 0; c < n; c++) f[i * n + c] = a.getComponent(i, c); g.setAttribute(k, new THREE.BufferAttribute(f, n)); }
+  if (G.index) g.setIndex(new THREE.BufferAttribute(new Uint32Array(G.index.array), 1)); else g.setIndex([...Array(G.attributes.position.count).keys()]); return g.applyMatrix4(o.matrixWorld);
+}
 /** Repeated parts (plants) share one mesh in the file: draw each kind in one go. */
 function gatherRepeats(scene) {
-  const groups = new Map(), out = new THREE.Group(); scene.updateMatrixWorld(true);
+  const groups = new Map(), copies = new Map(), out = new THREE.Group(); scene.updateMatrixWorld(true);
   scene.traverse((o) => { if (o.isMesh) { const k = o.geometry.uuid; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); } });
+  const alone = new Map(); for (const [k, list] of groups) if (list.length === 1 && !list[0].material.transparent) { const m = list[0].material; if (!alone.has(m)) alone.set(m, []); alone.get(m).push(list[0]); groups.delete(k); }
+  for (const [m, list] of alone) { // everything of one material is one piece: a dozen calls to the graphics card instead of two hundred
+    const one = list.length > 1 ? mergeGeometries(list.map(plain)) : null; if (one) { const me = new THREE.Mesh(one, m); me.name = m.name; out.add(me); } else for (const a of list) { const me = new THREE.Mesh(a.geometry, m); me.applyMatrix4(a.matrixWorld); me.name = a.name; out.add(me); }
+  }
   for (const list of groups.values()) {
     const a = list[0];
     if (list.length === 1) { const m = new THREE.Mesh(a.geometry, a.material); m.applyMatrix4(a.matrixWorld); m.name = a.name; out.add(m); continue; }
     // plants inside the hall and outside it are kept apart: the ones outside never cast shadows and go first on the Fast setting
     for (const inside of [true, false]) {
       const part = list.filter((o) => (Math.max(Math.abs(o.matrixWorld.elements[12]), Math.abs(o.matrixWorld.elements[14])) < 26) === inside); if (!part.length) continue;
-      const im = new THREE.InstancedMesh(a.geometry, a.material, part.length); part.forEach((o, i) => im.setMatrixAt(i, o.matrixWorld)); im.name = a.name; im.userData.outside = !inside; im.userData.full = part.length; im.computeBoundingSphere(); out.add(im);
+      const im = new THREE.InstancedMesh(a.geometry, copies.get(a.material) || copies.set(a.material, a.material.clone()).get(a.material), part.length); /* a material of their own: shared with a single piece it would change programs twice in every picture */ part.forEach((o, i) => im.setMatrixAt(i, o.matrixWorld)); im.name = a.name; im.userData.outside = !inside; im.userData.full = part.length; im.computeBoundingSphere(); out.add(im);
     }
   }
   return out;
@@ -132,7 +143,7 @@ export function buildHall(parent, map) {
   sun.position.copy(sunDir).multiplyScalar(90);
   const s = map.size * 1.42 + 2, c = sun.shadow.camera; c.left = c.bottom = -s; c.right = c.top = s; c.near = 20; c.far = 170; c.updateProjectionMatrix();
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.2;
-  scene.add(sun);
+  scene.add(sun); const shade2 = stillShadows(sun);
   let sky = null; const fires = v.fires ? buildFires(v.fires) : null; if (fires) { fires.power(L.fire || 120); scene.add(fires.group); }
   function shade() {
     if (!hall || !renderer) return;
@@ -157,11 +168,14 @@ export function buildHall(parent, map) {
       if (m.transparent) { m.depthWrite = false; o.renderOrder = 2; }
       if (o.geometry.attributes.uv1 && light && !m.lightMap) useBakedLight(m, light, L.seen || 1.1);
     });
-    scene.add(hall); shade();
+    hall.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; }); scene.add(hall); shade(); shade2.refresh();
     return hall;
   });
   return {
     map, sun, ready, pbr: true,
+    /** Everybody's shadow for the next picture (main.js, before it is drawn). */
+    shadows(r, list) { shade2.draw(r, list); },
+    pixelRatio: () => (high ? Math.min(window.devicePixelRatio || 1, 1.5) : 0.8),
     update(now, camera) { if (sky) sky.position.copy(camera.position); if (fires) fires.update(now); },
     setGate() { },
     setQuality(r, q) {
@@ -170,10 +184,10 @@ export function buildHall(parent, map) {
       r.shadowMap.enabled = high; r.shadowMap.type = THREE.PCFSoftShadowMap; sun.castShadow = high;
       r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = L.exposure;
       sun.shadow.mapSize.set(4096, 4096); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-      if (fires) fires.sparks.visible = high; shade();
+      if (fires) fires.sparks.visible = high; shade(); shade2.refresh();
       parent.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.needsUpdate = true; });
     },
     // the model, textures and sky stay loaded (the menu and every match share them); only this copy goes
-    dispose() { gone = true; parent.remove(scene); parent.environment = null; if (sky) { sky.geometry.dispose(); sky.material.dispose(); } if (sun.shadow.map) sun.shadow.map.dispose(); if (fires) fires.dispose(); if (renderer) { renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1; } },
+    dispose() { gone = true; parent.remove(scene); parent.environment = null; if (sky) { sky.geometry.dispose(); sky.material.dispose(); } if (sun.shadow.map) sun.shadow.map.dispose(); shade2.dispose(); if (fires) fires.dispose(); if (renderer) { renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1; } },
   };
 }

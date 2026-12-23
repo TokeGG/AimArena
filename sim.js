@@ -1,22 +1,21 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.30.1'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.31.0'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
 export let PLAYER_R = 0.45;
 export const PLAYER_H = 1.8;
 export const EYE_H = 1.6;
-export let HEAD_Y = 1.45; // hits above this height (relative to feet) are headshots
 // Crouching: slower, lower eyes and a smaller hitbox (no jumping while crouched).
 export let CROUCH_H = 1.4;
 export let CROUCH_EYE = 1.25;
-export let CROUCH_HEAD_Y = 1.1;
 export let CROUCH_SPEED = 0.75;
+const EYE_EASE = 1 - Math.exp(-16 / 60), CROUCH_EASE = 1 - Math.exp(-9 / 60);
 export const eyeH = (p) => (p.crouch ? CROUCH_EYE : EYE_H);
-export let HIT_R = 0.32; // hitscan body radius: the visible body's half width (a shot hits what the crosshair is on)
-export let HEAD_R = 0.2; // the head is a sphere of this radius on top of the body (centre = top of the body minus this)
+// What a shot can hit is the body itself (hitshape.js); these two make it a little thicker all round, in metres
+export let HIT_PAD = 0.02, HEAD_PAD = 0.02;
 export let MOVE_SPEED = 7;
 export let JUMP_V = 7.5;
 export let GRAVITY = 22;
@@ -101,6 +100,8 @@ export let SLOW_FACTOR = 0.55;
 // ---------------------------------------------------------------- map
 // Map layouts live in maps.js. The sim works on ONE "current" map at a time (WALLS / HAZARDS):
 // the server calls useMap(room.mapId) before it steps a room, the browser calls it once on join.
+import { rayBody, headOf } from './hitshape.js';
+import { skinFor, skinOpen, skinsOf } from './skins.js';
 import { MAPS, MAP_IDS, DEFAULT_MAP, TEAM_MAP_IDS, FFA_MAP_IDS, registerCustomMap, hideCustomMap, MAX_CUSTOM_MAPS, WALKWAY_MIN, RAMP_DIRS, cleanWallPiece } from './maps.js';
 import { gateFrac, gateBox, gateDoneAt } from './gate.js';
 export { gateFrac, gateBox, gateDoneAt };
@@ -406,6 +407,7 @@ function wallOverlap(p) {
  * inp: { mx, mz, yaw, jump }   mx: +1 = right, mz: +1 = forward
  */
 export function stepPlayer(p, inp, dt) {
+  p.px = p.x; p.py = p.y; p.pz = p.z; p.peh = p.eh ??= eyeH(p); p.ck ??= p.crouch ? 1 : 0; // where this step started: the picture and the shots lie between the two
   const s = Math.sin(inp.yaw), c = Math.cos(inp.yaw);
   let wx = -s * inp.mz + c * inp.mx;
   let wz = -c * inp.mz - s * inp.mx;
@@ -416,6 +418,7 @@ export function stepPlayer(p, inp, dt) {
   const rooted = (p.rootT || 0) > 0;
   if (rooted) { wx = 0; wz = 0; p.dashT = 0; p.dvx = 0; p.dvz = 0; }
   p.crouch = !!inp.crouch;
+  p.eh += (eyeH(p) - p.eh) * EYE_EASE; p.ck += ((p.crouch ? 1 : 0) - p.ck) * CROUCH_EASE; if (p.ck < 0.002) p.ck = 0; else if (p.ck > 0.998) p.ck = 1; // the eye and the body go down over a few steps, the same way everywhere
   const speed = (p.speed || MOVE_SPEED) * ((p.slowT || 0) > 0 ? SLOW_FACTOR : 1) * (p.crouch ? CROUCH_SPEED : 1);
   if (p.rootT > 0) p.rootT = Math.max(0, p.rootT - dt);
   if (p.slowT > 0) p.slowT = Math.max(0, p.slowT - dt);
@@ -542,42 +545,22 @@ export function rayWorld(ox, oy, oz, dx, dy, dz, maxT) {
   return best;
 }
 
-/** Ray vs. a player's hit volume: a body cylinder (HIT_R wide, feet up to the headshot height) plus a head sphere (HEAD_R) on top (lower when crouching).
- *  A custom `radius` (skill shots) is one plain cylinder over the whole height. Returns {t, head} or null.
- *  This is the one routine every shot uses, on the server and on the client. */
+/** Ray vs. a player: the body as it stands, runs, leans and crouches (hitshape.js). `p`: { x, y, z, model, yaw, pitch, vx, vz, ck }. A custom `radius` (aimed powers) is one plain cylinder over the whole
+ *  height instead, wider and easier to hit. Returns {t, head} or null. This is the one routine every shot uses, on the server and on the client. */
 export function rayPlayer(ox, oy, oz, dx, dy, dz, p, radius) {
-  const top = p.crouch ? CROUCH_H : PLAYER_H;
-  const headY = p.crouch ? CROUCH_HEAD_Y : HEAD_Y;
-  const plain = radius !== undefined;
-  let best = null;
-  const a = dx * dx + dz * dz;
-  if (a >= 1e-9) {
-    const fx = ox - p.x, fz = oz - p.z, r = plain ? radius : HIT_R;
-    const b = 2 * (fx * dx + fz * dz), c = fx * fx + fz * fz - r * r;
-    const disc = b * b - 4 * a * c;
-    if (disc >= 0) {
-      const sq = Math.sqrt(disc);
-      let t0 = (-b - sq) / (2 * a), t1 = (-b + sq) / (2 * a); // inside the infinite cylinder between t0 and t1
-      const yTop = plain ? top : headY; // (a plain cylinder spans the whole height and splits head/body by height)
-      if (Math.abs(dy) > 1e-9) {
-        const s0 = (p.y - oy) / dy, s1 = (p.y + yTop - oy) / dy;
-        t0 = Math.max(t0, Math.min(s0, s1)); t1 = Math.min(t1, Math.max(s0, s1));
-      } else if (oy < p.y || oy > p.y + yTop) t1 = -1;
-      if (t1 >= 0 && t0 <= t1) { const t = Math.max(0, t0); best = { t, head: plain && oy + dy * t - p.y > headY }; }
-    }
-  }
-  if (!plain) { // the head sphere
-    const hr = HEAD_R, fx = ox - p.x, fy = oy - (p.y + top - hr), fz = oz - p.z;
-    const A = dx * dx + dy * dy + dz * dz, B = 2 * (fx * dx + fy * dy + fz * dz), C = fx * fx + fy * fy + fz * fz - hr * hr;
-    const D = B * B - 4 * A * C;
-    if (D >= 0 && A > 1e-12) {
-      const sq = Math.sqrt(D), t0 = (-B - sq) / (2 * A), t1 = (-B + sq) / (2 * A);
-      const t = t0 >= 0 ? t0 : t1 >= 0 ? 0 : -1;
-      if (t >= 0 && (!best || t < best.t)) best = { t, head: true };
-    }
-  }
-  return best;
+  if (radius === undefined) return dx * dx + dy * dy + dz * dz < 1e-9 ? null : rayBody(ox, oy, oz, dx, dy, dz, p, HIT_PAD, HEAD_PAD);
+  const a = dx * dx + dz * dz; if (a < 1e-9) return null;
+  const fx = ox - p.x, fz = oz - p.z, b = 2 * (fx * dx + fz * dz), c = fx * fx + fz * fz - radius * radius, disc = b * b - 4 * a * c; if (disc < 0) return null;
+  const sq = Math.sqrt(disc), top = 1.9 - 0.35 * (p.ck ?? (p.crouch ? 1 : 0)); let t0 = (-b - sq) / (2 * a), t1 = (-b + sq) / (2 * a);
+  if (Math.abs(dy) > 1e-9) { const s0 = (p.y - oy) / dy, s1 = (p.y + top - oy) / dy; t0 = Math.max(t0, Math.min(s0, s1)); t1 = Math.min(t1, Math.max(s0, s1)); } else if (oy < p.y || oy > p.y + top) return null;
+  return t1 >= 0 && t0 <= t1 ? { t: Math.max(0, t0), head: false } : null;
 }
+/** Where a player's eye is, `f` of the way (0..1) from the step before last to the last one: the picture is drawn between two steps, and a shot leaves from exactly where the picture was. */
+export function eyeAt(p, f = 1) {
+  const q = (a, b) => (a === undefined ? b : a + (b - a) * f), eh = p.eh ?? eyeH(p); return { x: q(p.px, p.x), y: q(p.py === undefined ? undefined : p.py + (p.peh ?? eh), p.y + eh), z: q(p.pz, p.z) };
+}
+export { headOf };
+
 
 
 // ---------------------------------------------------------------- character look (cosmetic only)
@@ -592,21 +575,22 @@ export const LOOK_PARTS = {
 /** The colours behind LOOK_PARTS.gun; null = the god's own (MODELS[god].glow). */
 export const SHOT_COLORS = [null, '#ffcf4a', '#ff3040', '#3f9dff', '#ff8424', '#ff7fae', '#a66bff', '#86ff4a', '#eef4ff', '#5b43ff'];
 /** The colour of this player's shots. */
-export const shotColor = (look) => SHOT_COLORS[look.gun] || (MODELS[look.model] || MODELS[DEFAULT_MODEL]).glow;
+export const shotColor = (look) => SHOT_COLORS[look.gun] || skinFor(look.model, look.skin).shot || (MODELS[look.model] || MODELS[DEFAULT_MODEL]).glow;
 export const LOOK_PALETTES = {
   c1: ['#2b2f3a', '#8c939f', '#e8e6df', '#4b5a35', '#7a6a48', '#3d4e63', '#8a2b2b', '#b3782d', '#556b2f', '#1b1b1f', '#55616b', '#d6b24a'],
   c2: ['#14161c', '#3a3f4a', '#6b4a2a', '#7a1f24', '#1f3a5a', '#2a4a35', '#3a3326', '#b8bcc4', '#4b5a35', '#8c4a2a', '#222a2a', '#5a5f6b'],
   glow: ['#35e0ff', '#7dff6a', '#ff8a1f', '#ff3b5c', '#c27bff', '#ffe14a', '#ffffff', '#4a8bff'],
 };
 const HEX = /^#[0-9a-f]{6}$/i;
-export const DEFAULT_LOOK = { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
+export const DEFAULT_LOOK = { model: 'zeus', helm: 0, shoulder: 0, back: 0, mat: 0, fx: 0, gun: 0, skin: '', c1: '#8c939f', c2: '#3a3f4a', glow: '#35e0ff' };
 const intIn = (v, n, d) => (Number.isInteger(v) && v >= 0 && v < n ? v : d);
 /** Any input -> a complete, valid look. */
 export function sanitizeLook(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const D = DEFAULT_LOOK;
+  const model = typeof r.model === 'string' && Object.hasOwn(MODELS, r.model) ? r.model : D.model;
   return {
-    model: typeof r.model === 'string' && Object.hasOwn(MODELS, r.model) ? r.model : D.model,
+    model, skin: skinFor(model, r.skin).id,
     helm: intIn(r.helm, LOOK_PARTS.helm.length, D.helm),
     shoulder: intIn(r.shoulder, LOOK_PARTS.shoulder.length, D.shoulder),
     back: intIn(r.back, LOOK_PARTS.back.length, D.back),
@@ -618,19 +602,20 @@ export function sanitizeLook(raw) {
     glow: typeof r.glow === 'string' && HEX.test(r.glow) ? r.glow.toLowerCase() : D.glow,
   };
 }
-/** Compact string sent in every snapshot: "helm,shoulder,back,mat,c1,c2,glow,fx,gun" (hex without #). */
-export const encodeLook = (l) => `${l.helm},${l.shoulder},${l.back},${l.mat},${l.c1.slice(1)},${l.c2.slice(1)},${l.glow.slice(1)},${l.fx},${l.gun}`;
+/** Compact string sent in every snapshot: "helm,shoulder,back,mat,c1,c2,glow,fx,gun,skin" (hex without #). */
+export const encodeLook = (l) => `${l.helm},${l.shoulder},${l.back},${l.mat},${l.c1.slice(1)},${l.c2.slice(1)},${l.glow.slice(1)},${l.fx},${l.gun},${l.skin}`;
 export function decodeLook(model, str) {
   const p = String(str || '').split(',');
   return sanitizeLook({
     model, helm: Number(p[0]), shoulder: Number(p[1]), back: Number(p[2]), mat: Number(p[3]),
-    c1: `#${p[4] || ''}`, c2: `#${p[5] || ''}`, glow: `#${p[6] || ''}`, fx: Number(p[7]), gun: Number(p[8]),
+    c1: `#${p[4] || ''}`, c2: `#${p[5] || ''}`, glow: `#${p[6] || ''}`, fx: Number(p[7]), gun: Number(p[8]), skin: p[9] || '',
   });
 }
 export function randomLook(rnd = Math.random) {
   const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const model = pick(Object.keys(MODELS)), dressed = rnd() < 0.35 ? pick(skinsOf(model).filter((q) => q.kind === 'statue' || q.kind === 'outfit')).id : ''; // bots show off a skin now and then
   return sanitizeLook({
-    model: pick(Object.keys(MODELS)),
+    model, skin: dressed,
     helm: Math.floor(rnd() * LOOK_PARTS.helm.length), shoulder: Math.floor(rnd() * LOOK_PARTS.shoulder.length),
     back: Math.floor(rnd() * LOOK_PARTS.back.length), mat: Math.floor(rnd() * LOOK_PARTS.mat.length), fx: Math.floor(rnd() * LOOK_PARTS.fx.length), gun: Math.floor(rnd() * LOOK_PARTS.gun.length),
     c1: pick(LOOK_PALETTES.c1), c2: pick(LOOK_PALETTES.c2), glow: pick(LOOK_PALETTES.glow),
@@ -652,8 +637,8 @@ export const LOOK_UNLOCK = {
 export const levelFor = (xp) => Math.min(MAX_LEVEL, 1 + Math.floor(Math.sqrt(Math.max(0, xp || 0) / 60)));
 export const xpForLevel = (lv) => (lv <= 1 ? 0 : (lv - 1) * (lv - 1) * 60);
 /** Swap any option the player has not unlocked yet for the default one. */
-export function clampLook(look, level) {
-  const l = sanitizeLook(look);
+export function clampLook(look, level, who = { level }) {
+  const l = sanitizeLook(look); if (!skinOpen(skinFor(l.model, l.skin), who)) l.skin = '';
   for (const k of Object.keys(LOOK_UNLOCK)) if (LOOK_UNLOCK[k][l[k]] > level) l[k] = DEFAULT_LOOK[k];
   return l;
 }
@@ -812,10 +797,8 @@ export const RULES_INFO = [
   { key: 'BODY_DMG', label: 'Body damage', group: 'Weapon', min: 1, max: 150, step: 1, hint: 'Per body shot.' },
   { key: 'HEAD_DMG', label: 'Head damage', group: 'Weapon', min: 1, max: 300, step: 1, hint: 'Per headshot.' },
   { key: 'RANGE', label: 'Range', group: 'Weapon', min: 20, max: 300, step: 5, hint: 'How far a shot reaches, in metres.' },
-  { key: 'HIT_R', label: 'Hit radius', group: 'Weapon', min: 0.2, max: 1.2, step: 0.01, hint: 'How wide the body is for shots, in metres (the visible body is about 0.3; bigger is easier to hit).' },
-  { key: 'HEAD_R', label: 'Head radius', group: 'Weapon', min: 0.1, max: 0.4, step: 0.01, hint: 'Size of the head for headshots, in metres.' },
-  { key: 'HEAD_Y', label: 'Headshot height', group: 'Weapon', min: 1.0, max: 1.75, step: 0.05, hint: 'Hits above this height (standing) count as headshots.' },
-  { key: 'CROUCH_HEAD_Y', label: 'Headshot height (crouched)', group: 'Weapon', min: 0.6, max: 1.35, step: 0.05, hint: 'The same while crouched.' },
+  { key: 'HIT_PAD', label: 'Extra around the body', group: 'Weapon', min: 0, max: 0.6, step: 0.01, hint: 'Shots hit the body as you see it; this makes it thicker all round, in metres.' },
+  { key: 'HEAD_PAD', label: 'Extra around the head', group: 'Weapon', min: 0, max: 0.3, step: 0.01, hint: 'The same for the head: how far beside it still counts as a headshot.' },
   { key: 'SHOT_LIMIT', label: 'Shots per round', group: 'Shots', min: 0, max: 60, step: 1, hint: 'Shots at the start of every round or life. 0: no limit.' },
   { key: 'AMMO_KILL', label: 'Shots per kill', group: 'Shots', min: 0, max: 30, step: 1, hint: 'Extra shots for a kill (only with a limit).' },
   { key: 'AMMO_MAX', label: 'Most shots', group: 'Shots', min: 1, max: 99, step: 1, hint: 'Most shots you can hold (only with a limit).' },
@@ -842,14 +825,14 @@ export const RULES_INFO = [
   { key: 'BOT_FAR', label: 'Bot approach distance', group: 'Bots', min: 4, max: 40, step: 0.5, hint: 'Bots walk closer when farther than this many metres.' },
 ];
 export const BASE_RULES = {
-  MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, HIT_R, HEAD_R, HEAD_Y, CROUCH_HEAD_Y, SHOT_LIMIT, AMMO_KILL, AMMO_MAX,
+  MOVE_SPEED, CROUCH_SPEED, JUMP_V, GRAVITY, SLOW_FACTOR, FIRE_INTERVAL, BODY_DMG, HEAD_DMG, RANGE, HIT_PAD, HEAD_PAD, SHOT_LIMIT, AMMO_KILL, AMMO_MAX,
   MAX_HP, PLAYER_R, CROUCH_H, CROUCH_EYE, HAZARD_DPS, LOADOUT_BUDGET, WIN_ROUNDS, ROUND_TIME, ROUND_START_FREEZE, ROUND_END_TIME, FFA_KILLS, FFA_TIME, RESPAWN_TIME, SPAWN_PROTECT,
   BOT_REACT, BOT_REACT_SLOW, BOT_NOISE_YAW, BOT_NOISE_PITCH, BOT_TURN, BOT_NEAR, BOT_FAR,
 };
 const RULE_SET = {
   MOVE_SPEED: (v) => { MOVE_SPEED = v; for (const m of Object.values(MODELS)) m.speed = v; }, CROUCH_SPEED: (v) => (CROUCH_SPEED = v), JUMP_V: (v) => (JUMP_V = v), GRAVITY: (v) => (GRAVITY = v), SLOW_FACTOR: (v) => (SLOW_FACTOR = v),
   FIRE_INTERVAL: (v) => (FIRE_INTERVAL = v), BODY_DMG: (v) => (BODY_DMG = v), HEAD_DMG: (v) => (HEAD_DMG = v), RANGE: (v) => (RANGE = v),
-  HIT_R: (v) => (HIT_R = v), HEAD_R: (v) => (HEAD_R = v), HEAD_Y: (v) => (HEAD_Y = v), CROUCH_HEAD_Y: (v) => (CROUCH_HEAD_Y = v),
+  HIT_PAD: (v) => (HIT_PAD = v), HEAD_PAD: (v) => (HEAD_PAD = v),
   SHOT_LIMIT: (v) => (SHOT_LIMIT = v), AMMO_KILL: (v) => (AMMO_KILL = v), AMMO_MAX: (v) => (AMMO_MAX = v),
   MAX_HP: (v) => { MAX_HP = v; for (const m of Object.values(MODELS)) m.hp = v; }, PLAYER_R: (v) => (PLAYER_R = v), CROUCH_H: (v) => (CROUCH_H = v), CROUCH_EYE: (v) => (CROUCH_EYE = v), HAZARD_DPS: (v) => (HAZARD_DPS = v),
   LOADOUT_BUDGET: (v) => (LOADOUT_BUDGET = v), WIN_ROUNDS: (v) => (WIN_ROUNDS = v), ROUND_TIME: (v) => (ROUND_TIME = v), ROUND_START_FREEZE: (v) => (ROUND_START_FREEZE = v), ROUND_END_TIME: (v) => (ROUND_END_TIME = v),

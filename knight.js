@@ -1,6 +1,8 @@
 // MMO's real rigged warrior (models/warrior.pak, the same file MMO loads) driven by the same RigAnimator, so how it runs,
 // jumps and holds a weapon comes from numbers a dev can edit (the Animations page) instead of a stand-in built from boxes.
 // While the file loads, or if it cannot load, the procedural knight in warrior.js keeps being used.
+import { skinFor } from './skins.js';
+import { dress } from './godskin.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -24,7 +26,7 @@ export const PISTOL_REST = { r: { x: -1.45, z: 0.5, e: -0.15 }, walk: 0.3, grace
 export const KNIGHT_HEIGHT = 1.85; // Aim's hitbox is 1.8 high
 
 /** Bump when the .pak files change (the soldiers got finger bones in revision 2): the address changes, so a browser holding the old files fetches the new ones. */
-const MODEL_REV = 11;
+const MODEL_REV = 12;
 const assets = {}, failedKeys = {}, loadings = {};
 /** The rigged player models (MMO's files): key → file and how that body moves (MMO's own tuning for each). The other looks keep the procedural body. */
 const ASSASSIN_STYLE = { bounce: 1.1, sway: 1.25, lean: 1.5, crouch: 0.16, arms: 0.7, guard: 0.3, landing: 1.1, tuck: 1.3, cast: 'conceal', strike: 'stab' };
@@ -37,9 +39,17 @@ const BODIES = {
   athena: { file: 'god-athena', own: true },
   hades: { file: 'god-hades', own: true },
   artemis: { file: 'god-artemis', own: true },
+  // the legendary skins are bodies of their own on the same skeleton; `of`: whose weapon, hold and movement they have. Their files are fetched when somebody wears one.
+  ...Object.fromEntries(['zeus', 'poseidon', 'athena', 'hades', 'artemis'].map((g) => [g + '2', { file: `god-${g}2`, own: true, of: g }])),
 };
+/** The god behind a body. */
+export const godOfBody = (key) => BODIES[key]?.of || key;
+/** The body a look stands in: a legendary skin's own once it is here (it is fetched now if not), else the god's. */
+export function bodyFor(look) {
+  const b = skinFor(look.model, look.skin).body; if (!b || failedKeys[b]) return look.model; if (assets[b]) return b; loadKnight(b); return look.model;
+}
 /** The look ids that have a rigged body. */
-export const RIGGED_LOOKS = Object.keys(BODIES);
+export const RIGGED_LOOKS = Object.keys(BODIES).filter((k) => !BODIES[k].of);
 export const knightReady = (key = 'zeus') => !!assets[key];
 export const knightFailed = (key = 'zeus') => !!failedKeys[key];
 /** The rigged body that stands for this look right now (the owner's rigged upload, else the look's own soldier once its file has loaded), or null while it loads / when the look has none. */
@@ -47,7 +57,7 @@ export function rigKeyFor(look) {
   const a = assetState.active.body;
   if (a) return assets['c:' + a.id] && !failedKeys['c:' + a.id] ? 'c:' + a.id : null;
   const m = look && look.model;
-  return BODIES[m] && assets[m] ? m : null;
+  if (!BODIES[m]) return null; const b = bodyFor(look); return assets[b] ? b : null;
 }
 
 /** Every copy of a loaded model draws from the same geometry and textures: mark them, so that freeing one player (main.js disposeTree) leaves them for the others. */
@@ -165,6 +175,14 @@ export function rigOptions(cfg = {}, key = 'zeus') {
   return { pose, adjust: conv(cfg.bones), adjustReady: conv(cfg.ready && cfg.ready.bones) };
 }
 
+/** Draw a lighter version of the mesh when it is further away (scripts/lib/simplify.mjs puts them behind the full one in the same list). `lodBias` above 1 changes over sooner. */
+const _lp = new THREE.Vector3(), _lc = new THREE.Vector3(); export const lodBias = { v: 1 };
+function pickLod(m) {
+  const lod = m.geometry.userData.lod; if (!lod) return;
+  m.onBeforeRender = (r, s, cam) => { const d = _lp.setFromMatrixPosition(m.skeleton.bones[0].matrixWorld).distanceTo(_lc.setFromMatrixPosition(cam.matrixWorld)) * lodBias.v * (cam.fov ? cam.fov / 80 : 1); m.geometry.setDrawRange(...lod[d < 7.5 ? 0 : 1]); };
+  m.onBeforeShadow = () => m.geometry.setDrawRange(...lod[lod.length - 1]);
+}
+
 /** Light in the side's colour along the outline of a god, so friend and enemy read at a glance whatever they wear: a thin edge up close, broad and bright across the arena, where a dark god would be lost in the torchlight. `userData.rim` turns it up or down. */
 function teamRim(mat, tint) {
   const rim = { value: new THREE.Color(tint) }, amt = { value: tint ? 1 : 0 }; mat.userData = { ...mat.userData, rim: amt };
@@ -186,11 +204,13 @@ const CLAW = { i: 0.22, m: 0.3, r: 0.36, p: 0.42, t: 0.1, o: -0.1, s: 0.55 };
 const AT_SIDE = { x: -0.13, y: -0.28, z: 0.31, rx: -84, ry: 0, rz: -4, ex: -0.3, ey: -0.5, ez: -0.2 }, PALM = { x: -0.1, y: -0.02, z: 0.4, rx: -142, ry: 72, rz: 0, ex: -0.34, ey: -0.42, ez: 0 };
 const STAFF = { ik: { r: AT_SIDE }, fingers: { l: EASY }, ready: { ik: { r: AT_SIDE }, fingers: { l: EASY } } }; // the right hand's fingers come with the model: closed on its own weapon (art/god_hands.py)
 const HANDS = { ik: { r: PALM }, fingers: { r: CLAW, l: EASY }, ready: { ik: { r: PALM }, fingers: { r: CLAW, l: EASY } } }; // Zeus holds nothing: the lightning comes out of his hand
-const NOCK = { x: 0, y: 0, z: 0, rx: -90, ry: 0, rz: -180, ex: 0.6, ey: -0.12, ez: -0.2 }; // the drawing hand in the bow's own frame: how it is turned; where it goes follows from the string (applyKinetic)
-const BOW = { x: 0.08, y: 0.04, z: 0.46, rx: -90, ry: 0, rz: 0, ex: -0.4, ey: -0.3, ez: 0 };
+const NOCK = { x: 0, y: 0, z: 0, rx: -90, ry: 0, rz: -180, ex: 0.8, ey: -0.45, ez: -0.2 }; // the drawing hand in the bow's own frame: how it is turned; where it goes follows from the string (applyKinetic)
+/** How far an archer turns her upper body, radians: with her chest square to the target the drawing hand ends up across her own neck and the elbow behind her head. */
+const SIDEWAYS = 0.6;
+const BOW = { x: 0.14, y: 0.02, z: 0.44, rx: -90, ry: 0, rz: 0, ex: -0.4, ey: -0.3, ez: 0 };
 const ARCHER = { ik: { r: BOW }, fingers: { l: EASY }, ready: { ik: { r: BOW, l: NOCK }, fingers: { l: EASY } } };
 const carry = (key, cfg) => {
-  if (!BODIES[key]?.own) return cfg; const d = key === 'artemis' ? ARCHER : key === 'zeus' ? HANDS : STAFF, mix = (a, b) => ({ ...a, ...b, ik: { ...a.ik, ...b?.ik }, fingers: { ...a.fingers, ...b?.fingers } });
+  if (!BODIES[key]?.own) return cfg; const g = godOfBody(key), d = g === 'artemis' ? ARCHER : g === 'zeus' ? HANDS : STAFF, mix = (a, b) => ({ ...a, ...b, ik: { ...a.ik, ...b?.ik }, fingers: { ...a.fingers, ...b?.fingers } });
   return { ...mix(d, cfg), ready: mix(d.ready, cfg.ready) };
 };
 
@@ -198,7 +218,8 @@ const carry = (key, cfg) => {
 const CAST = { zeus: { x: 0.04, y: 0.08, z: 0.16, tilt: 0.12 }, artemis: { x: 0, y: 0, z: -0.03, tilt: -0.05 }, _: { x: 0.05, y: 0.2, z: 0.14, tilt: 1.05 } };
 /** A rigged knight facing -Z, scaled to Aim's size; null until the file has loaded. */
 export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
-  cfg = carry(key, cfg || knightCfgs[key] || {});
+  if (look && key === look.model) key = bodyFor(look);
+  const god = godOfBody(key); cfg = carry(key, cfg || knightCfgs[god] || {});
   const asset = assets[key];
   if (!asset) return null;
   const src = cloneSkinned(asset.scene);
@@ -232,8 +253,9 @@ export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
   const tint = new THREE.Color(teamColor);
   for (const m of meshes) {
     root.add(m);
-    const own = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => { const c = mat.clone(); if (!BODIES[key]?.own) c.color.lerp(tint, 0.18); else teamRim(c, tint); return c; });
+    const own = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => { const c = mat.clone(); if (!BODIES[key]?.own) c.color.lerp(tint, 0.18); else { teamRim(c, tint); dress(c, look && look.model === god ? { ...look, body: key !== god } : { model: god }); } return c; });
     m.material = Array.isArray(m.material) ? own : own[0];
+    pickLod(m); m.frustumCulled = true; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.0, 0), 1.75); // nobody behind you is drawn; the ball holds every pose
   }
   const k = Math.min(1.2, Math.max(0.6, KNIGHT_HEIGHT / (asset.meta.height || 2.1)));
   const pivot = new THREE.Group();
@@ -258,8 +280,8 @@ export function buildKnight(teamColor, cfg, key = 'zeus', look = null) {
   anim.hold = { ...RIFLE_HOLD, rest: { ...PISTOL_REST, r: { x: hv('r1x'), z: hv('r1z'), e: hv('r1e') } }, r: { x: hv('rx'), z: hv('rz'), e: hv('re') }, l: { x: hv('lx'), z: hv('lz'), e: hv('le') } };
   const kin = buildKin(bones, cfg, key, hand, palm, anim.hold);
   // the model's own grip, measured on its hand: the turn of every finger bone when the right hand is closed round this god's weapon (a dev's finger numbers go before it)
-  if (asset.meta.grip && key !== 'zeus' && !cfg.fingers?.r && !cfg.ready?.fingers?.r) kin.closed = Object.entries(asset.meta.grip).map(([n, q]) => [bones[n + '_r'], new THREE.Quaternion(...q)]).filter(([b]) => b);
-  group.userData = { kin, bodyKey: key, cast: BODIES[key]?.own ? CAST[key] || CAST._ : null, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
+  if (asset.meta.grip && god !== 'zeus' && !cfg.fingers?.r && !cfg.ready?.fingers?.r) kin.closed = Object.entries(asset.meta.grip).map(([n, q]) => [bones[n + '_r'], new THREE.Quaternion(...q)]).filter(([b]) => b);
+  group.userData = { kin, bodyKey: god, cast: BODIES[key]?.own ? CAST[god] || CAST._ : null, crouch0: ro.pose.style.crouch || 0, warrior: true, knight: true, rig: { armR: palm, hand }, blend, palm: { rest: palmRest, ready: palmReady, set: setPalm, last: -1 }, scale: k, meta: asset.meta, anim, bones, st: { phase: 0, t: -1, baseY: 0, y: 0, air: 0, vx: 0, vz: 0, spd: 0 } };
   if (look && !BODIES[key]?.own) dressRigged(group, look, teamColor, key);
   return group;
 }
@@ -308,6 +330,7 @@ function applyKinetic(u) {
       t.T.copy(r0.rel).lerp(r1.rel, k); t.Q.copy(r0.Q).slerp(r1.Q, k); t.pole.copy(r0.pole).lerp(r1.pole, k);
       if (h === 'r' && u.cast) { const q = a.rc > 0.001 ? Math.sin(Math.min(1, a.rc) * Math.PI * 0.5) : 0, m = u.cast; t.T.x += m.x * q; t.T.y += m.y * q; t.T.z += m.z * q; _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), m.tilt * q); t.Q.premultiply(_kq2); } // the cast: the staff dips its point at the target, or the hand pushes out
       else if (h === 'r' && kick) { _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), -0.32 * kick); t.T.applyQuaternion(_kq2); t.Q.premultiply(_kq2); }
+      if (u.bow && !u.view) { _kq2.setFromAxisAngle(_kv2.set(0, 1, 0), -SIDEWAYS); t.T.applyQuaternion(_kq2); t.pole.applyQuaternion(_kq2); t.Q.premultiply(_kq2); } // the numbers are for a chest that looks straight ahead
       t.T.add(A); t.pole.add(A); return t;
     };
     if (kn.rActive) sp.r = pick(-1, K.r, 'r');
@@ -364,7 +387,7 @@ export function poseKnight(model, time, o = {}) {
   s.sp = spd;
   s.phase += phaseRate(spd, s.cr || 0) * dt; // the foot cycle runs exactly as fast as the body goes (one step per step length), so a planted foot does not slide
   // crouching: the knees bend and the body sinks (RigStyle.crouch is the standing-crouch bend in radians), eased in and out
-  s.cr = damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt);
+  s.cr = o.ck !== undefined ? o.ck : damp(s.cr || 0, o.crouch ? 1 : 0, 9 * fxNum('crouch', 'speed'), dt); // in a match the server says how far down they are, so the drawn body and the one that is hit go down together
   u.anim.crK = s.cr;
   u.anim.style.crouch = (u.crouch0 || 0) + 0.95 * s.cr * fxNum('crouch', 'depth');
   applyState(u, u.anim.grip || 0);
@@ -382,7 +405,9 @@ export function poseKnight(model, time, o = {}) {
   }
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
-  if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 
+  const side = u.bow && !u.view ? SIDEWAYS : 0; // an archer stands half side-on: the drawing shoulder goes back, the face stays on the target
+  if (side) { tilt(u.anim, u.bones, 'spine', side * 0.4, _y); tilt(u.anim, u.bones, 'chest', side * 0.6, _y); tilt(u.anim, u.bones, 'head', -side, _y); }
+  if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55, _ax.copy(_x).applyAxisAngle(_y, -side * 0.4));
   if (pit) tilt(u.anim, u.bones, 'head', -pit * 0.25);
   if (u.kin) applyKinetic(u);
 }
@@ -400,12 +425,12 @@ function applyState(u, g) {
     u.bones[n].scale.copy(bl.base[n]).multiplyScalar(L(a.size, b.size));
   }
 }
-const _r = new THREE.Quaternion(), _l = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0);
+const _r = new THREE.Quaternion(), _l = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0), _y = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3();
 const BONE_INDEX = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4 };
 /** Rotate a bone about the character's X axis (the rig applies its own deltas in character space, so do the same here). */
-function tilt(anim, bones, name, ang) {
+function tilt(anim, bones, name, ang, axis = _x) {
   const i = BONE_INDEX[name], pq = anim.parentQ[i], pi = anim.parentQInv[i];
-  _r.setFromAxisAngle(_x, ang);
+  _r.setFromAxisAngle(axis, ang);
   _l.copy(pi).multiply(_r).multiply(pq);
   bones[name].quaternion.premultiply(_l);
 }

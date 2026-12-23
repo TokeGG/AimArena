@@ -4,7 +4,7 @@ import bpy, bmesh, math, os, glob
 import numpy as np
 from mathutils import Vector, Matrix
 ROOT = os.getcwd(); RAW = r'E:\AI\gods\out\3d'; OUT = __import__('tempfile').gettempdir()
-GODS = ['zeus', 'poseidon', 'athena', 'ares', 'hades', 'artemis']
+GODS = ['zeus', 'poseidon', 'athena', 'ares', 'hades', 'artemis', 'zeus2', 'poseidon2', 'athena2', 'hades2', 'artemis2'] # with a 2: the legendary skins
 
 
 def scene(name='God'):

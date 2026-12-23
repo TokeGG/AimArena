@@ -33,6 +33,7 @@ void main() {
   vec2 q = position.xy;
   float c = cos(aMisc.w), s = sin(aMisc.w);
   vec2 r = vec2(q.x * c - q.y * s, q.x * s + q.y * c) * aSize;
+  float near = (mode > 0.5 && mode < 1.5) || (mode > 2.5 && mode < 3.5) || mode > 5.5 ? clamp(distance(cameraPosition, aPos) / 1.5, 0.0, 1.0) : 1.0; r *= near; // light and sparks right before your eyes stay small (smoke does not: it is there to hide things)
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 wp;
@@ -45,7 +46,7 @@ void main() {
     wp = aPos + right * r.x + camUp * r.y;
   }
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-  vUv = q + 0.5; vCol = aCol; vMisc = aMisc; vFade = pastClouds(aPos);
+  vUv = q + 0.5; vCol = aCol; vMisc = aMisc; vFade = pastClouds(aPos) * mix(0.3, 1.0, near);
 }`;
 const FRAG = `
 uniform sampler2D uSheet;
