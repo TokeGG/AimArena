@@ -122,7 +122,7 @@ export function buildFpArms(key, look, teamColor = 0x3a7bd5) {
   if (!key) return null; const god = godOfBody(key);
   const parts = { ...look, helm: 0, shoulder: 0, back: 0 }; // no helmet, shoulder gear or back item in your own view
   const mk = (side) => {
-    const kn = buildKnight(teamColor, undefined, key, parts); if (!kn) return null;
+    const kn = buildKnight(teamColor, undefined, key, parts); if (!kn) return null; kn.userData.view = true; // (an archer's turn of the body is for the others to see: knight.js SIDEWAYS)
     setRim(kn, 0); const mats = armsOnly(kn, side === 1 ? 'r' : 'l', !!FIT[god]);
     kn.matrixAutoUpdate = false;
     const hand = new THREE.Group(); hand.add(kn);

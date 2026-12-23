@@ -204,8 +204,10 @@ const CLAW = { i: 0.22, m: 0.3, r: 0.36, p: 0.42, t: 0.1, o: -0.1, s: 0.55 };
 const AT_SIDE = { x: -0.13, y: -0.28, z: 0.31, rx: -84, ry: 0, rz: -4, ex: -0.3, ey: -0.5, ez: -0.2 }, PALM = { x: -0.1, y: -0.02, z: 0.4, rx: -142, ry: 72, rz: 0, ex: -0.34, ey: -0.42, ez: 0 };
 const STAFF = { ik: { r: AT_SIDE }, fingers: { l: EASY }, ready: { ik: { r: AT_SIDE }, fingers: { l: EASY } } }; // the right hand's fingers come with the model: closed on its own weapon (art/god_hands.py)
 const HANDS = { ik: { r: PALM }, fingers: { r: CLAW, l: EASY }, ready: { ik: { r: PALM }, fingers: { r: CLAW, l: EASY } } }; // Zeus holds nothing: the lightning comes out of his hand
-const NOCK = { x: 0, y: 0, z: 0, rx: -90, ry: 0, rz: -180, ex: 0.6, ey: -0.12, ez: -0.2 }; // the drawing hand in the bow's own frame: how it is turned; where it goes follows from the string (applyKinetic)
-const BOW = { x: 0.08, y: 0.04, z: 0.46, rx: -90, ry: 0, rz: 0, ex: -0.4, ey: -0.3, ez: 0 };
+const NOCK = { x: 0, y: 0, z: 0, rx: -90, ry: 0, rz: -180, ex: 0.8, ey: -0.45, ez: -0.2 }; // the drawing hand in the bow's own frame: how it is turned; where it goes follows from the string (applyKinetic)
+/** How far an archer turns her upper body, radians: with her chest square to the target the drawing hand ends up across her own neck and the elbow behind her head. */
+const SIDEWAYS = 0.6;
+const BOW = { x: 0.14, y: 0.02, z: 0.44, rx: -90, ry: 0, rz: 0, ex: -0.4, ey: -0.3, ez: 0 };
 const ARCHER = { ik: { r: BOW }, fingers: { l: EASY }, ready: { ik: { r: BOW, l: NOCK }, fingers: { l: EASY } } };
 const carry = (key, cfg) => {
   if (!BODIES[key]?.own) return cfg; const g = godOfBody(key), d = g === 'artemis' ? ARCHER : g === 'zeus' ? HANDS : STAFF, mix = (a, b) => ({ ...a, ...b, ik: { ...a.ik, ...b?.ik }, fingers: { ...a.fingers, ...b?.fingers } });
@@ -328,6 +330,7 @@ function applyKinetic(u) {
       t.T.copy(r0.rel).lerp(r1.rel, k); t.Q.copy(r0.Q).slerp(r1.Q, k); t.pole.copy(r0.pole).lerp(r1.pole, k);
       if (h === 'r' && u.cast) { const q = a.rc > 0.001 ? Math.sin(Math.min(1, a.rc) * Math.PI * 0.5) : 0, m = u.cast; t.T.x += m.x * q; t.T.y += m.y * q; t.T.z += m.z * q; _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), m.tilt * q); t.Q.premultiply(_kq2); } // the cast: the staff dips its point at the target, or the hand pushes out
       else if (h === 'r' && kick) { _kq2.setFromAxisAngle(_kv2.set(1, 0, 0), -0.32 * kick); t.T.applyQuaternion(_kq2); t.Q.premultiply(_kq2); }
+      if (u.bow && !u.view) { _kq2.setFromAxisAngle(_kv2.set(0, 1, 0), -SIDEWAYS); t.T.applyQuaternion(_kq2); t.pole.applyQuaternion(_kq2); t.Q.premultiply(_kq2); } // the numbers are for a chest that looks straight ahead
       t.T.add(A); t.pole.add(A); return t;
     };
     if (kn.rActive) sp.r = pick(-1, K.r, 'r');
@@ -402,7 +405,9 @@ export function poseKnight(model, time, o = {}) {
   }
   // aim up and down: lean the chest and head (the rig holds the arms on the rifle)
   const pit = Math.max(-0.8, Math.min(0.8, o.pitch || 0));
-  if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55); 
+  const side = u.bow && !u.view ? SIDEWAYS : 0; // an archer stands half side-on: the drawing shoulder goes back, the face stays on the target
+  if (side) { tilt(u.anim, u.bones, 'spine', side * 0.4, _y); tilt(u.anim, u.bones, 'chest', side * 0.6, _y); tilt(u.anim, u.bones, 'head', -side, _y); }
+  if (pit) tilt(u.anim, u.bones, 'chest', -pit * 0.55, _ax.copy(_x).applyAxisAngle(_y, -side * 0.4));
   if (pit) tilt(u.anim, u.bones, 'head', -pit * 0.25);
   if (u.kin) applyKinetic(u);
 }
@@ -420,12 +425,12 @@ function applyState(u, g) {
     u.bones[n].scale.copy(bl.base[n]).multiplyScalar(L(a.size, b.size));
   }
 }
-const _r = new THREE.Quaternion(), _l = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0);
+const _r = new THREE.Quaternion(), _l = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0), _y = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3();
 const BONE_INDEX = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4 };
 /** Rotate a bone about the character's X axis (the rig applies its own deltas in character space, so do the same here). */
-function tilt(anim, bones, name, ang) {
+function tilt(anim, bones, name, ang, axis = _x) {
   const i = BONE_INDEX[name], pq = anim.parentQ[i], pi = anim.parentQInv[i];
-  _r.setFromAxisAngle(_x, ang);
+  _r.setFromAxisAngle(axis, ang);
   _l.copy(pi).multiply(_r).multiply(pq);
   bones[name].quaternion.premultiply(_l);
 }

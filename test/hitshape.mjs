@@ -15,7 +15,7 @@ for (const god in pts) for (const m in HOW) {
   const p = { model: own(god), x: 3, y: 0, z: -2, yaw: 0, pitch: 0, vx: 0, vz: 0, ck: 0, ...HOW[m] }, n = { head: [0, 0, 0], body: [0, 0, 0] };
   for (const part of ['head', 'body']) { const a = pts[god][m][part]; for (let i = 0; i < a.length; i += 3) for (let k = 0; k < 6; k++) { const az = k * 1.0472 + 0.2, at = [3 + a[i] / 1000, a[i + 1] / 1000, -2 + a[i + 2] / 1000], r = shoot(p, [3 + Math.sin(az) * 9, 1.6, -2 - Math.cos(az) * 9], at); n[part][0]++; if (r) n[part][1]++; if (r && r.head) n[part][2]++; } }
   assert.ok(n.head[1] / n.head[0] > 0.95, `${god} ${m}: ${(100 * n.head[1] / n.head[0]).toFixed(1)}% of the head can be hit`);
-  assert.ok(n.head[2] / n.head[0] > 0.84, `${god} ${m}: ${(100 * n.head[2] / n.head[0]).toFixed(1)}% of the head is a headshot`); // the rest is behind a shoulder or an arm from that side
+  assert.ok(n.head[2] / n.head[0] > 0.82, `${god} ${m}: ${(100 * n.head[2] / n.head[0]).toFixed(1)}% of the head is a headshot`); // the rest is behind a shoulder or an arm from that side
   assert.ok(n.body[1] / n.body[0] > 0.96, `${god} ${m}: ${(100 * n.body[1] / n.body[0]).toFixed(1)}% of the body can be hit`);
 }
 // ... and not much more than you see

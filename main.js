@@ -23,6 +23,7 @@ import { SIGN, layedSign, whirl, sign, dome, ice, eye, chain, vines, ram, aegisG
 import { throwsShadow } from '/stillshadow.js';
 import { skinsOf, skinFor, skinGoal, SKINS } from '/skins.js';
 import { tickSkins } from '/godskin.js';
+import { pacer } from '/pace.js';
 import { initSkillFx, setVfx, skillSpell, killSpell, skillTarget, skillTrail, skillMuzzle, overShot, skillColor, skillCss, zoneTick, smokeCloud, previewSkill, playerAura, sweepAuras, dropAura, ropeTick, dropRopes, ringFx } from '/skillfx.js';
 import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from '/exelink.js';
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
@@ -831,7 +832,7 @@ $('teamsel').onchange = (e) => { cfg.team = Number(e.target.value); renderMenu()
 $('gfxsel').onchange = (e) => { $(e.target.value === 'high' ? 'qh' : 'ql').click(); };
 $('volsel').onchange = (e) => { const v = $('vol'); v.value = e.target.value; v.dispatchEvent(new Event('input', { bubbles: true })); renderMenu(); };
 for (const b of document.querySelectorAll('#teampick button')) b.onclick = () => { cfg.team = Number(b.dataset.team); renderMenu(); };
-$('qh').onclick = () => { resScale = 1; cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
+$('qh').onclick = () => { pace.reset(); cfg.quality = 'high'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('ql').onclick = () => { cfg.quality = 'low'; renderMenu(); applyQuality(); setPreview(effLook()); };
 $('sfxvol').oninput = (e) => { sfxLevel = Number(e.target.value); store.set('sfxVol', sfxLevel); if (sfxBus) sfxBus.gain.value = sfxLevel; $('sfxvolv').textContent = `${Math.round(sfxLevel * 100)}%`; if (audio()) SFX.hitBody(); };
 $('vol').oninput = (e) => { setVolume(Number(e.target.value)); store.set('volume', cfg.volume); $('volv').textContent = `${Math.round(cfg.volume * 100)}%`; if (audio()) { SFX.hitBody(); } };
@@ -923,9 +924,9 @@ function enterMap(id) {
   applyQuality();
 }
 function applyQuality() { setFxQuality(cfg.quality); setCharacterDetail(cfg.quality === 'low' ? 0.55 : 1); world.setQuality(renderer, cfg.quality); resize(); warmDraw(); }
-let resScale = 1, resSlow = 0; // how sharp the picture is, against what the setting asks for: goes down by itself on a computer that cannot keep up (trackPerformance)
+const pace = pacer(); // how sharp the picture is, against what the setting asks for: goes down by itself on a computer that cannot keep up (trackPerformance)
 function resize() {
-  const pr = world.pixelRatio ? world.pixelRatio() : 0; if (pr) renderer.setPixelRatio(pr * resScale);
+  const pr = world.pixelRatio ? world.pixelRatio() : 0; if (pr) renderer.setPixelRatio(pr * pace.scale);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -2537,21 +2538,17 @@ function sampleRemote(id, now) {
 }
 
 let last = performance.now(), acc = 0;
-let fpsEma = 60, slowWindows = 0, winFrames = 0, winMs = 0, toastT = 0;
+let fpsEma = 60, winFrames = 0, winMs = 0, toastT = 0;
 function trackPerformance(rawMs) {
   fpsEma += (1000 / Math.max(1, rawMs) - fpsEma) * 0.05;
   winFrames++; winMs += rawMs;
   if (winMs < 2500) return;
   const avg = winMs / winFrames;
-  if (playing && phase === 'live' && avg > 1000 / 80 && resScale > 0.56) { if (++resSlow >= 2) { resSlow = 0; resScale = Math.max(0.55, resScale - 0.15); resize(); return; } } else resSlow = 0; // too few pictures a second: first draw them a little less sharp
   winFrames = 0; winMs = 0;
-  // Slow machine on High graphics: switch to Fast by itself after two slow windows in a row.
-  if (playing && cfg.quality === 'high' && avg > 30) {
-    if (++slowWindows >= 2) {
-      cfg.quality = 'low'; store.set('quality', 'low'); applyQuality();
-      slowWindows = 0; toastT = performance.now() + 5000;
-    }
-  } else slowWindows = 0;
+  if (!playing || phase !== 'live' || document.hidden) return;
+  const what = pace.seen(avg); // (pace.js)
+  if (what === 'scale') resize();
+  else if (what === 'fast' && cfg.quality === 'high') { cfg.quality = 'low'; applyQuality(); toastT = performance.now() + 5000; } // for this visit; the choice in the options stays
 }
 
 /** Back to the main menu without reloading the page: close the connection, drop everything that belongs to the match (players, effects, zones, snapshots, overlays) and show the menu at once, reusing what is already loaded. If anything throws or a check fails, fall back to a reload behind a Loading splash. */
@@ -2665,7 +2662,7 @@ function render(dt, now) {
       preview.group.visible = now > (showDrag.fxHide || 0); // the body 'falls' while its kill effect plays, so the effect is not drawn over it
       // drag the model to turn it (like MMO's menu); it otherwise just stands, a little turned towards the camera
       showDrag.last = now;
-      preview.group.rotation.y = (SR.yaw !== null ? SR.yaw : Math.PI - 0.32 + showDrag.yaw) + (SHOWROOM.face < 0 ? Math.PI : 0);
+      preview.group.rotation.y = (SR.yaw !== null ? SR.yaw : Math.PI - (preview.model.userData.bow ? 0.75 : 0.32) + showDrag.yaw) + (SHOWROOM.face < 0 ? Math.PI : 0);
       if (preview.model.userData.knight) poseKnight(preview.model, t, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, ready: SR.ready === true }); // holds the pistol like in a match; a few slow steps or side steps now and then
       else if (preview.model.userData.warrior) poseWarrior(preview.model, t, 0, animCfg, {});
       preview.group.position.y = SHOWROOM.y;

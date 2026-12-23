@@ -11,6 +11,8 @@
    "Shots now hit exactly what you see. The area that can be hit follows the god's real body, with the head where it is drawn, also when someone leans, runs, crouches or looks up. Headshots that used to go through now count.",
    "Your shot is judged from the very picture you clicked on, so hits hold up while both of you are moving and with a slower connection.",
    "Much smoother: the freezes at the start of a match and when a power was used for the first time are gone, and the game runs at a higher frame rate.",
+   "Shots that hit you or fly past your head no longer cover half the screen with light, so you always see the arena.",
+   "Artemis draws her bow like a real archer, with her elbow out to the side, and her arrows stay standing where they land.",
    "If your computer cannot keep up, the picture becomes a little softer instead of stuttering.",
    "If something goes wrong in one match, the other matches keep running."
   ]
