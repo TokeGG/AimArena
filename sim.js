@@ -1,7 +1,7 @@
 // Shared deterministic simulation. Used by the server (authoritative) and the
 // browser client (prediction), so both must stay free of DOM / Node APIs.
 
-export const VERSION = '0.31.1'; // bump on every release; the page warns when main.js and the server differ
+export const VERSION = '0.31.2'; // bump on every release; the page warns when main.js and the server differ
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 
@@ -555,6 +555,8 @@ export function rayPlayer(ox, oy, oz, dx, dy, dz, p, radius) {
   if (Math.abs(dy) > 1e-9) { const s0 = (p.y - oy) / dy, s1 = (p.y + top - oy) / dy; t0 = Math.max(t0, Math.min(s0, s1)); t1 = Math.min(t1, Math.max(s0, s1)); } else if (oy < p.y || oy > p.y + top) return null;
   return t1 >= 0 && t0 <= t1 ? { t: Math.max(0, t0), head: false } : null;
 }
+/** `p` was put somewhere (a new round, a respawn): it did not walk there, so there is no step to draw the picture in between. */
+export function placed(p) { p.px = p.py = p.pz = p.peh = p.eh = undefined; }
 /** Where a player's eye is, `f` of the way (0..1) from the step before last to the last one: the picture is drawn between two steps, and a shot leaves from exactly where the picture was. */
 export function eyeAt(p, f = 1) {
   const q = (a, b) => (a === undefined ? b : a + (b - a) * f), eh = p.eh ?? eyeH(p); return { x: q(p.px, p.x), y: q(p.py === undefined ? undefined : p.py + (p.peh ?? eh), p.y + eh), z: q(p.pz, p.z) };

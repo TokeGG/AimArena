@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { AMMO_MAX,
   DT, EYE_H, eyeH, FIRE_INTERVAL, LOOK_UNLOCK, levelFor, xpForLevel, clampLook, MAX_LEVEL, LOADOUT_BUDGET, loadoutCost, SHOT_LIMIT, AMMO_KILL, SPELLS, fillDesc, skillNumbers, MODELS, SIDES, SLOT_KEYS, SLOT_COUNT, DEFAULT_LOADOUT, DEFAULT_MODEL, BODY_DMG, HEAD_DMG,
   PROF_TITLES, PROF_ICONS, PROF_COLORS, PROF_STYLES, OWNER_TITLE, profMeets, profReqText, resolveProf, cleanProfIcon,
-  eyeAt, headOf, HIT_PAD, HEAD_PAD, MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, SHOT_COLORS, shotColor, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, spawnPoint,
+  eyeAt, placed, headOf, HIT_PAD, HEAD_PAD, MOVE_SPEED, setGateTime, applyNums, VERSION, floorAt, dayKey, dailyFor, msUntilDailyReset, MAPS, LOOK_PARTS, SHOT_COLORS, shotColor, DEFAULT_LOOK, sanitizeLook, randomLook, decodeLook, encodeLook, MAP_IDS, TEAM_MAP_IDS, FFA_MAP_IDS, DEFAULT_MAP, useMap, stepPlayer, lookDir, rayWorld, rayPlayer, spawnPoint,
 } from '/sim.js';
 import { LEGACY_NAMES, mapAllowed, mapSwatch } from '/maps.js';
 import { buildArm, updateViewGun, setPower, godOf, viewCast, loadGun } from '/weapon.js';
@@ -29,7 +29,7 @@ import { LAUNCHER_OUT, wantsSignout, lobbyCode, presenceUrl, presenceKind } from
 import { TEAM_COLOR, buildWorld, buildShowroom, placeShowroom, buildModel, lookKey, setCharacterDetail, SHOWROOM } from '/world.js';
 
 // Must match VERSION in sim.js and what the server reports at /version. If someone uploads only some files, the menu warns.
-const CLIENT_VERSION = '0.31.1';
+const CLIENT_VERSION = '0.31.2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -1898,14 +1898,14 @@ function onSnapshot(d) {
   latest = d; snapAt = now;
   gateSnap = d.gt === undefined ? -1 : d.gt; gateSnapAt = now;
   if (!!d.pz !== specPaused) { specPaused = !!d.pz; $('pausedbar').classList.toggle('hidden', !specPaused); $('specpause').textContent = specPaused ? 'Resume' : 'Pause'; }
-  phase = phaseOverride || d.ph; phaseT = d.pt;
+  const fresh = d.ph === 'countdown' && (phase === 'roundEnd' || phase === 'matchEnd'); phase = phaseOverride || d.ph; phaseT = d.pt; if (fresh) snaps.splice(0, snaps.length - 1); // everybody stands somewhere else now: nothing of the old round is drawn any more
 
   const mp = d.byId[myId];
   if (d.me && d.me.lo && d.me.lo.join() !== meLoadout.join()) { meLoadout = d.me.lo; buildSpellHud(); }
   if (d.me && d.me.md && d.me.md !== meModel) { meModel = d.me.md; me.speed = (MODELS[meModel] || MODELS[DEFAULT_MODEL]).speed; }
   if (mp) {
     meAlive = !!mp.a && !deadOverride; meHp = mp.hp; meMax = mp.mh || 100; meSf = mp.sf || 0; meBf = mp.bf || 0;
-    if (!yawInit) { yawInit = true; yaw = mp.yaw; pitch = 0; } // face the way the server spawned us
+    if (!yawInit || fresh) { yawInit = true; yaw = mp.yaw; pitch = 0; } // face the way the server spawned us, at the start of every round
   }
   meRespawn = d.me ? d.me.rs || 0 : 0;
   syncZones(d.zn || []);
@@ -1917,8 +1917,8 @@ function onSnapshot(d) {
     if (performance.now() > armHold) meArmed = d.me.ar === undefined ? -1 : d.me.ar;
     pending = pending.filter((i) => i.seq > d.me.ack);
     if (d.me.am !== undefined) meAmmo = Math.max(0, d.me.am - pending.filter((i) => i.shoot && !i.sk).length);
-    if (meAlive && phase !== 'countdown') for (const i of pending) stepPlayer(me, i, DT);
-    const ox = px - me.x, oy = py - me.y, oz = pz - me.z;
+    const walked = meAlive && phase !== 'countdown' && pending.length > 0; if (walked) for (const i of pending) stepPlayer(me, i, DT);
+    const ox = px - me.x, oy = py - me.y, oz = pz - me.z; if (!walked && Math.hypot(ox, oy, oz) > 0.5) placed(me); // a new round: drawn between the place you died and your spawn, the whole arena would jump to and fro
     if (Math.hypot(ox, oy, oz) < 3) { errOff.x += ox; errOff.y += oy; errOff.z += oz; }
     else { errOff.x = errOff.y = errOff.z = 0; }
   }
